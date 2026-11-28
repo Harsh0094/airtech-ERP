@@ -119,7 +119,10 @@ def get_enquiry_by_id(db: Session, enquiry_id: str):
 
     return result.mappings().first()
 
+
 def update_enquiry(db: Session, enquiry_id: str, enquiry_data: dict):
+    # Fields allowed to be updated through the general PUT endpoint.
+    # Assignment fields are intentionally excluded.
     allowed_fields = {
         "customer_id",
         "customer_name",
@@ -136,8 +139,6 @@ def update_enquiry(db: Session, enquiry_id: str, enquiry_data: dict):
         "enquiry_category",
         "requirement",
         "source",
-        "assigned_to_user_id",
-        "assigned_to_name",
         "next_follow_up_at",
         "remarks",
         "contact_id",
@@ -188,3 +189,52 @@ def update_enquiry(db: Session, enquiry_id: str, enquiry_data: dict):
     db.commit()
 
     return updated_enquiry
+
+
+def assign_enquiry(db, enquiry_id, assigned_to_user_id):
+    # Check if enquiry exists
+    enquiry = get_enquiry_by_id(db, enquiry_id)
+
+    if not enquiry:
+        return None, "Enquiry not found"
+
+    # Verify the assigned user exists and is active
+    user_query = text("""
+        SELECT user_id, name, status
+        FROM users
+        WHERE user_id = :user_id
+    """)
+
+    user_result = db.execute(
+        user_query,
+        {"user_id": assigned_to_user_id}
+    ).fetchone()
+
+    if not user_result:
+        return None, "User not found"
+
+    if user_result.status != "Active":
+        return None, "User is inactive and cannot be assigned"
+
+    # Update assignment
+    update_query = text("""
+        UPDATE sales_enquiries
+        SET assigned_to_user_id = :user_id,
+            assigned_to_name = :user_name,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE enquiry_id = :enquiry_id
+        RETURNING *
+    """)
+
+    result = db.execute(
+        update_query,
+        {
+            "user_id": assigned_to_user_id,
+            "user_name": user_result.name,
+            "enquiry_id": enquiry_id,
+        },
+    ).fetchone()
+
+    db.commit()
+
+    return result, None

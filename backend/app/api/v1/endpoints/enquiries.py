@@ -1,3 +1,4 @@
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -9,6 +10,7 @@ from app.modules.enquiries.schemas import (
     EnquiryCreate,
     EnquiryResponse,
     EnquiryUpdate,
+    EnquiryAssign,
 )
 
 from app.modules.enquiries.service import (
@@ -16,6 +18,7 @@ from app.modules.enquiries.service import (
     get_enquiries,
     get_enquiry_by_id,
     update_enquiry,
+    assign_enquiry,
 )
 
 
@@ -121,3 +124,44 @@ def update_enquiry_endpoint(
     )
 
     return updated_enquiry
+
+
+# ASSIGN / REASSIGN ENQUIRY
+# Allowed: Admin, Sales Manager, SDE
+@router.patch(
+    "/{enquiry_id}/assign",
+    response_model=EnquiryResponse,
+)
+def assign_enquiry_endpoint(
+    enquiry_id: str,
+    assignment_data: EnquiryAssign,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(
+        require_roles("Admin", "Sales Manager", "SDE")
+    ),
+):
+    result, error = assign_enquiry(
+        db=db,
+        enquiry_id=enquiry_id,
+        assigned_to_user_id=assignment_data.assigned_to_user_id,
+    )
+
+    if error:
+        if error in ("Enquiry not found", "User not found"):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=error,
+            )
+
+        if error == "User is inactive and cannot be assigned":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=error,
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error,
+        )
+
+    return result

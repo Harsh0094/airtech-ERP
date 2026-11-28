@@ -120,8 +120,6 @@ class EnquiryUpdate(BaseModel):
     enquiry_category: str | None = None
     requirement: str | None = None
     source: str | None = None
-    assigned_to_user_id: UUID | None = None
-    assigned_to_name: str | None = None
     next_follow_up_at: datetime | None = None
     remarks: str | None = None
     contact_id: UUID | None = None
@@ -168,3 +166,7 @@ class EnquiryUpdate(BaseModel):
         ]
 
         return cleaned_names or None
+
+
+class EnquiryAssign(BaseModel):
+    assigned_to_user_id: UUID

@@ -81,7 +81,7 @@ def register_user(
             "user_id": str(uuid4()),
             "name": name,
             "email": email,
-            "role": "user",
+            "role": "Sales",  # Default role for public registration
             "password_hash": password_hash,
             "status": "Active",
         },
