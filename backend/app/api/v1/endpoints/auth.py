@@ -1,0 +1,156 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.db.session import get_db
+from app.modules.auth.dependencies import get_current_user_id
+
+
+
+from app.modules.auth.schemas import (
+    LoginRequest,
+    RegisterRequest,
+    TokenResponse,
+    UserResponse,
+)
+
+from app.modules.auth.service import (
+    get_user_by_email,
+    register_user,
+    get_user_by_id,
+)
+
+from app.modules.auth.security import (
+    verify_password,
+    create_access_token,
+    hash_password,
+)
+
+
+router = APIRouter(
+    prefix="/auth",
+    tags=["Authentication"],
+)
+
+
+# -------------------------
+# REGISTER
+# -------------------------
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def register(
+    register_data: RegisterRequest,
+    db: Session = Depends(get_db),
+):
+    # Hash the password before saving it
+    hashed_password = hash_password(
+        register_data.password
+    )
+
+    new_user = register_user(
+        db=db,
+        name=register_data.name,
+        email=str(register_data.email),
+        password_hash=hashed_password,
+    )
+
+    # Email already exists
+    if new_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email already registered",
+        )
+
+    return {
+        "user_id": str(new_user["user_id"]),
+        "name": new_user["name"],
+        "email": new_user["email"],
+        "role": new_user["role"],
+    }
+
+
+# -------------------------
+# LOGIN
+# -------------------------
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+)
+def login(
+    login_data: LoginRequest,
+    db: Session = Depends(get_db),
+):
+    user = get_user_by_email(
+        db,
+        str(login_data.email),
+    )
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+
+    if user["status"].lower() != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is inactive",
+        )
+
+    password_is_valid = verify_password(
+        login_data.password,
+        user["password_hash"],
+    )
+
+    if not password_is_valid:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+
+    access_token = create_access_token(
+        str(user["user_id"])
+    )
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+    }
+    
+# -------------------------
+# CURRENT USER
+# -------------------------
+@router.get(
+    "/me",
+    response_model=UserResponse,
+)
+def get_me(
+    user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    user = get_user_by_id(
+        db=db,
+        user_id=user_id,
+    )
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+
+    if user["status"].lower() != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is inactive",
+        )
+
+    return {
+        "user_id": str(user["user_id"]),
+        "name": user["name"],
+        "email": user["email"],
+        "role": user["role"],
+    }
+    
