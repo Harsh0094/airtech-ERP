@@ -1,0 +1,120 @@
+
+import json
+from uuid import uuid4
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.modules.enquiries.utils import generate_enquiry_number
+
+
+def create_enquiry(db: Session, enquiry_data: dict, current_user: dict):
+    enquiry_id = str(uuid4())
+    enquiry_number = generate_enquiry_number()
+
+    query = text("""
+        INSERT INTO sales_enquiries (
+            enquiry_id,
+            enquiry_number,
+            customer_id,
+            customer_name,
+            company_name,
+            contact_person,
+            email,
+            phone,
+            landline_number,
+            meeting_with,
+            address,
+            site_name,
+            site_address,
+            enquiry_type,
+            enquiry_category,
+            requirement,
+            source,
+            assigned_to_user_id,
+            assigned_to_name,
+            created_by_user_id,
+            created_by_name,
+            status,
+            next_follow_up_at,
+            remarks,
+            contact_id,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            :enquiry_id,
+            :enquiry_number,
+            :customer_id,
+            :customer_name,
+            :company_name,
+            :contact_person,
+            :email,
+            :phone,
+            :landline_number,
+            CAST(:meeting_with AS jsonb),
+            :address,
+            :site_name,
+            :site_address,
+            :enquiry_type,
+            :enquiry_category,
+            :requirement,
+            :source,
+            :assigned_to_user_id,
+            :assigned_to_name,
+            :created_by_user_id,
+            :created_by_name,
+            'New',
+            :next_follow_up_at,
+            :remarks,
+            :contact_id,
+            CURRENT_TIMESTAMP,
+            CURRENT_TIMESTAMP
+        )
+        RETURNING *
+    """)
+
+    meeting_with = enquiry_data.get("meeting_with")
+
+    values = {
+        **enquiry_data,
+        "meeting_with": json.dumps(meeting_with) if meeting_with is not None else None,
+        "enquiry_id": enquiry_id,
+        "enquiry_number": enquiry_number,
+        "created_by_user_id": current_user["user_id"],
+        "created_by_name": current_user.get("full_name"),
+    }
+
+    result = db.execute(query, values)
+    new_enquiry = result.mappings().first()
+
+    db.commit()
+
+    return new_enquiry
+
+
+def get_enquiries(db: Session):
+    query = text("""
+        SELECT *
+        FROM sales_enquiries
+        ORDER BY created_at DESC
+    """)
+
+    result = db.execute(query)
+
+    return result.mappings().all()
+
+
+def get_enquiry_by_id(db: Session, enquiry_id: str):
+    query = text("""
+        SELECT *
+        FROM sales_enquiries
+        WHERE enquiry_id = :enquiry_id
+    """)
+
+    result = db.execute(
+        query,
+        {"enquiry_id": enquiry_id},
+    )
+
+    return result.mappings().first()
