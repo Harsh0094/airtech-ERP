@@ -3,7 +3,6 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-
 from app.modules.auth.dependencies import require_roles
 
 from app.modules.enquiries.schemas import (
@@ -11,6 +10,10 @@ from app.modules.enquiries.schemas import (
     EnquiryResponse,
     EnquiryUpdate,
     EnquiryAssign,
+    EnquiryStatusUpdate,
+    EnquiryMarkLost,
+    EnquiryReopen,
+    EnquiryFollowUpUpdate,
 )
 
 from app.modules.enquiries.service import (
@@ -19,6 +22,10 @@ from app.modules.enquiries.service import (
     get_enquiry_by_id,
     update_enquiry,
     assign_enquiry,
+    update_enquiry_status,
+    mark_enquiry_lost,
+    reopen_enquiry,
+    update_enquiry_follow_up,
 )
 
 
@@ -28,8 +35,11 @@ router = APIRouter(
 )
 
 
+# ==============================
 # CREATE ENQUIRY
 # Allowed: Admin, Sales, SDE
+# ==============================
+
 @router.post(
     "/",
     response_model=EnquiryResponse,
@@ -38,7 +48,9 @@ router = APIRouter(
 def create_enquiry_endpoint(
     enquiry_data: EnquiryCreate,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_roles("Admin", "Sales", "SDE")),
+    current_user: dict = Depends(
+        require_roles("Admin", "Sales", "SDE")
+    ),
 ):
     new_enquiry = create_enquiry(
         db=db,
@@ -49,8 +61,11 @@ def create_enquiry_endpoint(
     return new_enquiry
 
 
+# ==============================
 # GET ALL ENQUIRIES
 # Allowed: Admin, Sales, Order / Store, Accounts, SDE
+# ==============================
+
 @router.get(
     "/",
     response_model=list[EnquiryResponse],
@@ -58,15 +73,23 @@ def create_enquiry_endpoint(
 def get_enquiries_endpoint(
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "Order / Store", "Accounts", "SDE")
+        require_roles(
+            "Admin",
+            "Sales",
+            "Order / Store",
+            "Accounts",
+            "SDE",
+        )
     ),
 ):
-    enquiries = get_enquiries(db=db)
-    return enquiries
+    return get_enquiries(db=db)
 
 
+# ==============================
 # GET ENQUIRY BY ID
 # Allowed: Admin, Sales, Order / Store, Accounts, SDE
+# ==============================
+
 @router.get(
     "/{enquiry_id}",
     response_model=EnquiryResponse,
@@ -75,7 +98,13 @@ def get_enquiry_by_id_endpoint(
     enquiry_id: str,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "Order / Store", "Accounts", "SDE")
+        require_roles(
+            "Admin",
+            "Sales",
+            "Order / Store",
+            "Accounts",
+            "SDE",
+        )
     ),
 ):
     enquiry = get_enquiry_by_id(
@@ -92,8 +121,12 @@ def get_enquiry_by_id_endpoint(
     return enquiry
 
 
+# ==============================
 # UPDATE ENQUIRY
 # Allowed: Admin, Sales, SDE
+# Assignment cannot be changed through this endpoint.
+# ==============================
+
 @router.put(
     "/{enquiry_id}",
     response_model=EnquiryResponse,
@@ -120,14 +153,19 @@ def update_enquiry_endpoint(
     updated_enquiry = update_enquiry(
         db=db,
         enquiry_id=enquiry_id,
-        enquiry_data=enquiry_data.model_dump(exclude_unset=True),
+        enquiry_data=enquiry_data.model_dump(
+            exclude_unset=True
+        ),
     )
 
     return updated_enquiry
 
 
+# ==============================
 # ASSIGN / REASSIGN ENQUIRY
 # Allowed: Admin, Sales Manager, SDE
+# ==============================
+
 @router.patch(
     "/{enquiry_id}/assign",
     response_model=EnquiryResponse,
@@ -147,7 +185,10 @@ def assign_enquiry_endpoint(
     )
 
     if error:
-        if error in ("Enquiry not found", "User not found"):
+        if error in (
+            "Enquiry not found",
+            "User not found",
+        ):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=error,
@@ -156,6 +197,168 @@ def assign_enquiry_endpoint(
         if error == "User is inactive and cannot be assigned":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
+                detail=error,
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error,
+        )
+
+    return result
+
+
+# ==============================
+# ENQUIRY LIFECYCLE ENDPOINTS
+# ==============================
+
+
+# ==============================
+# UPDATE ENQUIRY STATUS
+# Allowed: Admin, Sales, SDE
+# ==============================
+
+@router.patch(
+    "/{enquiry_id}/status",
+    response_model=EnquiryResponse,
+)
+def update_enquiry_status_endpoint(
+    enquiry_id: str,
+    status_data: EnquiryStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(
+        require_roles("Admin", "Sales", "SDE")
+    ),
+):
+    result, error = update_enquiry_status(
+        db=db,
+        enquiry_id=enquiry_id,
+        new_status=status_data.status,
+    )
+
+    if error:
+        if error == "Enquiry not found":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=error,
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error,
+        )
+
+    return result
+
+
+# ==============================
+# MARK ENQUIRY AS LOST
+# Allowed: Admin, Sales, SDE
+# ==============================
+
+@router.patch(
+    "/{enquiry_id}/lost",
+    response_model=EnquiryResponse,
+)
+def mark_enquiry_lost_endpoint(
+    enquiry_id: str,
+    lost_data: EnquiryMarkLost,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(
+        require_roles("Admin", "Sales", "SDE")
+    ),
+):
+    result, error = mark_enquiry_lost(
+        db=db,
+        enquiry_id=enquiry_id,
+        lost_reason=lost_data.lost_reason,
+        lost_reason_details=lost_data.lost_reason_details,
+        remarks=lost_data.remarks,
+        current_user=current_user,
+    )
+
+    if error:
+        if error == "Enquiry not found":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=error,
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error,
+        )
+
+    return result
+
+
+# ==============================
+# REOPEN LOST ENQUIRY
+# Allowed: Admin, Sales, SDE
+# ==============================
+
+@router.patch(
+    "/{enquiry_id}/reopen",
+    response_model=EnquiryResponse,
+)
+def reopen_enquiry_endpoint(
+    enquiry_id: str,
+    reopen_data: EnquiryReopen,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(
+        require_roles("Admin", "Sales", "SDE")
+    ),
+):
+    result, error = reopen_enquiry(
+        db=db,
+        enquiry_id=enquiry_id,
+        reopen_note=reopen_data.reopen_note,
+        current_user=current_user,
+    )
+
+    if error:
+        if error == "Enquiry not found":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=error,
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error,
+        )
+
+    return result
+
+
+# ==============================
+# UPDATE ENQUIRY FOLLOW-UP
+# Allowed: Admin, Sales, SDE
+# ==============================
+
+@router.patch(
+    "/{enquiry_id}/follow-up",
+    response_model=EnquiryResponse,
+)
+def update_enquiry_follow_up_endpoint(
+    enquiry_id: str,
+    follow_up_data: EnquiryFollowUpUpdate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(
+        require_roles("Admin", "Sales", "SDE")
+    ),
+):
+    result, error = update_enquiry_follow_up(
+        db=db,
+        enquiry_id=enquiry_id,
+        next_follow_up_at=follow_up_data.next_follow_up_at,
+        remarks=follow_up_data.remarks,
+    )
+
+    if error:
+        if error == "Enquiry not found":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
                 detail=error,
             )
 

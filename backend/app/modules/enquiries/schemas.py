@@ -1,9 +1,14 @@
 
 from datetime import datetime
 from uuid import UUID
+from typing import Literal
 
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, field_validator, model_validator
 
+
+# ==============================
+# CREATE ENQUIRY
+# ==============================
 
 class EnquiryCreate(BaseModel):
     customer_id: UUID | None = None
@@ -21,8 +26,6 @@ class EnquiryCreate(BaseModel):
     enquiry_category: str
     requirement: str
     source: str | None = None
-    assigned_to_user_id: UUID | None = None
-    assigned_to_name: str | None = None
     next_follow_up_at: datetime | None = None
     remarks: str | None = None
     contact_id: UUID | None = None
@@ -67,6 +70,10 @@ class EnquiryCreate(BaseModel):
         return cleaned_names or None
 
 
+# ==============================
+# ENQUIRY RESPONSE
+# ==============================
+
 class EnquiryResponse(BaseModel):
     enquiry_id: UUID
     enquiry_number: str
@@ -104,6 +111,10 @@ class EnquiryResponse(BaseModel):
     contact_id: UUID | None = None
 
 
+# ==============================
+# UPDATE ENQUIRY
+# ==============================
+
 class EnquiryUpdate(BaseModel):
     customer_id: UUID | None = None
     customer_name: str | None = None
@@ -136,6 +147,7 @@ class EnquiryUpdate(BaseModel):
             return value
 
         value = value.strip()
+
         if not value:
             raise ValueError("This field cannot be empty")
 
@@ -148,6 +160,7 @@ class EnquiryUpdate(BaseModel):
             return value
 
         value = value.strip()
+
         if not value:
             raise ValueError("Contact number cannot be empty")
 
@@ -168,5 +181,122 @@ class EnquiryUpdate(BaseModel):
         return cleaned_names or None
 
 
+# ==============================
+# ASSIGN ENQUIRY
+# ==============================
+
 class EnquiryAssign(BaseModel):
     assigned_to_user_id: UUID
+
+
+# ==============================
+# ENQUIRY LIFECYCLE SCHEMAS
+# ==============================
+
+EnquiryStatus = Literal[
+    "New",
+    "Quotation in Progress",
+    "Quotation Sent",
+    "Follow-up",
+    "Customer Confirmed",
+    "PO Sent",
+    "On Hold",
+    "Lost",
+    "Won",
+    "Order Requested",
+    "Order Rejected – Sales Follow-up",
+    "Expired",
+]
+
+
+class EnquiryStatusUpdate(BaseModel):
+    status: EnquiryStatus
+
+
+class EnquiryMarkLost(BaseModel):
+    lost_reason: Literal[
+        "Price Too High",
+        "Competitor Selected",
+        "Customer Cancelled Requirement",
+        "Budget Not Available",
+        "Requirement Postponed",
+        "Technical Mismatch",
+        "Customer Not Responding",
+        "Delivery Timeline Issue",
+        "Duplicate Enquiry",
+        "Other",
+    ]
+
+    lost_reason_details: str
+    remarks: str
+
+    @field_validator("lost_reason_details", "remarks")
+    @classmethod
+    def validate_lost_text(cls, value):
+        value = value.strip()
+
+        if not value:
+            raise ValueError("This field is mandatory")
+
+        return value
+
+    @field_validator("remarks")
+    @classmethod
+    def validate_minimum_150_words(cls, value):
+        word_count = len(value.split())
+
+        if word_count < 150:
+            raise ValueError(
+                f"Lost remark must contain at least 150 words. "
+                f"Current word count: {word_count}"
+            )
+
+        return value
+
+
+class EnquiryReopen(BaseModel):
+    reopen_note: str
+
+    @field_validator("reopen_note")
+    @classmethod
+    def validate_reopen_note(cls, value):
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Reopening note is mandatory")
+
+        return value
+
+
+# ==============================
+# UPDATE ENQUIRY FOLLOW-UP
+# ==============================
+
+class EnquiryFollowUpUpdate(BaseModel):
+    next_follow_up_at: datetime | None = None
+    remarks: str | None = None
+
+    @field_validator("remarks")
+    @classmethod
+    def validate_follow_up_remarks(cls, value):
+        if value is None:
+            return None
+
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Remarks cannot be empty")
+
+        return value
+
+    @model_validator(mode="after")
+    def validate_at_least_one_follow_up_field(self):
+        if (
+            self.next_follow_up_at is None
+            and self.remarks is None
+        ):
+            raise ValueError(
+                "At least one follow-up field must be provided"
+            )
+
+        return self

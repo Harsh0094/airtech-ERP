@@ -31,8 +31,6 @@ def create_enquiry(db: Session, enquiry_data: dict, current_user: dict):
             enquiry_category,
             requirement,
             source,
-            assigned_to_user_id,
-            assigned_to_name,
             created_by_user_id,
             created_by_name,
             status,
@@ -60,8 +58,6 @@ def create_enquiry(db: Session, enquiry_data: dict, current_user: dict):
             :enquiry_category,
             :requirement,
             :source,
-            :assigned_to_user_id,
-            :assigned_to_name,
             :created_by_user_id,
             :created_by_name,
             'New',
@@ -238,3 +234,276 @@ def assign_enquiry(db, enquiry_id, assigned_to_user_id):
     db.commit()
 
     return result, None
+
+
+# ==============================
+# ENQUIRY LIFECYCLE FUNCTIONS
+# ==============================
+
+ALLOWED_STATUS_TRANSITIONS = {
+    "New": [
+        "Quotation in Progress",
+        "On Hold",
+    ],
+    "Quotation in Progress": [
+        "Quotation Sent",
+        "On Hold",
+    ],
+    "Quotation Sent": [
+        "Follow-up",
+        "Customer Confirmed",
+        "On Hold",
+    ],
+    "Follow-up": [
+        "Quotation Sent",
+        "Customer Confirmed",
+        "On Hold",
+    ],
+    "Customer Confirmed": [
+        "PO Sent",
+        "On Hold",
+    ],
+    "PO Sent": [
+        "Order Requested",
+        "On Hold",
+    ],
+    "Order Requested": [
+        "Won",
+        "Order Rejected – Sales Follow-up",
+        "On Hold",
+    ],
+    "Order Rejected – Sales Follow-up": [
+        "Quotation in Progress",
+        "Quotation Sent",
+        "Follow-up",
+        "On Hold",
+    ],
+    "On Hold": [
+        "New",
+        "Quotation in Progress",
+        "Quotation Sent",
+        "Follow-up",
+        "Customer Confirmed",
+        "PO Sent",
+        "Order Requested",
+        "Order Rejected – Sales Follow-up",
+    ],
+}
+
+CLOSED_STATUSES = {
+    "Lost",
+    "Won",
+    "Expired",
+}
+
+
+def update_enquiry_status(db, enquiry_id, new_status):
+    enquiry = get_enquiry_by_id(db, enquiry_id)
+
+    if not enquiry:
+        return None, "Enquiry not found"
+
+    current_status = enquiry.status
+
+    # Closed enquiries cannot be changed through normal status updates
+    if current_status in CLOSED_STATUSES:
+        return None, f"{current_status} enquiry is closed"
+
+    # Lost must be handled through the dedicated Lost function
+    if new_status == "Lost":
+        return None, "Use the dedicated Lost enquiry endpoint"
+
+    allowed_statuses = ALLOWED_STATUS_TRANSITIONS.get(
+        current_status,
+        [],
+    )
+
+    if new_status not in allowed_statuses:
+        return (
+            None,
+            f"Invalid status transition: "
+            f"{current_status} -> {new_status}",
+        )
+
+    query = text("""
+        UPDATE sales_enquiries
+        SET status = :new_status,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE enquiry_id = :enquiry_id
+        RETURNING *
+    """)
+
+    result = db.execute(
+        query,
+        {
+            "new_status": new_status,
+            "enquiry_id": enquiry_id,
+        },
+    )
+
+    updated_enquiry = result.mappings().first()
+
+    db.commit()
+
+    return updated_enquiry, None
+
+
+def mark_enquiry_lost(
+    db,
+    enquiry_id,
+    lost_reason,
+    lost_reason_details,
+    remarks,
+    current_user,
+):
+    enquiry = get_enquiry_by_id(db, enquiry_id)
+
+    if not enquiry:
+        return None, "Enquiry not found"
+
+    if enquiry.status in CLOSED_STATUSES:
+        return None, f"{enquiry.status} enquiry is already closed"
+
+    # Validate Lost Reason
+    allowed_lost_reasons = {
+        "Price Too High",
+        "Competitor Selected",
+        "Customer Cancelled Requirement",
+        "Budget Not Available",
+        "Requirement Postponed",
+        "Technical Mismatch",
+        "Customer Not Responding",
+        "Delivery Timeline Issue",
+        "Duplicate Enquiry",
+        "Other",
+    }
+
+    if lost_reason not in allowed_lost_reasons:
+        return None, "Invalid Lost Reason"
+
+    # Require specific details for every Lost enquiry
+    if not lost_reason_details or not lost_reason_details.strip():
+        return None, "Lost reason details are mandatory"
+
+    # Validate minimum 150 words
+    word_count = len(remarks.split())
+
+    if word_count < 150:
+        return (
+            None,
+            f"Lost remark must contain at least 150 words. "
+            f"Current word count: {word_count}",
+        )
+
+    query = text("""
+        UPDATE sales_enquiries
+        SET status = 'Lost',
+            lost_reason = :lost_reason,
+            lost_reason_details = :lost_reason_details,
+            remarks = :remarks,
+            lost_at = CURRENT_TIMESTAMP,
+            lost_by_user_id = :lost_by_user_id,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE enquiry_id = :enquiry_id
+        RETURNING *
+    """)
+
+    result = db.execute(
+        query,
+        {
+            "enquiry_id": enquiry_id,
+            "lost_reason": lost_reason,
+            "lost_reason_details": lost_reason_details.strip(),
+            "remarks": remarks.strip(),
+            "lost_by_user_id": current_user["user_id"],
+        },
+    )
+
+    updated_enquiry = result.mappings().first()
+
+    db.commit()
+
+    return updated_enquiry, None
+
+
+def reopen_enquiry(
+    db,
+    enquiry_id,
+    reopen_note,
+    current_user,
+):
+    enquiry = get_enquiry_by_id(db, enquiry_id)
+
+    if not enquiry:
+        return None, "Enquiry not found"
+
+    if enquiry.status != "Lost":
+        return None, "Only Lost enquiries can be reopened"
+
+    if not reopen_note or not reopen_note.strip():
+        return None, "Reopening note is mandatory"
+
+    query = text("""
+        UPDATE sales_enquiries
+        SET status = 'New',
+            reopen_note = :reopen_note,
+            reopened_at = CURRENT_TIMESTAMP,
+            reopened_by_user_id = :reopened_by_user_id,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE enquiry_id = :enquiry_id
+        RETURNING *
+    """)
+
+    result = db.execute(
+        query,
+        {
+            "enquiry_id": enquiry_id,
+            "reopen_note": reopen_note.strip(),
+            "reopened_by_user_id": current_user["user_id"],
+        },
+    )
+
+    reopened_enquiry = result.mappings().first()
+
+    db.commit()
+
+    return reopened_enquiry, None
+
+
+def update_enquiry_follow_up(
+    db,
+    enquiry_id,
+    next_follow_up_at,
+    remarks=None,
+):
+    enquiry = get_enquiry_by_id(db, enquiry_id)
+
+    if not enquiry:
+        return None, "Enquiry not found"
+
+    if enquiry.status in CLOSED_STATUSES:
+        return None, f"Cannot update follow-up for {enquiry.status} enquiry"
+
+    query = text("""
+        UPDATE sales_enquiries
+        SET next_follow_up_at = :next_follow_up_at,
+            remarks = COALESCE(:remarks, remarks),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE enquiry_id = :enquiry_id
+        RETURNING *
+    """)
+
+    result = db.execute(
+        query,
+        {
+            "enquiry_id": enquiry_id,
+            "next_follow_up_at": next_follow_up_at,
+            "remarks": remarks.strip() if remarks else None,
+        },
+    )
+
+    updated_enquiry = result.mappings().first()
+
+    db.commit()
+
+    return updated_enquiry, None
