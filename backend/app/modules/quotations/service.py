@@ -100,7 +100,7 @@ def _fetch(db, qid):
 
     # Derive latest revision from the quotation-number family, so existing
     # records with stale flags are returned correctly without a schema change.
-    base_number = re.sub(r"-R\\d+$", "", str(h.get("quotation_number") or ""))
+    base_number = re.sub(r"-R\d+$", "", str(h.get("quotation_number") or ""))
     family = db.execute(
         text(
             """

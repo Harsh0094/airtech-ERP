@@ -325,6 +325,34 @@ CLOSED_STATUSES = {
 }
 
 
+# Automatic enquiry status changes driven by order events
+# (docs/DESIGN_DECISIONS.md, DD-001). Each rule fires only from its single
+# source status, so an enquiry that is On Hold, already further along, or in
+# any other status is left unchanged.
+ORDER_EVENT_STATUS_SYNC = {
+    "purchase_document_registered": ("Customer Confirmed", "PO Sent"),
+    "sor_created": ("PO Sent", "Order Requested"),
+    "sor_approved": ("Order Requested", "Won"),
+}
+
+
+def sync_enquiry_status_for_order_event(db, enquiry_id, event):
+    """Advance the enquiry for an order event inside the caller's transaction.
+
+    Returns the new status, or None when the enquiry was not in the source status.
+    The caller commits.
+    """
+    source, target = ORDER_EVENT_STATUS_SYNC[event]
+    return db.execute(text("""
+        UPDATE sales_enquiries
+        SET status = :target,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE enquiry_id = :enquiry_id
+          AND status = :source
+        RETURNING status
+    """), {"enquiry_id": str(enquiry_id), "source": source, "target": target}).scalar_one_or_none()
+
+
 def update_enquiry_status(db, enquiry_id, new_status):
     enquiry = get_enquiry_by_id(db, enquiry_id)
 

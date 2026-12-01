@@ -8,10 +8,10 @@ Admin-only (PRD §4).
 
 The Postman folder "Demo: Enquiry to Delivery" runs the same steps in the same order.
 
-Enquiry status codes and transitions are PENDING DESIGN (PRD §6.4), so this test
-moves the enquiry with the existing PATCH /enquiries/{id}/status transitions. The
-only automatic syncs are the ones already in code: quotation sent -> "Quotation Sent"
-and quotation Won -> "Customer Confirmed".
+The enquiry status moves by itself after "Quotation in Progress" (set by Sales):
+quotation sent -> "Quotation Sent", quotation Won -> "Customer Confirmed", and, per
+docs/DESIGN_DECISIONS.md DD-001, PO/WO registered -> "PO Sent", SOR created ->
+"Order Requested", SOR approved -> "Won".
 """
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -80,6 +80,9 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
         "requirement": "10 x walkie-talkie sets with chargers",
     }), 201)
     enquiry_id = enquiry["enquiry_id"]
+
+    def enquiry_status():
+        return _ok(client.get(f"{API}/enquiries/{enquiry_id}", headers=manager))["status"]
     assert enquiry["status"] == "New" and enquiry["assigned_to_user_id"] is None
 
     # Sales cannot see an enquiry they neither created nor own.
@@ -171,7 +174,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     }), 201)
     po_id = po["record_id"]
     assert po["status"] == "Registered"
-    _ok(client.patch(f"{API}/enquiries/{enquiry_id}/status", headers=sales, json={"status": "PO Sent"}))
+    assert enquiry_status() == "PO Sent"
 
     # -- 10. Create SOR ------------------------------------------------------------
     sor = _ok(client.post(f"{API}/orders/sor", headers=sales, json={
@@ -183,11 +186,17 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     item_id = sor["payload"]["items"][0]["item_id"]
     assert sor["status"] == "Pending Review"
     assert sor["payload"]["sor_number"].startswith(f"SOR-{datetime.now().year}-")
-    _ok(client.patch(f"{API}/enquiries/{enquiry_id}/status", headers=sales, json={"status": "Order Requested"}))
+    assert enquiry_status() == "Order Requested"
 
     # No delivery before Store approval.
     assert client.post(f"{API}/orders/sor/{sor_id}/deliveries", headers=store, json={
         "delivered_at": now.date().isoformat(), "quantities": {item_id: 1}}).status_code == 409
+
+    # A second PO/WO doesn't move the enquiry back or forward (DD-001 fires only from its source status).
+    _ok(client.post(f"{API}/orders/purchase-documents", headers=sales, json={
+        "enquiry_id": enquiry_id, "quotation_id": quotation_id, "document_type": "WO",
+        "document_number": f"WO-ACME-{run}"}), 201)
+    assert enquiry_status() == "Order Requested"
 
     # -- 11. Store review: full approval only -----------------------------------
     queue = _ok(client.get(f"{API}/orders/sor", headers=store, params={"status": "Pending Review"}))
@@ -195,6 +204,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     for partial in ({"decision": "Partially Approved"},
                     {"decision": "Approved", "affected_items": [item_id]}):
         assert client.post(f"{API}/orders/sor/{sor_id}/review", headers=store, json=partial).status_code == 422
+    assert enquiry_status() == "Order Requested"
     assert client.post(f"{API}/orders/sor/{sor_id}/review", headers=sales,
                        json={"decision": "Approved"}).status_code == 403
     reviewed = _ok(client.post(f"{API}/orders/sor/{sor_id}/review", headers=store,
@@ -204,8 +214,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
                        json={"decision": "Approved"}).status_code == 409
     sales_inbox = _ok(client.get(f"{API}/notifications/", headers=sales))
     assert any(n["category"] == "sor_review" and n["entity_id"] == sor_id for n in sales_inbox)
-    won_enquiry = _ok(client.patch(f"{API}/enquiries/{enquiry_id}/status", headers=sales, json={"status": "Won"}))
-    assert won_enquiry["status"] == "Won"
+    assert enquiry_status() == "Won"
 
     # -- 12. Partial delivery, then final delivery -------------------------------
     partial = _ok(client.post(f"{API}/orders/sor/{sor_id}/deliveries", headers=store, json={

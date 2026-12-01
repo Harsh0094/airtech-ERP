@@ -901,7 +901,7 @@
                 }
               }
             },
-            "description": "As Sales. Sales starts the quotation. Enquiry status sync is PENDING DESIGN (PRD \u00a76.4), so this step is manual."
+            "description": "As Sales. Sales starts the quotation. This is the one manual status change in the demo; every later enquiry status follows from quotation and order events."
           }
         },
         {
@@ -1320,7 +1320,7 @@
                 }
               ]
             },
-            "description": "As Sales."
+            "description": "As Sales. Set automatically when the quotation was Won."
           }
         },
         {
@@ -1386,7 +1386,7 @@
           }
         },
         {
-          "name": "Enquiry status -> PO Sent",
+          "name": "View enquiry (PO Sent)",
           "event": [
             {
               "listen": "test",
@@ -1401,19 +1401,15 @@
             }
           ],
           "request": {
-            "method": "PATCH",
+            "method": "GET",
             "header": [
               {
                 "key": "Accept",
                 "value": "application/json"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/status",
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1421,8 +1417,7 @@
                 "api",
                 "v1",
                 "enquiries",
-                "{{enquiryId}}",
-                "status"
+                "{{enquiryId}}"
               ]
             },
             "auth": {
@@ -1435,16 +1430,7 @@
                 }
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"PO Sent\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "As Sales. The customer's PO is in. Enquiry status sync is PENDING DESIGN (PRD \u00a76.4), so this step is manual."
+            "description": "As Sales. Set automatically by PO/WO registration (DESIGN_DECISIONS.md DD-001)."
           }
         },
         {
@@ -1511,7 +1497,7 @@
           }
         },
         {
-          "name": "Enquiry status -> Order Requested",
+          "name": "View enquiry (Order Requested)",
           "event": [
             {
               "listen": "test",
@@ -1526,19 +1512,15 @@
             }
           ],
           "request": {
-            "method": "PATCH",
+            "method": "GET",
             "header": [
               {
                 "key": "Accept",
                 "value": "application/json"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/status",
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1546,8 +1528,7 @@
                 "api",
                 "v1",
                 "enquiries",
-                "{{enquiryId}}",
-                "status"
+                "{{enquiryId}}"
               ]
             },
             "auth": {
@@ -1560,16 +1541,7 @@
                 }
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"Order Requested\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "As Sales. The SOR is with Store. Enquiry status sync is PENDING DESIGN (PRD \u00a76.4), so this step is manual."
+            "description": "As Sales. Set automatically by SOR creation (DD-001)."
           }
         },
         {
@@ -1749,7 +1721,7 @@
           }
         },
         {
-          "name": "Enquiry status -> Won",
+          "name": "View enquiry (Won)",
           "event": [
             {
               "listen": "test",
@@ -1764,19 +1736,15 @@
             }
           ],
           "request": {
-            "method": "PATCH",
+            "method": "GET",
             "header": [
               {
                 "key": "Accept",
                 "value": "application/json"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/status",
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1784,8 +1752,7 @@
                 "api",
                 "v1",
                 "enquiries",
-                "{{enquiryId}}",
-                "status"
+                "{{enquiryId}}"
               ]
             },
             "auth": {
@@ -1798,16 +1765,7 @@
                 }
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"Won\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "As Sales. Store approved the order. Enquiry status sync is PENDING DESIGN (PRD \u00a76.4), so this step is manual."
+            "description": "As Sales. Set automatically by Store's full SOR approval (DD-001)."
           }
         },
         {

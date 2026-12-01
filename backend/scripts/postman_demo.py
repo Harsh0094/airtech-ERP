@@ -51,12 +51,10 @@ def _login(role, email_var, password_var="demoPassword"):
     }
 
 
-def _enquiry_status(status, why):
+def _view_enquiry(status, why):
     return {
-        "name": f"Enquiry status -> {status}", "as": "Sales", "method": "PATCH",
-        "path": "/api/v1/enquiries/{enquiry_id}/status", "body": {"status": status},
-        "check": {"status": status},
-        "description": why + " Enquiry status sync is PENDING DESIGN (PRD §6.4), so this step is manual.",
+        "name": f"View enquiry ({status})", "as": "Sales", "method": "GET",
+        "path": "/api/v1/enquiries/{enquiry_id}", "check": {"status": status}, "description": why,
     }
 
 
@@ -97,7 +95,11 @@ STEPS = [
      "body": {"outcome": "Quotation requested", "remarks": "Customer wants pricing for 10 sets",
               "next_follow_up_at": "{{nextFollowUpAt}}"},
      "check": {"status": "Completed"}, "description": "An outcome is mandatory (PRD §7)."},
-    _enquiry_status("Quotation in Progress", "Sales starts the quotation."),
+    {"name": "Enquiry status -> Quotation in Progress", "as": "Sales", "method": "PATCH",
+     "path": "/api/v1/enquiries/{enquiry_id}/status", "body": {"status": "Quotation in Progress"},
+     "check": {"status": "Quotation in Progress"},
+     "description": "Sales starts the quotation. This is the one manual status change in the demo; "
+                    "every later enquiry status follows from quotation and order events."},
 
     # -- 3. Quotation, approval, sent, Won.
     {"name": "5. Create quotation", "as": "Sales", "method": "POST", "path": "/api/v1/quotations/",
@@ -125,22 +127,21 @@ STEPS = [
     {"name": "9. Customer response: Won", "as": "Sales", "method": "POST",
      "path": "/api/v1/quotations/{quotation_id}/status", "body": {"status": "Won", "notes": "Customer accepted by phone"},
      "check": {"status": "Won"}, "description": "Also moves the enquiry to Customer Confirmed."},
-    {"name": "View enquiry (Customer Confirmed)", "as": "Sales", "method": "GET",
-     "path": "/api/v1/enquiries/{enquiry_id}", "check": {"status": "Customer Confirmed"}},
+    _view_enquiry("Customer Confirmed", "Set automatically when the quotation was Won."),
 
     # -- 4. PO/WO and SOR.
     {"name": "10. Register PO", "as": "Sales", "method": "POST", "path": "/api/v1/orders/purchase-documents",
      "body": {"enquiry_id": "{{enquiryId}}", "quotation_id": "{{quotationId}}", "document_type": "PO",
               "document_number": "PO-ACME-001", "document_date": "{{today}}", "amount": "30090.00"},
      "expect": [201], "capture": {"purchaseDocumentId": "record_id"}, "check": {"status": "Registered"}},
-    _enquiry_status("PO Sent", "The customer's PO is in."),
+    _view_enquiry("PO Sent", "Set automatically by PO/WO registration (DESIGN_DECISIONS.md DD-001)."),
     {"name": "11. Create SOR", "as": "Sales", "method": "POST", "path": "/api/v1/orders/sor",
      "body": {"enquiry_id": "{{enquiryId}}", "purchase_document_id": "{{purchaseDocumentId}}",
               "quotation_id": "{{quotationId}}", "notes": "Deliver to Andheri site",
               "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}]},
      "expect": [201], "capture": {"sorId": "record_id", "sorItemId": "payload.items[0].item_id"},
      "check": {"status": "Pending Review"}, "description": "Numbered SOR-YYYY-######."},
-    _enquiry_status("Order Requested", "The SOR is with Store."),
+    _view_enquiry("Order Requested", "Set automatically by SOR creation (DD-001)."),
 
     # -- 5. Store review: full approval only.
     {"name": "12. Store review queue", "as": "Store Team", "method": "GET", "path": "/api/v1/orders/sor",
@@ -151,7 +152,7 @@ STEPS = [
     {"name": "13. Store approves SOR (full)", "as": "Store Team", "method": "POST",
      "path": "/api/v1/orders/sor/{sor_id}/review", "body": {"decision": "Approved", "remarks": "Stock available"},
      "check": {"status": "Approved"}, "description": "Notifies the Sales owner and Managers."},
-    _enquiry_status("Won", "Store approved the order."),
+    _view_enquiry("Won", "Set automatically by Store's full SOR approval (DD-001)."),
 
     # -- 6. Deliveries.
     {"name": "14. Record partial delivery (4 of 10)", "as": "Store Team", "method": "POST",

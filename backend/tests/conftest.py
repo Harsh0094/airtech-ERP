@@ -36,6 +36,12 @@ class FakeResult:
     def all(self):
         return list(self._rows)
 
+    def __iter__(self):
+        return iter(self._rows)
+
+    def scalars(self):
+        return iter([])
+
     def scalar_one_or_none(self):
         return None
 
