@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { SENT_CHANNELS, type SentChannel } from '../../api/constants'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { LOST_REASONS, SENT_CHANNELS, type CustomerOutcome, type LostReason, type SentChannel } from '../../api/constants'
 import { quotationsApi } from '../../api/quotations'
-import type { Quotation } from '../../api/types'
+import type { CustomerResponseResult, Quotation } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { Timeline } from '../../components/Timeline'
 import {
@@ -23,16 +23,28 @@ import {
   Textarea,
   Th,
 } from '../../components/ui'
-import { formatDate, formatDateTime, formatMoney, formatQty } from '../../lib/format'
+import {
+  describeLocalInput,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatQty,
+  localInputToIso,
+  nextWorkingDayAt,
+  toLocalInput,
+} from '../../lib/format'
+import { isOwnSubmission, quotationStatusLabel } from '../../lib/quotation'
 import { canApproveQuotation, canWriteQuotation } from '../../lib/role'
 import { useAction, useAsync } from '../../lib/useAsync'
 import { useUserNames } from '../../lib/useUserNames'
+import { hasErrors, notInPast, required as requiredText, type Errors } from '../../lib/validate'
 
-type Dialog = 'submit' | 'approve' | 'reject' | 'sent' | 'won' | null
+type Dialog = 'submit' | 'approve' | 'reject' | 'sent' | 'response' | null
 
 export function QuotationDetailPage() {
   const { id = '' } = useParams()
   const { user } = useAuth()
+  const navigate = useNavigate()
   const nameOf = useUserNames()
   const quote = useAsync(() => quotationsApi.get(id), [id])
   const history = useAsync(() => quotationsApi.history(id), [id])
@@ -47,6 +59,9 @@ export function QuotationDetailPage() {
   const canWrite = canWriteQuotation(user?.role)
   const canApprove = canApproveQuotation(user?.role)
   const approvedForSending = q.approval_status === 'Approved' || q.approval_status === 'Not Required'
+  const awaitingDecision = q.status === 'Pending Approval' && q.approval_status === 'Pending'
+  // DD-008: the submitter cannot approve or reject their own quotation.
+  const ownSubmission = isOwnSubmission(q, user?.user_id)
 
   const onSaved = (updated: Quotation, message: string) => {
     quote.setData({ ...q, ...updated })
@@ -69,7 +84,7 @@ export function QuotationDetailPage() {
       <PageHeader
         title={
           <span className="flex items-center gap-3">
-            {q.quotation_number} <StatusBadge status={q.status} />
+            {q.quotation_number} <StatusBadge status={quotationStatusLabel(q)} />
           </span>
         }
         subtitle={
@@ -86,7 +101,7 @@ export function QuotationDetailPage() {
               PDF
             </Button>
             {canWrite && q.status === 'Draft' && <Button onClick={() => setDialog('submit')}>Submit for approval</Button>}
-            {canApprove && q.status === 'Pending Approval' && q.approval_status === 'Pending' && (
+            {canApprove && awaitingDecision && !ownSubmission && (
               <>
                 <Button variant="danger" onClick={() => setDialog('reject')}>
                   Reject
@@ -102,8 +117,8 @@ export function QuotationDetailPage() {
               </Button>
             )}
             {canWrite && (q.status === 'Sent' || q.status === 'Under Negotiation') && (
-              <Button variant="success" onClick={() => setDialog('won')}>
-                Customer won
+              <Button variant="success" onClick={() => setDialog('response')}>
+                Customer response
               </Button>
             )}
           </>
@@ -113,8 +128,15 @@ export function QuotationDetailPage() {
       <div className="space-y-4">
         {flash && <Notice tone="success">{flash}</Notice>}
         <ErrorBanner error={pdf.error} />
-        {q.status === 'Pending Approval' && q.approval_status === 'Pending' && (
-          <Notice tone="warning">Waiting for a Sales Manager to approve. The quotation cannot be sent until it is approved.</Notice>
+        {awaitingDecision && (
+          <Notice tone="warning">
+            {ownSubmission && canApprove
+              ? 'You submitted this quotation, so another Sales Manager or Admin must approve it.'
+              : 'Waiting for a Sales Manager or Admin to approve. The quotation cannot be sent until it is approved.'}
+          </Notice>
+        )}
+        {q.status === 'Pending Approval' && approvedForSending && (
+          <Notice tone="success">Approved – ready to send. Use “Mark sent” once it has gone to the customer.</Notice>
         )}
       </div>
 
@@ -126,6 +148,7 @@ export function QuotationDetailPage() {
                 { label: 'Subject', value: q.subject },
                 { label: 'Category', value: q.category },
                 { label: 'Approval', value: <StatusBadge status={q.approval_status} /> },
+                ...(q.submitted_by_name ? [{ label: 'Submitted by', value: q.submitted_by_name }] : []),
                 { label: 'Date', value: formatDate(q.quotation_date) },
                 { label: 'Valid until', value: formatDate(q.valid_until) },
                 { label: 'Created by', value: q.created_by_name },
@@ -133,10 +156,23 @@ export function QuotationDetailPage() {
                   ? [
                       { label: 'Sent', value: `${formatDateTime(q.sent_at)} via ${q.channel ?? '—'}` },
                       { label: 'Recipient', value: q.recipient },
+                      { label: 'Follow-up on', value: formatDateTime(q.follow_up_at) },
                     ]
                   : []),
               ]}
             />
+            {q.send_notes && (
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Send notes</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm text-slate-900">{q.send_notes}</p>
+              </div>
+            )}
+            {q.revision_reason && (
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Revision reason</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm text-slate-900">{q.revision_reason}</p>
+              </div>
+            )}
           </Card>
 
           <Card title="Items" bodyClassName="p-0">
@@ -217,7 +253,7 @@ export function QuotationDetailPage() {
                       <StatusBadge status={h.new_status} />
                     </span>
                   ),
-                  meta: `${formatDateTime(h.changed_at)} · ${h.changed_by_name ?? nameOf(h.changed_by_user_id)}`,
+                  meta: `${formatDateTime(h.changed_at)} · ${nameOf(h.changed_by_user_id, h.changed_by_name)}`,
                   body: h.note,
                   tone: h.new_status === 'Won' ? 'success' : h.new_status === 'Lost' ? 'danger' : 'default',
                 }))}
@@ -231,7 +267,7 @@ export function QuotationDetailPage() {
                   key: `${String(a.at)}-${i}`,
                   title: String(a.decision ?? ''),
                   meta: `${formatDateTime(a.at as string | undefined)} · ${
-                    (a.actor_name as string | undefined) ?? nameOf(a.actor_id as string | undefined)
+                    nameOf(a.actor_id, a.actor_name)
                   }`,
                   body: a.comments ? String(a.comments) : undefined,
                   tone: a.decision === 'Approved' ? 'success' : a.decision === 'Rejected' ? 'danger' : 'default',
@@ -277,15 +313,18 @@ export function QuotationDetailPage() {
           onDone={(u) => onSaved(u, 'Quotation rejected and returned to Draft.')}
         />
       )}
-      {dialog === 'won' && (
-        <NotesDialog
-          title="Customer accepted — mark Won"
-          label="Notes"
-          confirm="Mark won"
-          variant="success"
+      {dialog === 'response' && (
+        <CustomerResponseDialog
+          quotation={q}
           onClose={() => setDialog(null)}
-          action={(notes) => quotationsApi.setStatus(q.quotation_id, 'Won', notes)}
-          onDone={(u) => onSaved(u, 'Marked Won. Register the PO/WO from the enquiry page.')}
+          onDone={(result) => {
+            if (result.revision) {
+              setDialog(null)
+              navigate(`/quotations/${result.revision.quotation_id}`)
+              return
+            }
+            onSaved(result.quotation, RESPONSE_MESSAGES[result.outcome](result))
+          }}
         />
       )}
       {dialog === 'sent' && (
@@ -360,16 +399,28 @@ function NotesDialog({
 }
 
 function SentDialog({ quotation, onDone, onClose }: { quotation: Quotation; onDone: (q: Quotation) => void; onClose: () => void }) {
-  const [recipient, setRecipient] = useState('')
-  const [channel, setChannel] = useState<SentChannel>('Email')
+  // A re-send (from Under Negotiation) starts from the previous recipient and channel.
+  const [recipient, setRecipient] = useState(quotation.recipient ?? '')
+  const [channel, setChannel] = useState<SentChannel>(quotation.channel ?? 'Email')
+  // DD-007: a follow-up is scheduled for this time. Default 3 working days later at 11:00.
+  const [followUp, setFollowUp] = useState(() => toLocalInput(nextWorkingDayAt(3, 11)))
   const [notes, setNotes] = useState('')
+  const [errors, setErrors] = useState<Errors<'recipient' | 'followUp'>>({})
+  const [minNow] = useState(() => toLocalInput(new Date()))
   const { pending, error, run } = useAction()
 
   async function submit() {
+    const found = {
+      recipient: requiredText(recipient, 'Enter who it was sent to'),
+      followUp: requiredText(followUp, 'Choose when to follow up') ?? notInPast(followUp, 'The follow-up must be in the future'),
+    }
+    setErrors(found)
+    if (hasErrors(found)) return
     const result = await run(() =>
       quotationsApi.markSent(quotation.quotation_id, {
         recipient: recipient.trim(),
         channel,
+        follow_up_at: localInputToIso(followUp),
         notes: notes.trim() || undefined,
       }),
     )
@@ -386,7 +437,7 @@ function SentDialog({ quotation, onDone, onClose }: { quotation: Quotation; onDo
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit} loading={pending} disabled={!recipient.trim()}>
+          <Button onClick={submit} loading={pending}>
             Mark sent
           </Button>
         </>
@@ -397,16 +448,161 @@ function SentDialog({ quotation, onDone, onClose }: { quotation: Quotation; onDo
       </p>
       <ErrorBanner error={error} />
       <div className="grid grid-cols-2 gap-4">
-        <Field label="Recipient" required className="col-span-2">
+        <Field label="Recipient" required className="col-span-2" error={errors.recipient}>
           <Input value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="Email, phone or name" autoFocus />
         </Field>
         <Field label="Channel">
           <Select value={channel} onChange={(e) => setChannel(e.target.value as SentChannel)} options={SENT_CHANNELS} />
         </Field>
-        <Field label="Notes" className="col-span-2">
-          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
+        <Field label="Follow up on" required error={errors.followUp} hint={describeLocalInput(followUp)}>
+          <Input type="datetime-local" value={followUp} min={minNow} onChange={(e) => setFollowUp(e.target.value)} />
+        </Field>
+        <Field label="Notes" className="col-span-2" hint="Shown in the quotation history.">
+          <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
         </Field>
       </div>
+    </Modal>
+  )
+}
+
+const RESPONSE_MESSAGES: Record<CustomerOutcome, (r: CustomerResponseResult) => string> = {
+  Won: () => 'Marked Won. Register the PO/WO from the enquiry page.',
+  Negotiation: () => 'Marked Under Negotiation. A follow-up has been scheduled.',
+  'Revision Requested': () => 'Revision created.',
+  Lost: (r) =>
+    r.enquiry_marked_lost
+      ? 'Marked Lost. The enquiry is now Lost too; a manager can reopen it.'
+      : 'Marked Lost. The enquiry stays open because another quotation on it is still open.',
+}
+
+const OUTCOME_CHOICES: { value: CustomerOutcome; label: string; help: string }[] = [
+  { value: 'Won', label: 'Accepted (Won)', help: 'The customer accepted. Next, register the PO/WO.' },
+  { value: 'Negotiation', label: 'Negotiating', help: 'The customer is discussing price or terms. A follow-up is scheduled.' },
+  {
+    value: 'Revision Requested',
+    label: 'Revision requested',
+    help: 'Creates a new Draft revision (it needs approval again) and a task to prepare it.',
+  },
+  { value: 'Lost', label: 'Rejected (Lost)', help: 'Also closes the enquiry as Lost if no other quotation on it is open.' },
+]
+
+/** Record the customer's response to a sent quotation (PRD §10.5, DD-009). */
+function CustomerResponseDialog({
+  quotation,
+  onDone,
+  onClose,
+}: {
+  quotation: Quotation
+  onDone: (result: CustomerResponseResult) => void
+  onClose: () => void
+}) {
+  // Negotiation is offered only from Sent; while negotiating, re-send with "Mark sent" instead.
+  const choices = OUTCOME_CHOICES.filter((c) => c.value !== 'Negotiation' || quotation.status === 'Sent')
+  const [outcome, setOutcome] = useState<CustomerOutcome>('Won')
+  const [notes, setNotes] = useState('')
+  const [lostReason, setLostReason] = useState<LostReason | ''>('')
+  const [lostDetails, setLostDetails] = useState('')
+  const [revisionDetails, setRevisionDetails] = useState('')
+  const [followUp, setFollowUp] = useState('')
+  const [errors, setErrors] = useState<Errors<'lostReason' | 'lostDetails' | 'revisionDetails' | 'followUp'>>({})
+  const [minNow] = useState(() => toLocalInput(new Date()))
+  const { pending, error, run } = useAction()
+  const needsFollowUp = outcome === 'Negotiation' || outcome === 'Revision Requested'
+
+  function choose(value: CustomerOutcome) {
+    setOutcome(value)
+    setErrors({})
+    // Suggested follow-up: 2 working days for negotiation, the next working day to prepare a revision.
+    if (value === 'Negotiation') setFollowUp(toLocalInput(nextWorkingDayAt(2, 11)))
+    if (value === 'Revision Requested') setFollowUp(toLocalInput(nextWorkingDayAt(1, 11)))
+  }
+
+  async function submit() {
+    const found = {
+      lostReason: outcome === 'Lost' ? requiredText(lostReason, 'Choose why the customer rejected it') : undefined,
+      lostDetails: outcome === 'Lost' ? requiredText(lostDetails, 'Describe why') : undefined,
+      revisionDetails:
+        outcome === 'Revision Requested' ? requiredText(revisionDetails, 'Describe what the customer wants changed') : undefined,
+      followUp: needsFollowUp
+        ? (requiredText(followUp, 'Choose when to follow up') ?? notInPast(followUp, 'The follow-up must be in the future'))
+        : undefined,
+    }
+    setErrors(found)
+    if (hasErrors(found)) return
+    const result = await run(() =>
+      quotationsApi.customerResponse(quotation.quotation_id, {
+        outcome,
+        notes: notes.trim() || undefined,
+        lost_reason: outcome === 'Lost' && lostReason ? lostReason : undefined,
+        lost_reason_details: outcome === 'Lost' ? lostDetails.trim() : undefined,
+        revision_details: outcome === 'Revision Requested' ? revisionDetails.trim() : undefined,
+        follow_up_at: needsFollowUp && followUp ? localInputToIso(followUp) : undefined,
+      }),
+    )
+    if (result) onDone(result)
+  }
+
+  const chosen = choices.find((c) => c.value === outcome)
+  return (
+    <Modal
+      open
+      title={`Customer response to ${quotation.quotation_number}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant={outcome === 'Lost' ? 'danger' : outcome === 'Won' ? 'success' : 'primary'} onClick={submit} loading={pending}>
+            Record response
+          </Button>
+        </>
+      }
+    >
+      <ErrorBanner error={error} />
+      <fieldset className="grid grid-cols-2 gap-2">
+        <legend className="mb-1 text-sm font-medium text-slate-700">What did the customer say?</legend>
+        {choices.map((c) => (
+          <label
+            key={c.value}
+            className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${
+              outcome === c.value ? 'border-indigo-500 bg-indigo-50 text-indigo-900' : 'border-slate-200 text-slate-700'
+            }`}
+          >
+            <input type="radio" name="outcome" checked={outcome === c.value} onChange={() => choose(c.value)} />
+            {c.label}
+          </label>
+        ))}
+      </fieldset>
+      {chosen && <p className="text-sm text-slate-600">{chosen.help}</p>}
+      {outcome === 'Lost' && (
+        <>
+          <Field label="Reason" required error={errors.lostReason}>
+            <Select
+              value={lostReason}
+              onChange={(e) => setLostReason(e.target.value as LostReason)}
+              options={LOST_REASONS}
+              placeholder="Select…"
+            />
+          </Field>
+          <Field label="Details" required error={errors.lostDetails}>
+            <Textarea value={lostDetails} onChange={(e) => setLostDetails(e.target.value)} rows={2} maxLength={2000} />
+          </Field>
+        </>
+      )}
+      {outcome === 'Revision Requested' && (
+        <Field label="What should change?" required error={errors.revisionDetails}>
+          <Textarea value={revisionDetails} onChange={(e) => setRevisionDetails(e.target.value)} rows={3} maxLength={3000} />
+        </Field>
+      )}
+      {needsFollowUp && (
+        <Field label="Follow up on" required error={errors.followUp} hint={describeLocalInput(followUp)}>
+          <Input type="datetime-local" value={followUp} min={minNow} onChange={(e) => setFollowUp(e.target.value)} />
+        </Field>
+      )}
+      <Field label="Notes">
+        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={3000} />
+      </Field>
     </Modal>
   )
 }

@@ -12,6 +12,7 @@ from app.modules.quotations.schemas import (
     QuotationDraftUpdate,
     ApprovalDecision,
     ApprovalRuleCreate,
+    CustomerResponse,
     SentConfirmation,
     StatusChange,
 )
@@ -80,7 +81,7 @@ def list_quotes(
     db: Session = Depends(get_db),
     user: dict = Depends(require_roles(*READ_ROLES)),
 ):
-    return service.list_quotations(db, enquiry_id, status, user)
+    return [service.present_quotation(db, q) for q in service.list_quotations(db, enquiry_id, status, user)]
 
 
 @router.get('/{quotation_id}')
@@ -90,7 +91,7 @@ def get_quote(
     user: dict = Depends(require_roles(*READ_ROLES)),
 ):
     _assert_quote_access(db, quotation_id, user)
-    return service.get_quotation(db, quotation_id)
+    return service.present_quotation(db, service.get_quotation(db, quotation_id))
 
 
 @router.patch('/{quotation_id}')
@@ -101,7 +102,7 @@ def edit_draft(
     user: dict = Depends(require_roles(*WRITE_ROLES)),
 ):
     _assert_quote_access(db, quotation_id, user)
-    return service.update_draft(db, quotation_id, payload, user)
+    return service.present_quotation(db, service.update_draft(db, quotation_id, payload, user))
 
 
 @router.post('/{quotation_id}/sent')
@@ -112,7 +113,7 @@ def sent(
     user: dict = Depends(require_roles(*WRITE_ROLES)),
 ):
     _assert_quote_access(db, quotation_id, user)
-    return service.confirm_sent(db, quotation_id, payload, user)
+    return service.present_quotation(db, service.confirm_sent(db, quotation_id, payload, user))
 
 
 @router.post('/{quotation_id}/status')
@@ -123,7 +124,23 @@ def status_change(
     user: dict = Depends(require_roles(*WRITE_ROLES)),
 ):
     _assert_quote_access(db, quotation_id, user)
-    return service.change_status(db, quotation_id, payload, user)
+    return service.present_quotation(db, service.change_status(db, quotation_id, payload, user))
+
+
+@router.post('/{quotation_id}/customer-response')
+def customer_response(
+    quotation_id: str,
+    payload: CustomerResponse,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    """Won, Negotiation, Revision Requested or Lost (DD-009)."""
+    _assert_quote_access(db, quotation_id, user)
+    result = service.customer_response(db, quotation_id, payload, user)
+    for key in ("quotation", "revision"):
+        if isinstance(result.get(key), dict):
+            result[key] = service.present_quotation(db, result[key])
+    return result
 
 
 @router.post('/{quotation_id}/approval')
@@ -134,7 +151,7 @@ def approval_decision(
     user: dict = Depends(require_roles(*APPROVER_ROLES)),
 ):
     _assert_quote_access(db, quotation_id, user)
-    return service.decide_approval(db, quotation_id, payload, user)
+    return service.present_quotation(db, service.decide_approval(db, quotation_id, payload, user))
 
 
 @router.post('/{quotation_id}/revision')
@@ -145,12 +162,12 @@ def revision(
     user: dict = Depends(require_roles(*WRITE_ROLES)),
 ):
     _assert_quote_access(db, quotation_id, user)
-    return service.create_revision(
+    return service.present_quotation(db, service.create_revision(
         db,
         quotation_id,
         user,
         revision_reason,
-    )
+    ))
 
 
 @router.get('/{quotation_id}/history')

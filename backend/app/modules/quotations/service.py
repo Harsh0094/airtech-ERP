@@ -8,8 +8,11 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.activities import outcomes as follow_up_rules
+from app.modules.activities.service import cancel_scheduled_follow_ups, schedule_follow_up
+from app.modules.auth.names import add_names
 from app.modules.auth.scoping import is_store, store_quotation_clause
-from app.modules.enquiries.service import sync_enquiry_status
+from app.modules.enquiries.service import mark_enquiry_lost, sync_enquiry_status
 
 
 Q = Decimal("0.01")
@@ -138,6 +141,30 @@ def _fetch(db, qid):
     h["scope_clauses"] = _decode_json_value(h.get("scope_json"), [])
 
     return h
+
+
+def _last_submission(approval_history):
+    """The latest 'Submitted' entry of a quotation's approval history (DD-008), or None."""
+    for entry in reversed(approval_history or []):
+        if isinstance(entry, dict) and entry.get("decision") == "Submitted":
+            return entry
+    return None
+
+
+def present_quotation(db, q):
+    """Response copy of a quotation with approver names and the submitter (F2, DD-008). Read-only."""
+    if not q:
+        return q
+    out = dict(q)
+    history = _decode_json_value(q.get("approval_history"), [])
+    history = [dict(entry) for entry in history if isinstance(entry, dict)] if isinstance(history, list) else []
+    if history:
+        add_names(db, {"approval_history": history}, (), {"approval_history": ("actor_id",)})
+    out["approval_history"] = history
+    submitted = _last_submission(history)
+    out["submitted_by_user_id"] = submitted.get("actor_id") if submitted else None
+    out["submitted_by_name"] = submitted.get("actor_name") if submitted else None
+    return out
 
 
 def _totals(items, freight, tax_percent, security_deposit=0):
@@ -665,10 +692,9 @@ def confirm_sent(db, qid, payload, user):
 
     sent = payload.sent_at or datetime.now(timezone.utc)
 
-    follow = (
-        payload.follow_up_at
-        or sent + timedelta(days=3)
-    )
+    # DD-007: the follow-up defaults to quotation_follow_up_days working days after sending, at the configured time.
+    follow = payload.follow_up_at or follow_up_rules.suggest_in_working_days(
+        db, follow_up_rules.quotation_follow_up_days(db), sent)
 
     db.execute(
         text(
@@ -695,18 +721,16 @@ def confirm_sent(db, qid, payload, user):
         },
     )
 
-    _history(
-        db,
-        qid,
-        q["status"],
-        "Sent",
-        user,
-        "Sent confirmation recorded",
-    )
+    _history(db, qid, q["status"], "Sent", user, _sent_note(payload))
 
     # Update enquiry status only when its workflow permits it.
     sync_enquiry_status(db, q["enquiry_id"], "quotation_sent", user,
                         f"Quotation {q['quotation_number']} sent to {payload.recipient}")
+
+    # DD-007: a sent quotation always has one scheduled follow-up. A re-send replaces the previous one.
+    cancel_scheduled_follow_ups(db, user, f"Quotation {q['quotation_number']} re-sent", quotation_id=qid)
+    schedule_follow_up(db, q["enquiry_id"], _follow_up_owner(db, q, user),
+                       f"Quotation {q['quotation_number']} follow-up", follow, user, quotation_id=str(qid))
 
     db.commit()
 
@@ -786,10 +810,13 @@ def change_status(db, qid, payload, user):
         db.execute(text("UPDATE quotations SET approval_status=:approval_status,approval_history=CAST(:history AS JSONB) WHERE quotation_id=:id"),
                    {"id": qid, "approval_status": approval_status, "history": json.dumps(history)})
         if requires_approval:
+            # DD-008: the submitter cannot approve, so notify every other active approver.
             from app.modules.notifications.service import notify
-            managers = db.execute(text("SELECT user_id FROM users WHERE role='Sales Manager' AND lower(status)='active'")).scalars()
-            for manager_id in managers:
-                notify(db, manager_id, "quotation_approval", "Quotation approval requested",
+            approvers = db.execute(text("""SELECT user_id FROM users
+                WHERE role IN ('Sales Manager','Admin') AND lower(status)='active' AND user_id<>:submitter"""),
+                {"submitter": str(user["user_id"])}).scalars()
+            for approver_id in approvers:
+                notify(db, approver_id, "quotation_approval", "Quotation approval requested",
                        f"Quotation {q['quotation_number']} is waiting for approval.", "quotation", qid)
 
     _history(
@@ -804,6 +831,8 @@ def change_status(db, qid, payload, user):
     if new == "Won":
         sync_enquiry_status(db, q["enquiry_id"], "quotation_won", user,
                             f"Quotation {q['quotation_number']} won")
+    if new in ("Won", "Lost", "Expired", "Cancelled"):
+        cancel_scheduled_follow_ups(db, user, f"Quotation {q['quotation_number']} {new.lower()}", quotation_id=qid)
 
     db.commit()
 
@@ -819,6 +848,10 @@ def decide_approval(db, qid, payload, user):
     history = q.get("approval_history") or []
     if isinstance(history, str):
         history = json.loads(history)
+    submitted = _last_submission(history)
+    if submitted and str(submitted.get("actor_id")) == str(user["user_id"]):
+        raise HTTPException(status_code=403, detail=(
+            "You submitted this quotation, so another Sales Manager or Admin must approve it"))
     history.append({
         "decision": payload.decision,
         "comments": payload.comments,
@@ -844,7 +877,7 @@ def decide_approval(db, qid, payload, user):
     return get_quotation(db, qid)
 
 
-def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_won=False):
+def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_won=False, superseded_note=None):
     q = get_quotation(db, qid)
 
     allowed_statuses = {"Sent", "Under Negotiation"}
@@ -1046,7 +1079,7 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
         q["status"],
         "Superseded",
         user,
-        "Superseded by " + new_num,
+        "Superseded by " + new_num + (f". {superseded_note}" if superseded_note else ""),
     )
 
     if commit:
@@ -1056,7 +1089,7 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
 def history(db, qid):
     get_quotation(db, qid)
 
-    return [
+    rows = [
         dict(x)
         for x in db.execute(
             text(
@@ -1070,3 +1103,93 @@ def history(db, qid):
             {"id": qid},
         ).mappings()
     ]
+    return add_names(db, rows, ("changed_by_user_id",)) if rows else rows
+
+
+def _sent_note(payload):
+    """F9: the history note shows how and to whom the quotation was sent, and the sender's notes."""
+    note = f"Sent via {payload.channel} to {payload.recipient}"
+    if payload.notes and payload.notes.strip():
+        note += f" — {payload.notes.strip()}"
+    return note
+
+
+def _follow_up_owner(db, q, user):
+    owner = db.execute(text("SELECT assigned_to_user_id FROM sales_enquiries WHERE enquiry_id=:id"),
+                       {"id": str(q["enquiry_id"])}).scalar_one_or_none()
+    return owner or user["user_id"]
+
+
+def _set_status(db, q, new, user, note):
+    db.execute(text("""UPDATE quotations SET status=:s,updated_at=CURRENT_TIMESTAMP WHERE quotation_id=:id"""),
+               {"id": str(q["quotation_id"]), "s": new})
+    _history(db, str(q["quotation_id"]), q["status"], new, user, note)
+
+
+def _other_open_quotations(db, q):
+    return list(db.execute(text("""SELECT quotation_number FROM quotations
+        WHERE enquiry_id=:eid AND quotation_id<>:qid AND status IN ('Draft','Pending Approval','Sent','Under Negotiation')
+        ORDER BY quotation_number"""), {"eid": str(q["enquiry_id"]), "qid": str(q["quotation_id"])}).scalars())
+
+
+def _join_note(*parts):
+    return ". ".join(part.strip().rstrip(".") for part in parts if part and part.strip()) or None
+
+
+def customer_response(db, qid, payload, user):
+    """Record the customer's response to a sent quotation (DD-009). One transaction."""
+    q = get_quotation(db, qid)
+    number = q["quotation_number"]
+    outcome = payload.outcome
+    allowed_from = {"Won": ("Sent", "Under Negotiation"), "Negotiation": ("Sent",),
+                    "Revision Requested": ("Sent", "Under Negotiation"), "Lost": ("Sent", "Under Negotiation")}
+    if q["status"] not in allowed_from[outcome]:
+        raise HTTPException(409, f"Customer response '{outcome}' cannot be recorded while the quotation is {q['status']}")
+
+    result = {"outcome": outcome, "revision": None, "enquiry_marked_lost": False, "follow_up_activity_id": None}
+    notes = payload.notes.strip() if payload.notes else None
+
+    if outcome == "Won":
+        _set_status(db, q, "Won", user, _join_note("Customer accepted", notes))
+        sync_enquiry_status(db, q["enquiry_id"], "quotation_won", user, f"Quotation {number} won")
+        cancel_scheduled_follow_ups(db, user, f"Quotation {number} won", quotation_id=qid)
+
+    elif outcome == "Negotiation":
+        _set_status(db, q, "Under Negotiation", user, _join_note("Customer is negotiating", notes))
+        cancel_scheduled_follow_ups(db, user, f"Quotation {number} under negotiation", quotation_id=qid)
+        when = payload.follow_up_at or follow_up_rules.suggest_in_working_days(
+            db, follow_up_rules.DEFAULT_NEGOTIATION_FOLLOW_UP_DAYS)
+        activity = schedule_follow_up(db, q["enquiry_id"], _follow_up_owner(db, q, user),
+                                      f"Negotiation follow-up: {number}", when, user, quotation_id=str(qid))
+        result["follow_up_activity_id"] = str(activity["activity_id"])
+
+    elif outcome == "Revision Requested":
+        request = payload.revision_details.strip()
+        cancel_scheduled_follow_ups(db, user, f"Customer requested a revision of {number}", quotation_id=qid)
+        revision = create_revision(db, qid, user, f"Customer requested: {request}", commit=False,
+                                   superseded_note=_join_note(f"Customer requested a revision: {request}", notes))
+        when = payload.follow_up_at or follow_up_rules.suggest_in_working_days(db, 1)
+        activity = schedule_follow_up(db, q["enquiry_id"], _follow_up_owner(db, q, user),
+                                      f"Prepare revision {revision['quotation_number']}", when, user,
+                                      quotation_id=str(revision["quotation_id"]), notes=request)
+        result["revision"] = revision
+        result["follow_up_activity_id"] = str(activity["activity_id"])
+
+    else:  # Lost
+        reason = f"{payload.lost_reason}: {payload.lost_reason_details.strip()}"
+        others = _other_open_quotations(db, q)
+        kept_open = f"Enquiry kept open: {', '.join(others)} still open" if others else None
+        _set_status(db, q, "Lost", user, _join_note(f"Customer rejected – {reason}", notes, kept_open))
+        cancel_scheduled_follow_ups(db, user, f"Quotation {number} lost", quotation_id=qid)
+        if not others:
+            _, error = mark_enquiry_lost(db, str(q["enquiry_id"]), payload.lost_reason,
+                                         payload.lost_reason_details,
+                                         notes or f"Quotation {number} lost: {payload.lost_reason_details.strip()}",
+                                         user, commit=False)
+            if error and "already closed" not in error:
+                raise HTTPException(409, error)
+            result["enquiry_marked_lost"] = error is None
+
+    db.commit()
+    result["quotation"] = get_quotation(db, qid)
+    return result

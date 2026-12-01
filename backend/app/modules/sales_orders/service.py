@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from app.modules.auth.names import add_names
 from app.modules.enquiries.service import sync_enquiry_status
 from app.modules.notifications.service import notify
 
@@ -92,10 +93,52 @@ def _notify_sales_team(db, enquiry_id, category, title, message, entity_type, en
         notify(db, user_id, category, title, message, entity_type, entity_id)
 
 
+MONEY = Decimal("0.01")
+QUOTATION_TOTAL_FIELDS = ("subtotal", "freight", "taxable_amount", "tax_percent", "tax_amount",
+                          "security_deposit", "total_amount")
+# Nested payload lists whose entries carry an actor_id (F2: names are added on read only).
+NESTED_ACTORS = {key: ("actor_id",) for key in (
+    "review_history", "deliveries", "progress_history", "decision_history", "responses", "amendments")}
+
+
+def _quotation_totals(db, quotation_id):
+    if not quotation_id:
+        return None
+    row = db.execute(text("""SELECT quotation_number,subtotal,freight,taxable_amount,tax_percent,tax_amount,
+        security_deposit,total_amount FROM quotations WHERE quotation_id=:id"""), {"id": str(quotation_id)}).mappings().first()
+    if not row:
+        return None
+    totals = {"quotation_number": row["quotation_number"]}
+    for field in QUOTATION_TOTAL_FIELDS:
+        value = row.get(field)
+        totals[field] = str(Decimal(str(value)).quantize(MONEY)) if value is not None else None
+    return totals
+
+
+def amount_check(quotation_total, document_amount):
+    """F12: compare the PO/WO amount with the quotation total. Informational, never blocks the save."""
+    if document_amount is None:
+        return {"status": "not_provided", "quotation_amount": quotation_total, "document_amount": None,
+                "difference": None, "warning": None}
+    if quotation_total is None:
+        return {"status": "no_quotation", "quotation_amount": None, "document_amount": str(document_amount),
+                "difference": None, "warning": "No quotation is linked, so the amount was not checked"}
+    quoted = Decimal(str(quotation_total)).quantize(MONEY)
+    ordered = Decimal(str(document_amount)).quantize(MONEY)
+    difference = (ordered - quoted).quantize(MONEY)
+    matched = difference == 0
+    return {"status": "matched" if matched else "mismatch", "quotation_amount": str(quoted),
+            "document_amount": str(ordered), "difference": str(difference),
+            "warning": None if matched else
+            f"PO/WO amount {ordered} differs from the quotation total {quoted} by {difference}"}
+
+
 def register_purchase_document(db: Session, data, actor):
     _assert_enquiry_access(db, data.enquiry_id, actor)
     payload = data.model_dump(mode="json")
     payload["amendments"] = []
+    totals = _quotation_totals(db, data.quotation_id)
+    payload["amount_check"] = amount_check(totals["total_amount"] if totals else None, data.amount)
     row = _save(db, "purchase_document", "Registered", payload, actor)
     sync_enquiry_status(db, data.enquiry_id, "purchase_document_registered", actor,
                         f"{data.document_type} {data.document_number} registered")
@@ -138,6 +181,9 @@ def list_records(db: Session, kind=None, status=None, enquiry_id=None, actor=Non
                     continue
                 raise
         results.append(row)
+    if results:
+        add_names(db, results, ("created_by",))
+        add_names(db, [row["payload"] for row in results], (), NESTED_ACTORS)
     return results
 
 
@@ -191,6 +237,9 @@ def create_sor(db: Session, data, actor):
     payload["sor_number"] = number
     payload["review_history"] = []
     payload["deliveries"] = []
+    # F12: snapshot the quotation's totals and the PO/WO amount, so the SOR shows basic and total values as ordered.
+    payload["quotation_totals"] = _quotation_totals(db, data.quotation_id)
+    payload["purchase_document_amount"] = doc["payload"].get("amount")
     row = _save(db, "sor", "Pending Review", payload, actor, data.previous_sor_id)
     reason = f"SOR {number} created"
     if data.previous_sor_id:
@@ -338,7 +387,8 @@ def record_history(db: Session, record_id, actor):
     if not record:
         raise HTTPException(404, "Order record not found")
     _assert_enquiry_access(db, record["payload"]["enquiry_id"], actor)
-    return [dict(item) for item in db.execute(text("""
+    rows = [dict(item) for item in db.execute(text("""
         SELECT action, actor_id, occurred_at, before_data, after_data, reason
         FROM sales_order_audit WHERE record_id=:id ORDER BY occurred_at, event_id
     """), {"id": str(record_id)}).mappings()]
+    return add_names(db, rows, ("actor_id",)) if rows else rows

@@ -5,6 +5,8 @@
 //   backend/app/modules/activities/schemas.py     (activity_type)
 //   backend/app/modules/quotations/schemas.py     (QuotationCategory, QuotationStatus, channel, tax_type)
 //   backend/app/modules/sales_orders/schemas.py   (document_type, SOR review decision)
+//   backend/app/modules/enquiries/schemas.py      (LostReason)
+//   backend/app/modules/quotations/schemas.py     (CustomerOutcome)
 
 export const ROLES = [
   'Admin',
@@ -66,6 +68,24 @@ export type QuotationStatus = (typeof QUOTATION_STATUSES)[number]
 
 export const TAX_TYPES = ['GST', 'IGST'] as const
 export type TaxType = (typeof TAX_TYPES)[number]
+
+// Customer responses to a sent quotation (POST /quotations/{id}/customer-response, DD-009).
+export const CUSTOMER_OUTCOMES = ['Won', 'Negotiation', 'Revision Requested', 'Lost'] as const
+export type CustomerOutcome = (typeof CUSTOMER_OUTCOMES)[number]
+
+export const LOST_REASONS = [
+  'Price Too High',
+  'Competitor Selected',
+  'Customer Cancelled Requirement',
+  'Budget Not Available',
+  'Requirement Postponed',
+  'Technical Mismatch',
+  'Customer Not Responding',
+  'Delivery Timeline Issue',
+  'Duplicate Enquiry',
+  'Other',
+] as const
+export type LostReason = (typeof LOST_REASONS)[number]
 
 export const SENT_CHANNELS = ['Email', 'WhatsApp', 'Hand Delivery', 'Other'] as const
 export type SentChannel = (typeof SENT_CHANNELS)[number]

@@ -3,9 +3,11 @@
 // JSONB payloads (SOR items and deliveries), so numeric fields accept both.
 import type {
   ActivityType,
+  CustomerOutcome,
   EnquiryCategory,
   EnquiryStatus,
   EnquiryType,
+  LostReason,
   PurchaseDocumentType,
   QuotationCategory,
   QuotationStatus,
@@ -86,10 +88,12 @@ export interface EnquiryCreate {
   next_follow_up_at?: ISODateTime
 }
 
+// History rows carry the actor's name next to each id (F2). The name is null when the id is.
 export interface StatusHistoryRow {
   previous_status: string | null
   new_status: string
   changed_by_user_id: string | null
+  changed_by_name?: string | null
   changed_at: ISODateTime
   reason: string | null
   source: string | null
@@ -99,6 +103,9 @@ export interface AssignmentHistoryRow {
   previous_owner_id: string | null
   new_owner_id: string | null
   assigned_by_user_id: string | null
+  previous_owner_name?: string | null
+  new_owner_name?: string | null
+  assigned_by_name?: string | null
   assigned_at: ISODateTime
 }
 
@@ -109,6 +116,24 @@ export interface ActivityCompletion {
   next_follow_up_at?: ISODateTime | null
   completed_at?: ISODateTime
   actor_id?: string
+  actor_name?: string | null
+  next_activity_id?: string
+}
+
+/** GET /activities/follow-up-outcomes (DD-006). */
+export interface FollowUpOutcome {
+  label: string
+  next_in_working_days: number | null
+  requires_next_follow_up: boolean
+  suggested_next_at: ISODateTime | null
+}
+
+export interface FollowUpOutcomes {
+  outcomes: FollowUpOutcome[]
+  allow_custom: boolean
+  time_of_day: string
+  timezone: string
+  working_days: number[]
 }
 
 export interface Activity {
@@ -118,7 +143,9 @@ export interface Activity {
   title: string
   status: 'Scheduled' | 'Completed' | 'Cancelled'
   owner_id: string
+  owner_name?: string | null
   created_by: string
+  created_by_name?: string | null
   starts_at: ISODateTime
   ends_at: ISODateTime | null
   created_at: ISODateTime
@@ -128,6 +155,7 @@ export interface Activity {
     location?: string | null
     participants?: string[]
     completion_history?: ActivityCompletion[]
+    quotation_id?: string
     [key: string]: unknown
   } | null
 }
@@ -172,6 +200,7 @@ export interface ApprovalHistoryEntry {
   decision?: string
   comments?: string | null
   actor_id?: string
+  actor_name?: string | null
   at?: ISODateTime
   [key: string]: unknown
 }
@@ -203,6 +232,11 @@ export interface Quotation {
   recipient: string | null
   channel: SentChannel | null
   sent_at: ISODateTime | null
+  send_notes: string | null
+  follow_up_at: ISODateTime | null
+  revision_reason: string | null
+  submitted_by_user_id: string | null
+  submitted_by_name: string | null
   created_by_name: string | null
   created_at: ISODateTime
   items: QuotationItem[]
@@ -238,7 +272,25 @@ export interface QuotationHistoryRow {
 export interface SentConfirmation {
   recipient: string
   channel: SentChannel
+  follow_up_at?: ISODateTime
   notes?: string
+}
+
+export interface CustomerResponseRequest {
+  outcome: CustomerOutcome
+  notes?: string
+  lost_reason?: LostReason
+  lost_reason_details?: string
+  revision_details?: string
+  follow_up_at?: ISODateTime
+}
+
+export interface CustomerResponseResult {
+  outcome: CustomerOutcome
+  quotation: Quotation
+  revision: Quotation | null
+  enquiry_marked_lost: boolean
+  follow_up_activity_id: string | null
 }
 
 // ---- Orders: PO/WO, SOR, deliveries ---------------------------------------
@@ -248,6 +300,7 @@ export interface OrderRecord<P> {
   status: string
   parent_id: string | null
   created_by: string
+  created_by_name?: string | null
   created_at: ISODateTime
   updated_at: ISODateTime
   payload: P
@@ -262,6 +315,28 @@ export interface PurchaseDocumentPayload {
   document_date: ISODate | null
   amount: Num | null
   notes: string | null
+  amount_check?: AmountCheck
+}
+
+/** PO/WO amount compared with the quotation total (F12). Informational only. */
+export interface AmountCheck {
+  status: 'matched' | 'mismatch' | 'not_provided' | 'no_quotation'
+  quotation_amount: string | null
+  document_amount: string | null
+  difference: string | null
+  warning: string | null
+}
+
+/** Quotation totals copied into the SOR when it is created (F12). */
+export interface QuotationTotals {
+  quotation_number: string
+  subtotal: string | null
+  freight: string | null
+  taxable_amount: string | null
+  tax_percent: string | null
+  tax_amount: string | null
+  security_deposit: string | null
+  total_amount: string | null
 }
 
 export interface PurchaseDocumentCreate {
@@ -293,6 +368,7 @@ export interface SorReviewEntry {
   remarks: string | null
   affected_items: string[]
   actor_id: string
+  actor_name?: string | null
   at: ISODateTime
 }
 
@@ -302,6 +378,7 @@ export interface DeliveryEntry {
   quantities: Record<string, Num>
   remarks: string | null
   actor_id: string
+  actor_name?: string | null
   created_at: ISODateTime
 }
 
@@ -311,6 +388,11 @@ export interface SorPayload {
   quotation_id: string
   previous_sor_id: string | null
   notes: string | null
+  delivery_date?: ISODate | null
+  delivery_address?: string | null
+  payment_terms?: string | null
+  quotation_totals?: QuotationTotals | null
+  purchase_document_amount?: Num | null
   items: SorItem[]
   sor_number: string
   review_history: SorReviewEntry[]
@@ -327,6 +409,9 @@ export interface SorCreate {
   quotation_id: string
   previous_sor_id?: string
   notes?: string
+  delivery_date: ISODate
+  delivery_address: string
+  payment_terms?: string
   items: SorItemIn[]
 }
 
@@ -346,6 +431,7 @@ export interface DeliveryCreate {
 export interface OrderHistoryRow {
   action: string
   actor_id: string | null
+  actor_name?: string | null
   occurred_at: ISODateTime
   before_data: unknown
   after_data: unknown

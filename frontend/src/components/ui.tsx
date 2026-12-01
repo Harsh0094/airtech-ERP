@@ -59,12 +59,18 @@ export function Field({
   label,
   required,
   hint,
+  error,
+  warning,
   children,
   className,
 }: {
   label: string
   required?: boolean
-  hint?: string
+  hint?: ReactNode
+  /** Shown in red under the field; set by the form's own checks before submit (F3). */
+  error?: string | null
+  /** Shown in amber under the field; does not block submitting. */
+  warning?: string | null
   children: ReactNode
   className?: string
 }) {
@@ -75,6 +81,8 @@ export function Field({
         {required && <span className="ml-0.5 text-rose-600">*</span>}
       </span>
       {children}
+      {error && <span className="mt-1 block text-xs font-medium text-rose-700">{error}</span>}
+      {!error && warning && <span className="mt-1 block text-xs font-medium text-amber-700">{warning}</span>}
       {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
     </label>
   )
@@ -119,7 +127,10 @@ export function ErrorBanner({ error, className }: { error: ApiError | null | und
   return (
     <div role="alert" className={cx('rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800', className)}>
       <p className="font-medium">
-        {error.status > 0 && <span className="mr-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-xs">{error.status}</span>}
+        {/* Show the code only for server or network faults. 4xx messages already explain the problem (F3). */}
+        {(error.status === 0 || error.status >= 500) && (
+          <span className="mr-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-xs">{error.status || 'Network'}</span>
+        )}
         {error.message}
       </p>
       {error.details.length > 0 && (

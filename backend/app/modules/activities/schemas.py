@@ -19,12 +19,12 @@ class ActivityCreate(BaseModel):
     @model_validator(mode="after")
     def valid_times(self):
         if self.starts_at.tzinfo is None:
-            raise ValueError("starts_at must include a timezone")
+            raise ValueError("Start time must include a timezone")
         if self.ends_at is not None:
             if self.ends_at.tzinfo is None:
-                raise ValueError("ends_at must include a timezone")
+                raise ValueError("End time must include a timezone")
             if self.ends_at <= self.starts_at:
-                raise ValueError("ends_at must be later than starts_at")
+                raise ValueError("End time must be after the start time")
         return self
 
 
@@ -36,7 +36,7 @@ class ActivityComplete(BaseModel):
     @model_validator(mode="after")
     def next_time_has_zone(self):
         if self.next_follow_up_at is not None and self.next_follow_up_at.tzinfo is None:
-            raise ValueError("next_follow_up_at must include a timezone")
+            raise ValueError("Next follow-up time must include a timezone")
         return self
 
 
@@ -48,10 +48,10 @@ class ActivityReschedule(BaseModel):
     @model_validator(mode="after")
     def valid_times(self):
         if self.starts_at.tzinfo is None:
-            raise ValueError("starts_at must include a timezone")
+            raise ValueError("Start time must include a timezone")
         if self.ends_at is not None:
             if self.ends_at.tzinfo is None or self.ends_at <= self.starts_at:
-                raise ValueError("ends_at must be later than starts_at and include a timezone")
+                raise ValueError("End time must be after the start time and include a timezone")
         return self
 
 

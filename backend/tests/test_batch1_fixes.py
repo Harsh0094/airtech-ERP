@@ -6,6 +6,7 @@
 - Store roles are limited to SOR-linked enquiries/quotations and Accounts is read-only (DD-005).
 (PBKDF2 is in test_password_compat.py and the status CHECK in test_migration_check_constraints.py.)
 """
+from datetime import date, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -198,7 +199,8 @@ def _sor_setup(monkeypatch, po_quotation_id):
 
 def _sor(quotation_id, enquiry_id=ENQ):
     return SorCreate(enquiry_id=UUID(enquiry_id), purchase_document_id=UUID(PO), quotation_id=UUID(quotation_id),
-                     items=[{"description": "Radio", "quantity": 1, "rate": 10}])
+                     items=[{"description": "Radio", "quantity": 1, "rate": 10}],
+                     delivery_date=date.today() + timedelta(days=7), delivery_address="Site, Pune")
 
 
 @pytest.mark.parametrize("po_quote,sor_quote", [(Q_ORIG, Q_ORIG), (Q_R2, Q_R2), (Q_ORIG, Q_R2), (Q_R1, Q_R2)])

@@ -56,7 +56,9 @@ def workload(db: Session, actor):
     return [dict(row) for row in db.execute(text("""SELECT u.user_id,u.name,
         COUNT(DISTINCT e.enquiry_id) FILTER (WHERE e.status NOT IN ('Lost','Won','Expired')) AS active_enquiries,
         COUNT(DISTINCT e.enquiry_id) FILTER (WHERE e.next_follow_up_at<CURRENT_TIMESTAMP AND e.status NOT IN ('Lost','Won','Expired')) AS overdue_follow_ups,
-        COUNT(DISTINCT q.quotation_id) FILTER (WHERE q.status='Pending Approval') AS pending_quotations
+        COUNT(DISTINCT q.quotation_id) FILTER (WHERE q.status='Pending Approval' AND q.approval_status='Pending') AS pending_quotations,
+        COUNT(DISTINCT q.quotation_id) FILTER (WHERE q.status='Pending Approval'
+            AND q.approval_status IN ('Approved','Not Required')) AS approved_not_sent
         FROM users u LEFT JOIN sales_enquiries e ON e.assigned_to_user_id=u.user_id
         LEFT JOIN quotations q ON q.enquiry_id=e.enquiry_id
         WHERE u.role='Sales' AND lower(u.status)='active' """ + where + " GROUP BY u.user_id,u.name ORDER BY u.name"), params).mappings()]

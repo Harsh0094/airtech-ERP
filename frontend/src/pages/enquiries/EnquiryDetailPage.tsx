@@ -87,10 +87,33 @@ export function EnquiryDetailPage() {
                   label: 'Owner',
                   value: e.assigned_to_name ?? <span className="text-amber-700">Unassigned</span>,
                 },
-                { label: 'Site', value: [e.site_name, e.site_address].filter(Boolean).join(' — ') },
+                {
+                  label: 'Billing address',
+                  value: e.address ? <span className="whitespace-pre-wrap">{e.address}</span> : null,
+                },
+                {
+                  label: 'Site',
+                  value:
+                    e.site_name || e.site_address ? (
+                      <span className="whitespace-pre-wrap">{[e.site_name, e.site_address].filter(Boolean).join('\n')}</span>
+                    ) : null,
+                },
                 { label: 'Next follow-up', value: formatDateTime(e.next_follow_up_at) },
                 { label: 'Created', value: `${formatDateTime(e.created_at)} by ${e.created_by_name ?? '—'}` },
                 ...(e.won_at ? [{ label: 'Won on', value: formatDateTime(e.won_at) }] : []),
+                ...(e.status === 'Lost'
+                  ? [
+                      {
+                        label: 'Lost',
+                        value: (
+                          <span className="whitespace-pre-wrap">
+                            {[e.lost_reason, e.lost_reason_details].filter(Boolean).join(': ')}
+                            {e.lost_at ? ` (${formatDateTime(e.lost_at)})` : ''}
+                          </span>
+                        ),
+                      },
+                    ]
+                  : []),
               ]}
             />
             <div className="mt-4 border-t border-slate-100 pt-3">
@@ -128,7 +151,7 @@ export function EnquiryDetailPage() {
                   ),
                   meta: (
                     <>
-                      {formatDateTime(h.changed_at)} · {nameOf(h.changed_by_user_id)}
+                      {formatDateTime(h.changed_at)} · {nameOf(h.changed_by_user_id, h.changed_by_name)}
                       {h.source && <> · {STATUS_SOURCE_LABELS[h.source] ?? h.source}</>}
                     </>
                   ),
@@ -149,11 +172,11 @@ export function EnquiryDetailPage() {
                   key: `${a.assigned_at}-${i}`,
                   title: (
                     <>
-                      {a.previous_owner_id ? `${nameOf(a.previous_owner_id)} → ` : 'Assigned to '}
-                      {nameOf(a.new_owner_id)}
+                      {a.previous_owner_id ? `${nameOf(a.previous_owner_id, a.previous_owner_name)} → ` : 'Assigned to '}
+                      {nameOf(a.new_owner_id, a.new_owner_name)}
                     </>
                   ),
-                  meta: `${formatDateTime(a.assigned_at)} · by ${nameOf(a.assigned_by_user_id)}`,
+                  meta: `${formatDateTime(a.assigned_at)} · by ${nameOf(a.assigned_by_user_id, a.assigned_by_name)}`,
                 }))}
               />
             )}

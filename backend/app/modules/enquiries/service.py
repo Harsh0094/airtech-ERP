@@ -5,7 +5,9 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.auth.names import add_names
 from app.modules.auth.scoping import is_store, store_enquiry_clause
+from app.modules.enquiries.schemas import LOST_REASONS
 from app.modules.enquiries.utils import generate_enquiry_number
 from app.modules.notifications.service import notify
 
@@ -398,9 +400,10 @@ def sync_enquiry_status(db, enquiry_id, event, actor, reason=None):
 
 
 def enquiry_status_history(db, enquiry_id):
-    return [dict(row) for row in db.execute(text("""SELECT previous_status,new_status,changed_by_user_id,
+    rows = [dict(row) for row in db.execute(text("""SELECT previous_status,new_status,changed_by_user_id,
         changed_at,reason,source FROM sales_enquiry_status_history WHERE enquiry_id=:id
         ORDER BY changed_at,history_id"""), {"id": str(enquiry_id)}).mappings()]
+    return add_names(db, rows, ("changed_by_user_id",)) if rows else rows
 
 
 def update_enquiry_status(db, enquiry_id, new_status, current_user, reason=None):
@@ -447,6 +450,8 @@ def mark_enquiry_lost(
     lost_reason_details,
     remarks,
     current_user,
+    *,
+    commit=True,
 ):
     enquiry = get_enquiry_by_id(db, enquiry_id)
 
@@ -456,21 +461,7 @@ def mark_enquiry_lost(
     if enquiry.status in CLOSED_STATUSES:
         return None, f"{enquiry.status} enquiry is already closed"
 
-    # Validate Lost Reason
-    allowed_lost_reasons = {
-        "Price Too High",
-        "Competitor Selected",
-        "Customer Cancelled Requirement",
-        "Budget Not Available",
-        "Requirement Postponed",
-        "Technical Mismatch",
-        "Customer Not Responding",
-        "Delivery Timeline Issue",
-        "Duplicate Enquiry",
-        "Other",
-    }
-
-    if lost_reason not in allowed_lost_reasons:
+    if lost_reason not in LOST_REASONS:
         return None, "Invalid Lost Reason"
 
     # Require specific details for every Lost enquiry
@@ -516,7 +507,8 @@ def mark_enquiry_lost(
     _record_status_change(db, enquiry_id, enquiry.status, "Lost", current_user,
                           f"{lost_reason}: {lost_reason_details.strip()}", "marked_lost")
 
-    db.commit()
+    if commit:
+        db.commit()
 
     return updated_enquiry, None
 
@@ -636,16 +628,18 @@ def get_lost_enquiries(db, lost_from=None, lost_to=None, reason=None, employee_i
 
 
 def enquiry_assignment_history(db, enquiry_id):
-    return [dict(row) for row in db.execute(text("""SELECT previous_owner_id,new_owner_id,assigned_by_user_id,assigned_at
+    rows = [dict(row) for row in db.execute(text("""SELECT previous_owner_id,new_owner_id,assigned_by_user_id,assigned_at
         FROM sales_enquiry_assignment_history WHERE enquiry_id=:id ORDER BY assigned_at"""),
         {"id": str(enquiry_id)}).mappings()]
+    return add_names(db, rows, ("previous_owner_id", "new_owner_id", "assigned_by_user_id")) if rows else rows
 
 
 def enquiry_lost_cycles(db, enquiry_id):
-    return [dict(row) for row in db.execute(text("""SELECT lost_reason,lost_reason_details,lost_remarks,lost_at,
+    rows = [dict(row) for row in db.execute(text("""SELECT lost_reason,lost_reason_details,lost_remarks,lost_at,
         lost_by_user_id,reopened_at,reopened_by_user_id,reopen_reason
         FROM sales_enquiry_lost_cycles WHERE enquiry_id=:id ORDER BY lost_at"""),
         {"id": str(enquiry_id)}).mappings()]
+    return add_names(db, rows, ("lost_by_user_id", "reopened_by_user_id")) if rows else rows
 
 
 def update_enquiry_follow_up(

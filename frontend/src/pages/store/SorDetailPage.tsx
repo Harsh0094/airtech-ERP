@@ -8,6 +8,7 @@ import { Timeline } from '../../components/Timeline'
 import {
   Button,
   Card,
+  DescriptionList,
   EmptyState,
   ErrorBanner,
   Field,
@@ -22,11 +23,21 @@ import {
   Textarea,
   Th,
 } from '../../components/ui'
-import { daysSince, formatDate, formatDateTime, formatMoney, formatQty, todayIso } from '../../lib/format'
+import {
+  daysSince,
+  describeLocalInput,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatQty,
+  toNumber,
+  todayIso,
+} from '../../lib/format'
 import { sorProgress } from '../../lib/quantities'
 import { canReviewSor, isStore } from '../../lib/role'
 import { useAction, useAsync } from '../../lib/useAsync'
 import { useUserNames } from '../../lib/useUserNames'
+import { dateNotAfter, hasErrors, required, type Errors } from '../../lib/validate'
 
 const ACTION_LABELS: Record<string, string> = {
   created: 'SOR submitted',
@@ -53,6 +64,9 @@ export function SorDetailPage() {
   const progress = sorProgress(sor)
   const deliverable = sor.status === 'Approved' || sor.status === 'Partially Delivered'
   const showProgress = deliverable || sor.status === 'Delivered'
+  // F12: the SOR lists items at their basic rate; the quotation total adds freight and GST.
+  const basicValue = sor.payload.items.reduce((sum, i) => sum + toNumber(i.quantity) * toNumber(i.rate), 0)
+  const totals = sor.payload.quotation_totals
 
   const updated = (next: Sor, message: string) => {
     sorQ.setData(next)
@@ -80,7 +94,7 @@ export function SorDetailPage() {
                 Back to enquiry
               </Link>
             )}{' '}
-            · submitted {formatDateTime(sor.created_at)} by {nameOf(sor.created_by)} · {daysSince(sor.created_at)} days old
+            · submitted {formatDateTime(sor.created_at)} by {nameOf(sor.created_by, sor.created_by_name)} · {daysSince(sor.created_at)} days old
           </>
         }
         actions={
@@ -112,6 +126,38 @@ export function SorDetailPage() {
 
       <div className="mt-4 grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="space-y-6 xl:col-span-2">
+          <Card title="Order details">
+            <DescriptionList
+              items={[
+                { label: 'Delivery date', value: formatDate(sor.payload.delivery_date) },
+                { label: 'Payment terms', value: sor.payload.payment_terms },
+                {
+                  label: 'Delivery address',
+                  value: sor.payload.delivery_address ? (
+                    <span className="whitespace-pre-wrap">{sor.payload.delivery_address}</span>
+                  ) : null,
+                },
+                { label: 'Items value (basic)', value: formatMoney(basicValue) },
+                {
+                  label: 'Quotation total (incl. freight & GST)',
+                  value: totals?.total_amount ? `${formatMoney(totals.total_amount)} · ${totals.quotation_number}` : null,
+                },
+                {
+                  label: 'PO/WO amount',
+                  value: sor.payload.purchase_document_amount != null ? formatMoney(sor.payload.purchase_document_amount) : null,
+                },
+              ]}
+            />
+            {totals?.total_amount && (
+              <p className="mt-3 text-xs text-slate-500">
+                Basic {formatMoney(totals.subtotal)} + freight {formatMoney(totals.freight)} + {formatQty(totals.tax_percent)}% GST{' '}
+                {formatMoney(totals.tax_amount)}
+                {toNumber(totals.security_deposit) > 0 ? ` + security deposit ${formatMoney(totals.security_deposit)}` : ''} ={' '}
+                {formatMoney(totals.total_amount)}
+              </p>
+            )}
+          </Card>
+
           <Card title={showProgress ? 'Items and delivery progress' : 'Items'} bodyClassName="p-0">
             <Table>
               <thead>
@@ -119,6 +165,7 @@ export function SorDetailPage() {
                   <Th>Item</Th>
                   <Th align="right">Rate</Th>
                   <Th align="right">Ordered</Th>
+                  <Th align="right">Value</Th>
                   {showProgress && (
                     <>
                       <Th align="right">Delivered</Th>
@@ -140,6 +187,7 @@ export function SorDetailPage() {
                       <Td align="right">
                         {formatQty(p.ordered)} {item.unit}
                       </Td>
+                      <Td align="right">{formatMoney(toNumber(item.quantity) * toNumber(item.rate))}</Td>
                       {showProgress && (
                         <>
                           <Td align="right">{formatQty(p.delivered)}</Td>
@@ -152,12 +200,28 @@ export function SorDetailPage() {
                   )
                 })}
               </tbody>
+              <tfoot>
+                <tr className="border-t border-slate-200">
+                  <Td className="font-medium text-slate-900">Items value (basic, before freight and GST)</Td>
+                  <Td />
+                  <Td />
+                  <Td align="right" className="font-semibold text-slate-900">
+                    {formatMoney(basicValue)}
+                  </Td>
+                  {showProgress && (
+                    <>
+                      <Td />
+                      <Td />
+                    </>
+                  )}
+                </tr>
+              </tfoot>
             </Table>
             {sor.payload.notes && (
-              <p className="border-t border-slate-100 px-5 py-3 text-sm text-slate-600">
-                <span className="font-medium text-slate-700">Notes from Sales: </span>
-                {sor.payload.notes}
-              </p>
+              <div className="border-t border-slate-100 px-5 py-3 text-sm text-slate-600">
+                <p className="font-medium text-slate-700">Notes from Sales</p>
+                <p className="mt-0.5 whitespace-pre-wrap">{sor.payload.notes}</p>
+              </div>
             )}
           </Card>
 
@@ -190,10 +254,10 @@ export function SorDetailPage() {
                             </div>
                           ))}
                         </Td>
-                        <Td>{d.remarks ?? '—'}</Td>
+                        <Td className="whitespace-pre-wrap">{d.remarks ?? '—'}</Td>
                         <Td>
                           {formatDateTime(d.created_at)}
-                          <div className="text-xs text-slate-500">{nameOf(d.actor_id)}</div>
+                          <div className="text-xs text-slate-500">{nameOf(d.actor_id, d.actor_name)}</div>
                         </Td>
                       </tr>
                     ))}
@@ -213,7 +277,7 @@ export function SorDetailPage() {
                 entries={sor.payload.review_history.map((r, i) => ({
                   key: `${r.at}-${i}`,
                   title: r.decision === 'Rejected' ? `Rejected — ${r.rejection_category}` : 'Approved in full',
-                  meta: `${formatDateTime(r.at)} · ${nameOf(r.actor_id)}`,
+                  meta: `${formatDateTime(r.at)} · ${nameOf(r.actor_id, r.actor_name)}`,
                   body: (
                     <>
                       {r.remarks && <p>{r.remarks}</p>}
@@ -239,7 +303,7 @@ export function SorDetailPage() {
                 entries={audit.data.map((h, i) => ({
                   key: `${h.occurred_at}-${i}`,
                   title: ACTION_LABELS[h.action] ?? h.action,
-                  meta: `${formatDateTime(h.occurred_at)} · ${nameOf(h.actor_id)}`,
+                  meta: `${formatDateTime(h.occurred_at)} · ${nameOf(h.actor_id, h.actor_name)}`,
                   body: h.reason,
                 }))}
               />
@@ -292,12 +356,20 @@ function RejectDialog({ sor, onClose, onDone }: { sor: Sor; onClose: () => void;
   const [category, setCategory] = useState('')
   const [remarks, setRemarks] = useState('')
   const [affected, setAffected] = useState<string[]>([])
+  const [errors, setErrors] = useState<Errors<'category' | 'remarks' | 'affected'>>({})
   const { pending, error, run } = useAction()
 
   const toggle = (itemId: string) =>
     setAffected((list) => (list.includes(itemId) ? list.filter((x) => x !== itemId) : [...list, itemId]))
 
   async function submit() {
+    const found = {
+      category: required(category, 'Enter a category'),
+      remarks: required(remarks, 'Explain what Sales must correct'),
+      affected: affected.length === 0 ? 'Tick at least one affected item' : undefined,
+    }
+    setErrors(found)
+    if (hasErrors(found)) return
     const res = await run(() =>
       ordersApi.reviewSor(sor.record_id, {
         decision: 'Rejected',
@@ -326,10 +398,10 @@ function RejectDialog({ sor, onClose, onDone }: { sor: Sor; onClose: () => void;
       }
     >
       <ErrorBanner error={error} />
-      <Field label="Rejection category" required hint="e.g. Pricing, Stock, Specification">
+      <Field label="Rejection category" required error={errors.category} hint="e.g. Pricing, Stock, Specification">
         <Input value={category} onChange={(e) => setCategory(e.target.value)} maxLength={120} autoFocus />
       </Field>
-      <Field label="Remarks" required>
+      <Field label="Remarks" required error={errors.remarks}>
         <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} />
       </Field>
       <fieldset>
@@ -351,6 +423,7 @@ function RejectDialog({ sor, onClose, onDone }: { sor: Sor; onClose: () => void;
             </label>
           ))}
         </div>
+        {errors.affected && <p className="mt-1 text-xs font-medium text-rose-700">{errors.affected}</p>}
       </fieldset>
     </Modal>
   )
@@ -365,6 +438,8 @@ function RecordDeliveryCard({ sor, onSaved }: { sor: Sor; onSaved: (s: Sor) => v
 
   const quantities = Object.fromEntries(Object.entries(qty).filter(([, v]) => v !== '' && Number(v) > 0))
   const over = progress.filter((p) => Number(qty[p.item_id] || 0) > p.remaining)
+
+  const dateProblem = dateNotAfter(date, todayIso(), 'A delivery cannot be recorded for a future date')
 
   async function submit() {
     const res = await run(() =>
@@ -382,11 +457,11 @@ function RecordDeliveryCard({ sor, onSaved }: { sor: Sor; onSaved: (s: Sor) => v
       <div className="space-y-4">
         <ErrorBanner error={error} />
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Field label="Delivery date" required>
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <Field label="Delivery date" required error={dateProblem} hint={describeLocalInput(date)}>
+            <Input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <Field label="Remarks" className="md:col-span-2">
-            <Input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. First lot" />
+            <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. First lot" rows={2} />
           </Field>
         </div>
         <Table>
@@ -428,7 +503,11 @@ function RecordDeliveryCard({ sor, onSaved }: { sor: Sor; onSaved: (s: Sor) => v
         </Table>
         {over.length > 0 && <p className="text-sm text-rose-600">A quantity is more than what remains for {over.map((p) => p.description).join(', ')}.</p>}
         <div className="flex justify-end">
-          <Button onClick={submit} loading={pending} disabled={!date || Object.keys(quantities).length === 0 || over.length > 0}>
+          <Button
+            onClick={submit}
+            loading={pending}
+            disabled={!date || !!dateProblem || Object.keys(quantities).length === 0 || over.length > 0}
+          >
             Record delivery
           </Button>
         </div>

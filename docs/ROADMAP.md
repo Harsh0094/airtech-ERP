@@ -46,22 +46,22 @@ Test scenario: Sunrise Logistics, 20 × Kenwood TK-3501 E, quotation QT-202612-C
 ### Bugs / gaps found (to fix)
 | # | Area | Problem | Fix |
 |---|---|---|---|
-| F1 | Enquiry form | No customer (billing) address field, only site address | Add address field |
-| F2 | History (Sales & Store logins) | Shows "User 4df964b1" instead of person's name | Backend returns actor **name** in all history/audit responses |
-| F3 | Error messages | Technical text e.g. `422 ends_at must be later than starts_at`; no form-side validation | Friendly messages + validate in the form before submit |
-| F4 | Follow-up outcome | Free text | Admin-configurable outcome list with suggested next-date rule (PRD §7) |
-| F5 | Next follow-up | Never set: not after completing a follow-up, not after sending a quotation. "Next follow-up" always "—" | Completing a follow-up must create the next follow-up and update the enquiry; sending a quotation must schedule a follow-up (PRD §7, §10.5) |
-| F6 | Quotation approval | Same user can submit and approve their own quotation | Approver must differ from submitter |
-| F7 | Quotation status badge | Still "Pending Approval" after approval | Show "Approved – ready to send" |
-| F8 | Customer response | Only "Customer won" | Add Negotiation, Revision requested, Lost (PRD §10.5) |
-| F9 | Mark sent | Notes typed in the send dialog are not shown anywhere | Show in history |
+| F1 | Enquiry form | No customer (billing) address field, only site address | Add address field **Fixed in Batch 2.** |
+| F2 | History (Sales & Store logins) | Shows "User 4df964b1" instead of person's name | Backend returns actor **name** in all history/audit responses **Fixed in Batch 2.** |
+| F3 | Error messages | Technical text e.g. `422 ends_at must be later than starts_at`; no form-side validation | Friendly messages + validate in the form before submit **Fixed in Batch 2.** |
+| F4 | Follow-up outcome | Free text | Admin-configurable outcome list with suggested next-date rule (PRD §7) **Fixed in Batch 2.** |
+| F5 | Next follow-up | Never set: not after completing a follow-up, not after sending a quotation. "Next follow-up" always "—" | Completing a follow-up must create the next follow-up and update the enquiry; sending a quotation must schedule a follow-up (PRD §7, §10.5) **Fixed in Batch 2.** |
+| F6 | Quotation approval | Same user can submit and approve their own quotation | Approver must differ from submitter **Fixed in Batch 2.** |
+| F7 | Quotation status badge | Still "Pending Approval" after approval | Show "Approved – ready to send" **Fixed in Batch 2.** |
+| F8 | Customer response | Only "Customer won" | Add Negotiation, Revision requested, Lost (PRD §10.5) **Fixed in Batch 2.** |
+| F9 | Mark sent | Notes typed in the send dialog are not shown anywhere | Show in history **Fixed in Batch 2.** |
 | F10 | PO/WO | Cannot attach the PO file | File upload with type check + SHA-256 (port from old backend) |
-| F11 | SOR form | No delivery date, delivery address, payment terms | Add fields (old `sales_order_requests` had them) |
-| F12 | SOR value | SOR shows ₹1,45,000 (items only) while PO is ₹1,72,280 (incl. freight + GST) | Show both basic and total, or label clearly; warn if PO amount ≠ quotation total |
-| F13 | Notes | Line breaks lost (SOR notes shown as one line) | Preserve line breaks |
-| F14 | Date/time pickers | Default to "now"; easy to save the wrong date | Better default (e.g. next working day 11:00) and clear picker |
+| F11 | SOR form | No delivery date, delivery address, payment terms | Add fields (old `sales_order_requests` had them) **Fixed in Batch 2.** |
+| F12 | SOR value | SOR shows ₹1,45,000 (items only) while PO is ₹1,72,280 (incl. freight + GST) | Show both basic and total, or label clearly; warn if PO amount ≠ quotation total **Fixed in Batch 2.** |
+| F13 | Notes | Line breaks lost (SOR notes shown as one line) | Preserve line breaks **Fixed in Batch 2.** |
+| F14 | Date/time pickers | Default to "now"; easy to save the wrong date | Better default (e.g. next working day 11:00) and clear picker **Fixed in Batch 2.** |
 | F15 | Quotation PDF | Terms run together in one paragraph; 1,30,000 shown as 130,000; no DRAFT watermark | Numbered terms, Indian format, watermark until approved |
-| F16 | Layout | Text appears small at 100% zoom | Increase base font size |
+| F16 | Layout | Text appears small at 100% zoom | Increase base font size **Fixed in Batch 2.** |
 
 ---
 
@@ -81,7 +81,7 @@ Batch 1 from docs/OLD_VS_NEW.md, fixes only, no new features:
 Run all tests and update the e2e test where needed.
 ```
 
-### Batch 2 – Click-test fixes (F1–F16 except F10, F15)
+### Batch 2 – Click-test fixes (F1–F16 except F10, F15) – done 2026-12-01 (DD-006 to DD-009)
 ```
 Fix findings F1-F9, F11-F14 and F16 from docs/ROADMAP.md section 2. Backend and frontend. Record any new rule in DESIGN_DECISIONS.md (F5 follow-up scheduling, F6 approver must differ from submitter, F8 customer outcomes). Add tests for each backend change and update the e2e test and Postman demo. Show me the plan first.
 ```

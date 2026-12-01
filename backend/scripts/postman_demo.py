@@ -21,7 +21,7 @@ DEMO_VARIABLES = {
     "demoStoreEmail": "demo.store@example.com",
     "adminToken": "", "managerToken": "", "salesToken": "", "storeToken": "",
     "salesUserId": "", "sorItemId": "",
-    "today": "", "followUpAt": "", "nextFollowUpAt": "",
+    "today": "", "followUpAt": "", "nextFollowUpAt": "", "deliveryDate": "",
 }
 
 TOKENS = {"Admin": "adminToken", "Sales Manager": "managerToken", "Sales": "salesToken", "Store Team": "storeToken"}
@@ -31,6 +31,7 @@ SET_DATES = [
     "pm.collectionVariables.set('today', now.toISOString().slice(0, 10));",
     "pm.collectionVariables.set('followUpAt', new Date(now.getTime() + 3600e3).toISOString());",
     "pm.collectionVariables.set('nextFollowUpAt', new Date(now.getTime() + 2 * 86400e3).toISOString());",
+    "pm.collectionVariables.set('deliveryDate', new Date(now.getTime() + 7 * 86400e3).toISOString().slice(0, 10));",
 ]
 
 
@@ -90,11 +91,16 @@ STEPS = [
      "body": {"enquiry_id": "{{enquiryId}}", "activity_type": "Follow-up",
               "title": "Call R. Mehta about requirement", "starts_at": "{{followUpAt}}"},
      "expect": [201], "capture": {"activityId": "activity_id"}, "check": {"status": "Scheduled"}},
+    {"name": "3a. Follow-up outcome list", "as": "Sales", "method": "GET", "path": "/api/v1/activities/follow-up-outcomes",
+     "description": "Admin-configurable outcomes (key follow_up_outcomes), each with a suggested next follow-up "
+                    "in working days at 11:00 (DESIGN_DECISIONS.md DD-006)."},
     {"name": "4. Complete follow-up with outcome", "as": "Sales", "method": "POST",
      "path": "/api/v1/activities/{activity_id}/complete",
-     "body": {"outcome": "Quotation requested", "remarks": "Customer wants pricing for 10 sets",
+     "body": {"outcome": "Interested – quotation requested", "remarks": "Customer wants pricing for 10 sets",
               "next_follow_up_at": "{{nextFollowUpAt}}"},
-     "check": {"status": "Completed"}, "description": "An outcome is mandatory (PRD §7)."},
+     "check": {"status": "Completed"},
+     "description": "The outcome must come from the list (PRD §7). The next date schedules the next Follow-up and "
+                    "sets the enquiry's next_follow_up_at (DD-007)."},
 
     # -- 3. Quotation, approval, sent, Won.
     {"name": "5. Create quotation", "as": "Sales", "method": "POST", "path": "/api/v1/quotations/",
@@ -120,24 +126,44 @@ STEPS = [
      "check": {"approval_status": "Approved"}},
     {"name": "8. Mark quotation sent", "as": "Sales", "method": "POST", "path": "/api/v1/quotations/{quotation_id}/sent",
      "body": {"recipient": "purchase@acme.example.com", "channel": "Email", "notes": "Sent with datasheet"},
-     "check": {"status": "Sent"}, "description": "Also moves the enquiry to Quotation Sent."},
-    {"name": "9. Customer response: Won", "as": "Sales", "method": "POST",
-     "path": "/api/v1/quotations/{quotation_id}/status", "body": {"status": "Won", "notes": "Customer accepted by phone"},
-     "check": {"status": "Won"}, "description": "Also moves the enquiry to Customer Confirmed."},
+     "check": {"status": "Sent"},
+     "description": "Moves the enquiry to Quotation Sent and schedules a follow-up 3 working days later (DD-007). "
+                    "The notes appear in the quotation history."},
+    {"name": "9. Customer response: Negotiation", "as": "Sales", "method": "POST",
+     "path": "/api/v1/quotations/{quotation_id}/customer-response",
+     "body": {"outcome": "Negotiation", "notes": "Asked for a better rate on chargers"},
+     "check": {"quotation.status": "Under Negotiation"},
+     "description": "Replaces the quotation follow-up with a negotiation follow-up (DD-009)."},
+    {"name": "9a. Re-send quotation", "as": "Sales", "method": "POST", "path": "/api/v1/quotations/{quotation_id}/sent",
+     "body": {"recipient": "purchase@acme.example.com", "channel": "WhatsApp", "notes": "Same rate, delivery in 7 days"},
+     "check": {"status": "Sent"},
+     "description": "Allowed without a new approval because nothing commercial changed (DD-004)."},
+    {"name": "9b. Customer response: Won", "as": "Sales", "method": "POST",
+     "path": "/api/v1/quotations/{quotation_id}/customer-response",
+     "body": {"outcome": "Won", "notes": "Customer accepted by phone"},
+     "check": {"quotation.status": "Won"}, "description": "Also moves the enquiry to Customer Confirmed."},
+    {"name": "9c. Quotation history", "as": "Sales", "method": "GET", "path": "/api/v1/quotations/{quotation_id}/history",
+     "description": "Draft -> Pending Approval -> Sent -> Under Negotiation -> Sent -> Won, with names and send notes."},
     _view_enquiry("Customer Confirmed", "Set automatically when the quotation was Won."),
 
     # -- 4. PO/WO and SOR.
     {"name": "10. Register PO", "as": "Sales", "method": "POST", "path": "/api/v1/orders/purchase-documents",
      "body": {"enquiry_id": "{{enquiryId}}", "quotation_id": "{{quotationId}}", "document_type": "PO",
               "document_number": "PO-ACME-001", "document_date": "{{today}}", "amount": "30090.00"},
-     "expect": [201], "capture": {"purchaseDocumentId": "record_id"}, "check": {"status": "Registered"}},
+     "expect": [201], "capture": {"purchaseDocumentId": "record_id"},
+     "check": {"status": "Registered", "payload.amount_check.status": "matched"},
+     "description": "The amount is compared with the quotation total. A mismatch is a warning only."},
     _view_enquiry("PO Sent", "Set automatically by PO/WO registration (DESIGN_DECISIONS.md DD-001)."),
     {"name": "11. Create SOR", "as": "Sales", "method": "POST", "path": "/api/v1/orders/sor",
      "body": {"enquiry_id": "{{enquiryId}}", "purchase_document_id": "{{purchaseDocumentId}}",
-              "quotation_id": "{{quotationId}}", "notes": "Deliver to Andheri site",
+              "quotation_id": "{{quotationId}}", "notes": "Deliver to Andheri site\nCall R. Mehta on arrival",
+              "delivery_date": "{{deliveryDate}}", "delivery_address": "Acme Andheri, Andheri East, Mumbai",
+              "payment_terms": "100% against delivery",
               "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}]},
      "expect": [201], "capture": {"sorId": "record_id", "sorItemId": "payload.items[0].item_id"},
-     "check": {"status": "Pending Review"}, "description": "Numbered SOR-YYYY-######."},
+     "check": {"status": "Pending Review", "payload.quotation_totals.total_amount": "30090.00"},
+     "description": "Numbered SOR-YYYY-######. Delivery date and address are required. The quotation totals "
+                    "are copied in, so Store sees both the basic value and the total incl. freight and GST."},
     _view_enquiry("Order Requested", "Set automatically by SOR creation (DD-001)."),
 
     # -- 5. Store review: full approval only.

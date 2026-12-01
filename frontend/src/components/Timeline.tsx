@@ -24,7 +24,7 @@ export function Timeline({ entries }: { entries: TimelineEntry[] }) {
           <span className={`absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-white ${dotTone[e.tone ?? 'default']}`} />
           <div className="text-sm font-medium text-slate-900">{e.title}</div>
           {e.meta && <div className="mt-0.5 text-xs text-slate-500">{e.meta}</div>}
-          {e.body && <div className="mt-1 text-sm text-slate-600">{e.body}</div>}
+          {e.body && <div className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{e.body}</div>}
         </li>
       ))}
     </ol>

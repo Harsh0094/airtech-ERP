@@ -13,6 +13,7 @@ const EMPTY = {
   contact_person: '',
   phone: '',
   email: '',
+  address: '',
   site_name: '',
   site_address: '',
   enquiry_type: '' as EnquiryType | '',
@@ -69,11 +70,18 @@ export function EnquiryCreatePage() {
             <Field label="Source" hint="e.g. Website, Referral, Walk-in">
               <Input value={form.source} onChange={set('source')} />
             </Field>
+            <Field
+              label="Customer (billing) address"
+              hint="Printed on the quotation as the customer's address."
+              className="md:col-span-2"
+            >
+              <Textarea value={form.address} onChange={set('address')} rows={2} />
+            </Field>
             <Field label="Site name">
               <Input value={form.site_name} onChange={set('site_name')} />
             </Field>
-            <Field label="Site address">
-              <Input value={form.site_address} onChange={set('site_address')} />
+            <Field label="Site address" hint="Where the equipment is used or delivered, if different.">
+              <Textarea value={form.site_address} onChange={set('site_address')} rows={2} />
             </Field>
           </div>
         </Card>

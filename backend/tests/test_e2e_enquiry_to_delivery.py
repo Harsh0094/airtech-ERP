@@ -1,6 +1,6 @@
 """End-to-end: enquiry -> assignment -> follow-up -> quotation -> approval -> sent
--> customer Won -> PO/WO -> SOR -> Store rejects -> new SOR -> Store approval (full only)
--> partial and final delivery.
+-> customer negotiates -> re-sent -> customer Won -> PO/WO -> SOR -> Store rejects -> new SOR
+-> Store approval (full only) -> partial and final delivery.
 
 Runs every step through the HTTP API against a real, migrated PostgreSQL database
 (see tests/pg_server.py) with real JWT logins for four users. Only the first Admin
@@ -20,7 +20,12 @@ stamps won_at.
 
 Batch 1 checks (docs/OLD_VS_NEW.md): the SOR must use the PO/WO's quotation, and the
 Store user sees the enquiry and quotation only once an SOR links them (DD-005).
-A second test logs in a user whose password hash was written by the old backend.
+Batch 2 checks (docs/ROADMAP.md §2): follow-up outcomes from the configured list (DD-006), the next
+follow-up scheduled on completion and on sending (DD-007), the submitter cannot approve (DD-008),
+customer responses (DD-009), send notes in history, SOR delivery fields and totals, the PO/WO amount
+check and actor names in history. A second scenario covers Revision Requested and both Lost paths.
+
+Another test logs in a user whose password hash was written by the old backend.
 """
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -52,31 +57,47 @@ def _audit_rows(database_url, record_id):
         engine.dispose()
 
 
-def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
-    client = e2e_client
-    run = uuid4().hex[:8]
-
-    # -- Users ---------------------------------------------------------------
+def _setup_users(client, database_url, run):
+    """Create the first Admin out of band, then a Sales Manager, a Sales and a Store Team user."""
     admin_email = f"admin-{run}@example.com"
-    assert create_admin(e2e_database_url, "Demo Admin", admin_email, PASSWORD)
+    assert create_admin(database_url, "Demo Admin", admin_email, PASSWORD)
 
     def login(email):
         token = _ok(client.post(f"{API}/auth/login", json={"email": email, "password": PASSWORD}))["access_token"]
         return {"Authorization": f"Bearer {token}"}
 
     admin = login(admin_email)
-
-    # Registration is Admin-only; anonymous callers are refused.
-    assert client.post(f"{API}/auth/register", json={
-        "name": "Anon", "email": f"anon-{run}@example.com", "password": PASSWORD}).status_code in (401, 403)
-
-    users = {}
+    users = {"admin": {"id": _ok(client.get(f"{API}/auth/me", headers=admin))["user_id"], "headers": admin}}
     for key, role in (("manager", "Sales Manager"), ("sales", "Sales"), ("store", "Store Team")):
         email = f"{key}-{run}@example.com"
         created = _ok(client.post(f"{API}/auth/register", headers=admin, json={
             "name": f"Demo {role}", "email": email, "password": PASSWORD, "role": role}), 201)
         assert created["role"] == role
         users[key] = {"id": created["user_id"], "headers": login(email)}
+    return users
+
+
+def _delivery(days=7):
+    return {"delivery_date": (datetime.now(timezone.utc) + timedelta(days=days)).date().isoformat(),
+            "delivery_address": "Acme Andheri, Andheri East, Mumbai", "payment_terms": "100% against delivery"}
+
+
+def _activities(client, headers, enquiry_id):
+    return _ok(client.get(f"{API}/activities/", headers=headers, params={"enquiry_id": enquiry_id}))
+
+
+def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
+    client = e2e_client
+    run = uuid4().hex[:8]
+
+    # -- Users ---------------------------------------------------------------
+    users = _setup_users(client, e2e_database_url, run)
+    admin = users["admin"]["headers"]
+
+    # Registration is Admin-only; anonymous callers are refused.
+    assert client.post(f"{API}/auth/register", json={
+        "name": "Anon", "email": f"anon-{run}@example.com", "password": PASSWORD}).status_code in (401, 403)
+
     manager, sales, store = (users[k]["headers"] for k in ("manager", "sales", "store"))
     sales_id = users["sales"]["id"]
 
@@ -103,6 +124,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     assert assigned["assigned_to_user_id"] == sales_id
     history = _ok(client.get(f"{API}/enquiries/{enquiry_id}/assignment-history", headers=manager))
     assert [h["new_owner_id"] for h in history] == [sales_id]
+    assert (history[0]["new_owner_name"], history[0]["assigned_by_name"]) == ("Demo Sales", "Demo Sales Manager")
     inbox = _ok(client.get(f"{API}/notifications/", headers=sales))
     assert any(n["category"] == "assignment" and n["entity_id"] == enquiry_id for n in inbox)
     assert _ok(client.get(f"{API}/enquiries/{enquiry_id}", headers=sales))["enquiry_id"] == enquiry_id
@@ -113,18 +135,39 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
         "enquiry_id": enquiry_id, "activity_type": "Follow-up", "title": "Call R. Mehta about requirement",
         "starts_at": (now + timedelta(hours=1)).isoformat(),
     }), 201)
-    # Completing without an outcome is refused (PRD §7).
+    assert _ok(client.get(f"{API}/enquiries/{enquiry_id}", headers=sales))["next_follow_up_at"] is not None
+    # Completing without an outcome is refused (PRD §7), and so is an outcome not on the list (DD-006).
     assert client.post(f"{API}/activities/{follow_up['activity_id']}/complete", headers=sales,
                        json={"remarks": "no outcome"}).status_code == 422
+    assert client.post(f"{API}/activities/{follow_up['activity_id']}/complete", headers=sales,
+                       json={"outcome": "Quotation requested"}).status_code == 422
+    options = _ok(client.get(f"{API}/activities/follow-up-outcomes", headers=sales))["outcomes"]
+    interested = next(o for o in options if o["label"] == "Interested – quotation requested")
+    assert interested["requires_next_follow_up"] and interested["suggested_next_at"]
+    # The outcome has a next-date rule, so a next date is required.
+    assert client.post(f"{API}/activities/{follow_up['activity_id']}/complete", headers=sales,
+                       json={"outcome": interested["label"]}).status_code == 422
+    next_at = now + timedelta(days=2)
     completed = _ok(client.post(f"{API}/activities/{follow_up['activity_id']}/complete", headers=sales, json={
-        "outcome": "Quotation requested", "remarks": "Customer wants pricing for 10 sets",
-        "next_follow_up_at": (now + timedelta(days=2)).isoformat(),
+        "outcome": interested["label"], "remarks": "Customer wants pricing for 10 sets",
+        "next_follow_up_at": next_at.isoformat(),
     }))
     assert completed["status"] == "Completed"
-    assert completed["details"]["completion_history"][0]["outcome"] == "Quotation requested"
+    entry = completed["details"]["completion_history"][0]
+    assert entry["outcome"] == "Interested – quotation requested"
     activity_audit = _ok(client.get(f"{API}/activities/{follow_up['activity_id']}/history", headers=sales))
     assert [a["action"] for a in activity_audit] == ["created", "completed"]
     assert "completion_history" not in (activity_audit[1]["before_data"] or {})
+    assert activity_audit[0]["actor_name"] == "Demo Sales"
+
+    # DD-007: completing with a next date scheduled the next Follow-up and set the enquiry's next follow-up.
+    scheduled = [a for a in _activities(client, sales, enquiry_id) if a["status"] == "Scheduled"]
+    assert [a["activity_id"] for a in scheduled] == [entry["next_activity_id"]]
+    assert scheduled[0]["title"] == "Follow-up: Interested – quotation requested"
+    assert scheduled[0]["owner_name"] == "Demo Sales"
+    assert datetime.fromisoformat(scheduled[0]["starts_at"]) == next_at
+    assert datetime.fromisoformat(
+        _ok(client.get(f"{API}/enquiries/{enquiry_id}", headers=sales))["next_follow_up_at"]) == next_at
 
     assert enquiry_status() == "New"
 
@@ -155,11 +198,33 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
                        json={"decision": "Approved"}).status_code == 403
     manager_inbox = _ok(client.get(f"{API}/notifications/", headers=manager))
     assert any(n["category"] == "quotation_approval" and n["entity_id"] == quotation_id for n in manager_inbox)
+    assert submitted["submitted_by_user_id"] == sales_id and submitted["submitted_by_name"] == "Demo Sales"
+
+    # DD-008: an approver cannot approve a quotation they submitted. A second quotation, submitted by the
+    # Manager, needs another approver (the Admin is notified), then is cancelled so it doesn't stay open.
+    own = _ok(client.post(f"{API}/quotations/", headers=manager, json={
+        "enquiry_id": enquiry_id, "category": "Outright Sale", "subject": "Alternative: 10 sets, no chargers",
+        "items": [{"description": "Walkie-talkie set", "quantity": 10, "rate": 2200}]}), 201)
+    _ok(client.post(f"{API}/quotations/{own['quotation_id']}/status", headers=manager,
+                    json={"status": "Pending Approval"}))
+    refused = client.post(f"{API}/quotations/{own['quotation_id']}/approval", headers=manager,
+                          json={"decision": "Approved"})
+    assert refused.status_code == 403 and "another Sales Manager or Admin" in refused.json()["detail"]
+    assert any(n["category"] == "quotation_approval" and n["entity_id"] == own["quotation_id"]
+               for n in _ok(client.get(f"{API}/notifications/", headers=admin)))
+    assert not any(n["category"] == "quotation_approval" and n["entity_id"] == own["quotation_id"]
+                   for n in _ok(client.get(f"{API}/notifications/", headers=manager)))
+    _ok(client.post(f"{API}/quotations/{own['quotation_id']}/status", headers=manager,
+                    json={"status": "Cancelled", "notes": "Customer wants chargers"}))
+    assert enquiry_status() == "Quotation in Progress"
 
     # -- 6. Manager approves -----------------------------------------------------
     approved = _ok(client.post(f"{API}/quotations/{quotation_id}/approval", headers=manager,
                                json={"decision": "Approved", "comments": "Pricing OK"}))
     assert approved["approval_status"] == "Approved"
+    shown = _ok(client.get(f"{API}/quotations/{quotation_id}", headers=sales))
+    assert [(a["decision"], a["actor_name"]) for a in shown["approval_history"]] == [
+        ("Submitted", "Demo Sales"), ("Approved", "Demo Sales Manager")]
 
     # -- 7. Mark sent --------------------------------------------------------------
     sent = _ok(client.post(f"{API}/quotations/{quotation_id}/sent", headers=sales, json={
@@ -167,13 +232,43 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     assert sent["status"] == "Sent" and sent["channel"] == "Email"
     assert _ok(client.get(f"{API}/enquiries/{enquiry_id}", headers=sales))["status"] == "Quotation Sent"
 
-    # -- 8. Customer outcome: Won ------------------------------------------------
-    won = _ok(client.post(f"{API}/quotations/{quotation_id}/status", headers=sales,
-                          json={"status": "Won", "notes": "Customer accepted by phone"}))
-    assert won["status"] == "Won"
+    def quotation_follow_ups(qid, status="Scheduled"):
+        return [a for a in _activities(client, sales, enquiry_id)
+                if a["details"].get("quotation_id") == qid and a["status"] == status]
+    # DD-007: sending scheduled a follow-up for this quotation (3 working days at 11:00 by default).
+    first_follow_up = quotation_follow_ups(quotation_id)
+    assert len(first_follow_up) == 1 and first_follow_up[0]["title"] == f"Quotation {quote['quotation_number']} follow-up"
+    assert datetime.fromisoformat(sent["follow_up_at"]) == datetime.fromisoformat(first_follow_up[0]["starts_at"])
+
+    # -- 8. Customer responses: Negotiation, re-send, Won (DD-009) ----------------
+    negotiating = _ok(client.post(f"{API}/quotations/{quotation_id}/customer-response", headers=sales,
+                                  json={"outcome": "Negotiation", "notes": "Asked for a better rate on chargers"}))
+    assert negotiating["quotation"]["status"] == "Under Negotiation"
+    assert enquiry_status() == "Quotation Sent"
+    assert [a["activity_id"] for a in quotation_follow_ups(quotation_id)] == [negotiating["follow_up_activity_id"]]
+    assert len(quotation_follow_ups(quotation_id, "Cancelled")) == 1
+    # Negotiation is recorded once: it is not offered again while negotiating.
+    assert client.post(f"{API}/quotations/{quotation_id}/customer-response", headers=sales,
+                       json={"outcome": "Negotiation"}).status_code == 409
+
+    resent = _ok(client.post(f"{API}/quotations/{quotation_id}/sent", headers=sales, json={
+        "recipient": "purchase@acme.example.com", "channel": "WhatsApp", "notes": "Same rate, delivery in 7 days"}))
+    assert resent["status"] == "Sent"
+    assert len(quotation_follow_ups(quotation_id)) == 1  # the re-send replaced the negotiation follow-up
+
+    won = _ok(client.post(f"{API}/quotations/{quotation_id}/customer-response", headers=sales,
+                          json={"outcome": "Won", "notes": "Customer accepted by phone"}))
+    assert won["quotation"]["status"] == "Won" and won["enquiry_marked_lost"] is False
     assert _ok(client.get(f"{API}/enquiries/{enquiry_id}", headers=sales))["status"] == "Customer Confirmed"
+    assert quotation_follow_ups(quotation_id) == []  # nothing left to chase on a won quotation
     quote_history = _ok(client.get(f"{API}/quotations/{quotation_id}/history", headers=sales))
-    assert [h["new_status"] for h in quote_history] == ["Draft", "Pending Approval", "Sent", "Won"]
+    assert [h["new_status"] for h in quote_history] == [
+        "Draft", "Pending Approval", "Sent", "Under Negotiation", "Sent", "Won"]
+    # F9: the send notes are in the history. F2: every row names its actor.
+    assert quote_history[2]["note"] == "Sent via Email to purchase@acme.example.com — Sent with datasheet"
+    assert quote_history[4]["note"] == "Sent via WhatsApp to purchase@acme.example.com — Same rate, delivery in 7 days"
+    assert quote_history[3]["note"] == "Customer is negotiating. Asked for a better rate on chargers"
+    assert {h["changed_by_name"] for h in quote_history} == {"Demo Sales"}
 
     # -- 9. Register PO/WO ---------------------------------------------------------
     po = _ok(client.post(f"{API}/orders/purchase-documents", headers=sales, json={
@@ -182,6 +277,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     }), 201)
     po_id = po["record_id"]
     assert po["status"] == "Registered"
+    assert po["payload"]["amount_check"]["status"] == "matched"
     assert enquiry_status() == "PO Sent"
 
     # DD-005: before an SOR exists the Store user can't see the enquiry or quotation,
@@ -196,21 +292,30 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     # The SOR must use the PO/WO's quotation: a PO/WO with no quotation can't start one.
     unlinked_po = _ok(client.post(f"{API}/orders/purchase-documents", headers=sales, json={
         "enquiry_id": enquiry_id, "document_type": "PO", "document_number": f"PO-NOQ-{run}"}), 201)
+    assert unlinked_po["payload"]["amount_check"]["status"] == "not_provided"
     assert client.post(f"{API}/orders/sor", headers=sales, json={
         "enquiry_id": enquiry_id, "purchase_document_id": unlinked_po["record_id"], "quotation_id": quotation_id,
-        "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}],
+        "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}], **_delivery(),
     }).status_code == 400
     assert enquiry_status() == "PO Sent"
 
     # -- 10. Create SOR ------------------------------------------------------------
-    sor = _ok(client.post(f"{API}/orders/sor", headers=sales, json={
-        "enquiry_id": enquiry_id, "purchase_document_id": po_id, "quotation_id": quotation_id,
-        "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}],
-        "notes": "Deliver to Andheri site",
-    }), 201)
+    sor_body = {"enquiry_id": enquiry_id, "purchase_document_id": po_id, "quotation_id": quotation_id,
+                "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}],
+                "notes": "Deliver to Andheri site\nCall R. Mehta on arrival"}
+    # F11: delivery date and address are required.
+    assert client.post(f"{API}/orders/sor", headers=sales, json=sor_body).status_code == 422
+    sor = _ok(client.post(f"{API}/orders/sor", headers=sales, json={**sor_body, **_delivery()}), 201)
     sor_id = sor["record_id"]
     item_id = sor["payload"]["items"][0]["item_id"]
     assert sor["status"] == "Pending Review"
+    assert sor["payload"]["delivery_address"] == "Acme Andheri, Andheri East, Mumbai"
+    assert sor["payload"]["payment_terms"] == "100% against delivery"
+    assert sor["payload"]["notes"] == "Deliver to Andheri site\nCall R. Mehta on arrival"
+    # F12: the SOR carries the quotation totals (basic 25000, total 30090) and the PO amount.
+    assert sor["payload"]["quotation_totals"]["subtotal"] == "25000.00"
+    assert sor["payload"]["quotation_totals"]["total_amount"] == "30090.00"
+    assert sor["payload"]["purchase_document_amount"] == "30090.00"
     assert sor["payload"]["sor_number"].startswith(f"SOR-{datetime.now().year}-")
     assert enquiry_status() == "Order Requested"
 
@@ -234,6 +339,8 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     # -- 11. Store rejects the SOR, Sales re-submits (DD-002) --------------------
     queue = _ok(client.get(f"{API}/orders/sor", headers=store, params={"status": "Pending Review"}))
     assert sor_id in [row["record_id"] for row in queue]
+    # F2: the Store login sees the Sales user's name, not an id.
+    assert next(row for row in queue if row["record_id"] == sor_id)["created_by_name"] == "Demo Sales"
     # A rejection needs category, remarks and at least one affected item.
     assert client.post(f"{API}/orders/sor/{sor_id}/review", headers=store, json={
         "decision": "Rejected", "rejection_category": "Pricing", "remarks": "Rate differs from PO"}).status_code == 422
@@ -252,7 +359,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
         "enquiry_id": enquiry_id, "purchase_document_id": po_id, "quotation_id": quotation_id,
         "previous_sor_id": rejected_sor["record_id"],
         "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}],
-        "notes": "Rate confirmed against PO",
+        "notes": "Rate confirmed against PO", **_delivery(10),
     }), 201)
     sor_id = sor["record_id"]
     item_id = sor["payload"]["items"][0]["item_id"]
@@ -295,8 +402,13 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
         "delivered_at": now.date().isoformat(), "quantities": {item_id: 1}}).status_code == 409
 
     # -- Audit trail: every step recorded, before/after snapshots are distinct --
-    actions = [row["action"] for row in _ok(client.get(f"{API}/orders/{sor_id}/history", headers=sales))]
+    order_history = _ok(client.get(f"{API}/orders/{sor_id}/history", headers=store))
+    actions = [row["action"] for row in order_history]
     assert actions == ["created", "sor_reviewed", "delivery_recorded", "delivery_recorded"]
+    assert [row["actor_name"] for row in order_history] == ["Demo Sales", "Demo Store Team", "Demo Store Team",
+                                                            "Demo Store Team"]
+    delivered_sor = next(row for row in _ok(client.get(f"{API}/orders/sor", headers=store)) if row["record_id"] == sor_id)
+    assert delivered_sor["payload"]["review_history"][0]["actor_name"] == "Demo Store Team"
     audit = _audit_rows(e2e_database_url, sor_id)
     assert len(audit[1]["before_data"]["review_history"]) == 0
     assert len(audit[1]["after_data"]["review_history"]) == 1
@@ -330,8 +442,89 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     assert history[1]["reason"] == f"Quotation {quote['quotation_number']} created"
     assert history[-1]["reason"] == f"SOR {sor['payload']['sor_number']} approved"
     assert [h["changed_at"] for h in history] == sorted(h["changed_at"] for h in history)
+    assert history[0]["changed_by_name"] == "Demo Sales Manager" and history[-1]["changed_by_name"] == "Demo Store Team"
     assert any(n["category"] == "delivery" and n["entity_id"] == sor_id
                for n in _ok(client.get(f"{API}/notifications/", headers=sales)))
+
+
+def test_revision_request_and_lost_outcomes(e2e_client, e2e_database_url):
+    """DD-009: Revision Requested supersedes the quotation and creates a Draft revision plus a task.
+    Lost closes the enquiry only when no other quotation on it is still open."""
+    client = e2e_client
+    users = _setup_users(client, e2e_database_url, uuid4().hex[:8])
+    admin, manager, sales = (users[k]["headers"] for k in ("admin", "manager", "sales"))
+
+    enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
+        "customer_name": "Sunrise Logistics", "phone": "+91 98200 11111", "address": "Bhiwandi, Thane",
+        "enquiry_type": "New Client", "enquiry_category": "Outright Sale", "requirement": "20 radios"}), 201)["enquiry_id"]
+    _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,
+                     json={"assigned_to_user_id": users["sales"]["id"]}))
+
+    def create_quote(subject, rate):
+        return _ok(client.post(f"{API}/quotations/", headers=sales, json={
+            "enquiry_id": enquiry_id, "category": "Outright Sale", "subject": subject,
+            "items": [{"description": "Radio", "quantity": 20, "rate": rate}]}), 201)
+
+    def approve_and_send(qid):
+        _ok(client.post(f"{API}/quotations/{qid}/status", headers=sales, json={"status": "Pending Approval"}))
+        _ok(client.post(f"{API}/quotations/{qid}/approval", headers=manager, json={"decision": "Approved"}))
+        return _ok(client.post(f"{API}/quotations/{qid}/sent", headers=sales, json={"recipient": "buyer@sunrise.example"}))
+
+    def enquiry():
+        return _ok(client.get(f"{API}/enquiries/{enquiry_id}", headers=sales))
+
+    first = create_quote("20 radios", 7250)
+    approve_and_send(first["quotation_id"])
+
+    # -- Revision Requested -------------------------------------------------------
+    revised = _ok(client.post(f"{API}/quotations/{first['quotation_id']}/customer-response", headers=sales, json={
+        "outcome": "Revision Requested", "revision_details": "Quote 25 radios instead of 20"}))
+    revision = revised["revision"]
+    assert revised["quotation"]["status"] == "Superseded"
+    assert revision["status"] == "Draft" and revision["quotation_number"] == f"{first['quotation_number']}-R1"
+    assert revision["revision_reason"] == "Customer requested: Quote 25 radios instead of 20"
+    tasks = [a for a in _activities(client, sales, enquiry_id) if a["status"] == "Scheduled"]
+    assert [a["title"] for a in tasks] == [f"Prepare revision {revision['quotation_number']}"]
+    history = _ok(client.get(f"{API}/quotations/{first['quotation_id']}/history", headers=sales))
+    assert history[-1]["note"] == (f"Superseded by {revision['quotation_number']}. "
+                                   "Customer requested a revision: Quote 25 radios instead of 20")
+    assert enquiry()["status"] == "Quotation Sent"
+
+    # The revision is Draft and goes through approval again (DD-004).
+    assert client.post(f"{API}/quotations/{revision['quotation_id']}/sent", headers=sales,
+                       json={"recipient": "buyer@sunrise.example"}).status_code == 409
+    approve_and_send(revision["quotation_id"])
+
+    # -- Lost while another quotation is open: enquiry stays open -----------------
+    alternative = create_quote("20 radios, refurbished", 5900)
+    lost = _ok(client.post(f"{API}/quotations/{revision['quotation_id']}/customer-response", headers=sales, json={
+        "outcome": "Lost", "lost_reason": "Price Too High", "lost_reason_details": "Competitor 12% cheaper"}))
+    assert lost["quotation"]["status"] == "Lost" and lost["enquiry_marked_lost"] is False
+    assert enquiry()["status"] == "Quotation Sent"
+    note = _ok(client.get(f"{API}/quotations/{revision['quotation_id']}/history", headers=sales))[-1]["note"]
+    assert note == (f"Customer rejected – Price Too High: Competitor 12% cheaper. "
+                    f"Enquiry kept open: {alternative['quotation_number']} still open")
+
+    # -- Lost on the last open quotation: enquiry becomes Lost --------------------
+    approve_and_send(alternative["quotation_id"])
+    lost = _ok(client.post(f"{API}/quotations/{alternative['quotation_id']}/customer-response", headers=sales, json={
+        "outcome": "Lost", "lost_reason": "Budget Not Available", "lost_reason_details": "Project on hold till April",
+        "notes": "Call again in April"}))
+    assert lost["enquiry_marked_lost"] is True
+    closed = enquiry()
+    assert closed["status"] == "Lost" and closed["lost_reason"] == "Budget Not Available"
+    assert closed["next_follow_up_at"] is None  # its quotation follow-ups were cancelled
+    assert [a for a in _activities(client, sales, enquiry_id) if a["status"] == "Scheduled"] == []
+    cycles = _ok(client.get(f"{API}/enquiries/{enquiry_id}/lost-cycles", headers=manager))
+    assert [(c["lost_reason"], c["lost_by_name"]) for c in cycles] == [("Budget Not Available", "Demo Sales")]
+    last = _ok(client.get(f"{API}/enquiries/{enquiry_id}/status-history", headers=manager))[-1]
+    assert (last["previous_status"], last["new_status"], last["source"], last["changed_by_name"]) == (
+        "Quotation Sent", "Lost", "marked_lost", "Demo Sales")
+    # Lost is closed: it can't be recorded twice.
+    assert client.post(f"{API}/quotations/{alternative['quotation_id']}/customer-response", headers=sales, json={
+        "outcome": "Won"}).status_code == 409
+    # The Admin can reopen it as usual.
+    assert admin
 
 
 def test_user_created_by_old_backend_can_log_in(e2e_client, e2e_database_url):

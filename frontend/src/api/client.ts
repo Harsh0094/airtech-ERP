@@ -55,15 +55,56 @@ function cleanMessage(msg: string) {
   return msg.replace(/^Value error,\s*/i, '')
 }
 
+// Readable names for API fields that appear in validation errors (F3).
+const FIELD_LABELS: Record<string, string> = {
+  starts_at: 'Start time',
+  ends_at: 'End time',
+  next_follow_up_at: 'Next follow-up',
+  follow_up_at: 'Follow-up date',
+  sent_at: 'Sent time',
+  delivery_date: 'Delivery date',
+  delivery_address: 'Delivery address',
+  payment_terms: 'Payment terms',
+  delivered_at: 'Delivery date',
+  document_number: 'Document number',
+  document_date: 'Document date',
+  lost_reason: 'Lost reason',
+  lost_reason_details: 'Lost reason details',
+  revision_details: 'Revision details',
+  customer_name: 'Customer name',
+  enquiry_type: 'Enquiry type',
+  enquiry_category: 'Category',
+  rejection_category: 'Rejection category',
+  affected_items: 'Affected items',
+  quantity: 'Quantity',
+  rate: 'Rate',
+  description: 'Description',
+  items: 'Items',
+}
+
+/** "items.0.quantity" -> "Item 1 quantity", "ends_at" -> "End time". */
+export function fieldLabel(loc: (string | number)[]) {
+  const parts = loc.filter((part) => part !== 'body' && part !== 'query')
+  if (parts.length === 0) return ''
+  const words = parts.map((part, index) => {
+    if (typeof part === 'number') return String(part + 1)
+    if (part === 'items' && typeof parts[index + 1] === 'number') return 'Item'
+    const label = FIELD_LABELS[part] ?? part.replace(/_/g, ' ')
+    return index === 0 ? label : label.toLowerCase()
+  })
+  const text = words.join(' ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 /** Turn FastAPI's `detail` (string, 422 array or object) into readable text. */
 export function parseDetail(detail: unknown, status: number): { message: string; details: string[] } {
   if (typeof detail === 'string') return { message: detail, details: [] }
 
   if (Array.isArray(detail)) {
     const lines = (detail as ValidationIssue[]).map((issue) => {
-      const field = (issue.loc ?? []).filter((part) => part !== 'body' && part !== 'query').join('.')
+      const field = fieldLabel(issue.loc ?? [])
       const msg = cleanMessage(issue.msg ?? 'Invalid value')
-      return field ? `${field.replace(/_/g, ' ')}: ${msg}` : msg
+      return field ? `${field}: ${msg}` : msg
     })
     if (lines.length === 1) return { message: lines[0], details: [] }
     return { message: 'Please correct the following:', details: lines }

@@ -1,7 +1,7 @@
 
 from datetime import datetime
 from uuid import UUID
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
@@ -226,19 +226,23 @@ class EnquiryStatusUpdate(BaseModel):
         return value.strip() or None
 
 
+LostReason = Literal[
+    "Price Too High",
+    "Competitor Selected",
+    "Customer Cancelled Requirement",
+    "Budget Not Available",
+    "Requirement Postponed",
+    "Technical Mismatch",
+    "Customer Not Responding",
+    "Delivery Timeline Issue",
+    "Duplicate Enquiry",
+    "Other",
+]
+LOST_REASONS = frozenset(get_args(LostReason))
+
+
 class EnquiryMarkLost(BaseModel):
-    lost_reason: Literal[
-        "Price Too High",
-        "Competitor Selected",
-        "Customer Cancelled Requirement",
-        "Budget Not Available",
-        "Requirement Postponed",
-        "Technical Mismatch",
-        "Customer Not Responding",
-        "Delivery Timeline Issue",
-        "Duplicate Enquiry",
-        "Other",
-    ]
+    lost_reason: LostReason
 
     lost_reason_details: str
     remarks: str

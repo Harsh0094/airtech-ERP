@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -13,6 +14,24 @@ def list_configuration(db: Session):
 def get_configuration(db: Session, key: str):
     row = db.execute(text("SELECT * FROM sales_configuration WHERE config_key=:key"), {"key": key}).mappings().first()
     return dict(row) if row else None
+
+
+def get_config_value(db: Session, key: str, default=None, now=None):
+    """Return the stored value for `key`, or `default` when the key is missing or not yet effective."""
+    row = db.execute(text("SELECT value,effective_at FROM sales_configuration WHERE config_key=:key"),
+                     {"key": key}).mappings().first()
+    if not row:
+        return default
+    effective_at = row.get("effective_at")
+    if effective_at is not None and effective_at > (now or datetime.now(timezone.utc)):
+        return default
+    value = row.get("value")
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return default
+    return default if value is None else value
 
 
 def update_configuration(db: Session, key: str, payload, actor):

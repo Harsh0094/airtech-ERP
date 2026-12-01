@@ -54,7 +54,7 @@ export function SorQueuePage() {
                 <Th>SOR</Th>
                 <Th>Status</Th>
                 <Th>Items</Th>
-                <Th align="right">Value</Th>
+                <Th align="right">Basic value</Th>
                 <Th>Submitted by</Th>
                 <Th>Submitted</Th>
                 <Th align="right">Ageing</Th>
@@ -78,8 +78,15 @@ export function SorQueuePage() {
                     <Td>
                       <div className="max-w-xs truncate">{s.payload.items.map((i) => i.description).join(', ')}</div>
                     </Td>
-                    <Td align="right">{formatMoney(value)}</Td>
-                    <Td>{nameOf(s.created_by)}</Td>
+                    <Td align="right">
+                      {formatMoney(value)}
+                      {s.payload.quotation_totals?.total_amount && (
+                        <div className="text-xs text-slate-500">
+                          Total {formatMoney(s.payload.quotation_totals.total_amount)} incl. GST
+                        </div>
+                      )}
+                    </Td>
+                    <Td>{nameOf(s.created_by, s.created_by_name)}</Td>
                     <Td>{formatDateTime(s.created_at)}</Td>
                     <Td align="right" className={age >= 2 && tab === 'Pending Review' ? 'font-medium text-rose-600' : ''}>
                       {age} d

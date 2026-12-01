@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.modules.auth.dependencies import require_roles
-from app.modules.activities import service
+from app.modules.activities import outcomes, service
 from app.modules.activities.schemas import ActivityCancellation, ActivityComplete, ActivityCreate, ActivityReschedule
 
 router = APIRouter(prefix="/activities", tags=["Sales Activities"])
@@ -14,6 +14,12 @@ READ = ("Admin", "Sales", "Sales Manager", "Accounts", "SDE")  # Store roles exc
 @router.post("/", status_code=201)
 def create(payload: ActivityCreate, db: Session = Depends(get_db), user: dict = Depends(require_roles(*WRITE))):
     return service.create_activity(db, payload, user)
+
+
+@router.get("/follow-up-outcomes")
+def follow_up_outcomes(db: Session = Depends(get_db), user: dict = Depends(require_roles(*READ))):
+    """Configured follow-up outcomes with the suggested next follow-up time for each (DD-006)."""
+    return outcomes.list_outcomes(db)
 
 
 @router.get("/")

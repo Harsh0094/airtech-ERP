@@ -1,9 +1,9 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class PurchaseDocumentCreate(BaseModel):
@@ -41,6 +41,30 @@ class SorCreate(BaseModel):
     change_request_id: UUID | None = None
     items: list[SorItem] = Field(min_length=1)
     notes: str | None = None
+    delivery_date: date
+    delivery_address: str = Field(min_length=1, max_length=500)
+    payment_terms: str | None = Field(default=None, max_length=500)
+
+    @field_validator("delivery_address")
+    @classmethod
+    def address_not_blank(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Enter the delivery address")
+        return value
+
+    @field_validator("payment_terms")
+    @classmethod
+    def blank_terms_are_none(cls, value):
+        return value.strip() or None if value is not None else None
+
+    @field_validator("delivery_date")
+    @classmethod
+    def delivery_not_in_past(cls, value):
+        # India is ahead of UTC, so the UTC date is never later than the user's local date.
+        if value < datetime.now(timezone.utc).date():
+            raise ValueError("Delivery date cannot be in the past")
+        return value
 
 
 class SorReview(BaseModel):

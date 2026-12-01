@@ -4,6 +4,8 @@ from typing import Literal
 from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.modules.enquiries.schemas import LostReason
+
 QuotationCategory = Literal["Outright Sale", "Airtime/Frequency", "Rental", "CAMC", "NAMC"]
 QuotationStatus = Literal["Draft", "Pending Approval", "Sent", "Under Negotiation", "Won", "Lost", "Expired", "Superseded", "Cancelled"]
 
@@ -51,6 +53,39 @@ class SentConfirmation(BaseModel):
     sent_at: datetime | None = None
     follow_up_at: datetime | None = None
     notes: str | None = None
+
+    @model_validator(mode="after")
+    def times_have_zone(self):
+        for label, value in (("Sent time", self.sent_at), ("Follow-up time", self.follow_up_at)):
+            if value is not None and value.tzinfo is None:
+                raise ValueError(f"{label} must include a timezone")
+        return self
+
+CustomerOutcome = Literal["Won", "Negotiation", "Revision Requested", "Lost"]
+
+
+class CustomerResponse(BaseModel):
+    """The customer's response to a sent quotation (PRD §10.5, DD-009)."""
+    outcome: CustomerOutcome
+    notes: str | None = Field(default=None, max_length=3000)
+    lost_reason: LostReason | None = None
+    lost_reason_details: str | None = Field(default=None, max_length=2000)
+    revision_details: str | None = Field(default=None, max_length=3000)
+    follow_up_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def outcome_details(self):
+        if self.outcome == "Lost":
+            if self.lost_reason is None:
+                raise ValueError("Choose why the customer rejected the quotation")
+            if not self.lost_reason_details or not self.lost_reason_details.strip():
+                raise ValueError("Describe why the customer rejected the quotation")
+        if self.outcome == "Revision Requested" and (not self.revision_details or not self.revision_details.strip()):
+            raise ValueError("Describe what the customer wants changed")
+        if self.follow_up_at is not None and self.follow_up_at.tzinfo is None:
+            raise ValueError("Follow-up time must include a timezone")
+        return self
+
 
 class StatusChange(BaseModel):
     status: QuotationStatus

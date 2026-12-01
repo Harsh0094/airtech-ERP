@@ -134,6 +134,10 @@
     {
       "key": "nextFollowUpAt",
       "value": ""
+    },
+    {
+      "key": "deliveryDate",
+      "value": ""
     }
   ],
   "item": [
@@ -152,7 +156,8 @@
                   "const now = new Date();",
                   "pm.collectionVariables.set('today', now.toISOString().slice(0, 10));",
                   "pm.collectionVariables.set('followUpAt', new Date(now.getTime() + 3600e3).toISOString());",
-                  "pm.collectionVariables.set('nextFollowUpAt', new Date(now.getTime() + 2 * 86400e3).toISOString());"
+                  "pm.collectionVariables.set('nextFollowUpAt', new Date(now.getTime() + 2 * 86400e3).toISOString());",
+                  "pm.collectionVariables.set('deliveryDate', new Date(now.getTime() + 7 * 86400e3).toISOString().slice(0, 10));"
                 ]
               }
             },
@@ -781,6 +786,52 @@
           }
         },
         {
+          "name": "3a. Follow-up outcome list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/activities/follow-up-outcomes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "activities",
+                "follow-up-outcomes"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "As Sales. Admin-configurable outcomes (key follow_up_outcomes), each with a suggested next follow-up in working days at 11:00 (DESIGN_DECISIONS.md DD-006)."
+          }
+        },
+        {
           "name": "4. Complete follow-up with outcome",
           "event": [
             {
@@ -832,14 +883,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"outcome\": \"Quotation requested\",\n  \"remarks\": \"Customer wants pricing for 10 sets\",\n  \"next_follow_up_at\": \"{{nextFollowUpAt}}\"\n}",
+              "raw": "{\n  \"outcome\": \"Interested \\u2013 quotation requested\",\n  \"remarks\": \"Customer wants pricing for 10 sets\",\n  \"next_follow_up_at\": \"{{nextFollowUpAt}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "As Sales. An outcome is mandatory (PRD \u00a77)."
+            "description": "As Sales. The outcome must come from the list (PRD \u00a77). The next date schedules the next Follow-up and sets the enquiry's next_follow_up_at (DD-007)."
           }
         },
         {
@@ -1196,11 +1247,11 @@
                 }
               }
             },
-            "description": "As Sales. Also moves the enquiry to Quotation Sent."
+            "description": "As Sales. Moves the enquiry to Quotation Sent and schedules a follow-up 3 working days later (DD-007). The notes appear in the quotation history."
           }
         },
         {
-          "name": "9. Customer response: Won",
+          "name": "9. Customer response: Negotiation",
           "event": [
             {
               "listen": "test",
@@ -1209,7 +1260,7 @@
                 "exec": [
                   "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
                   "const data = pm.response.code < 300 ? pm.response.json() : {};",
-                  "pm.test(\"status is Won\", () => pm.expect(data.status).to.eql(\"Won\"));"
+                  "pm.test(\"quotation.status is Under Negotiation\", () => pm.expect(data.quotation.status).to.eql(\"Under Negotiation\"));"
                 ]
               }
             }
@@ -1227,7 +1278,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/status",
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/customer-response",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1236,7 +1287,7 @@
                 "v1",
                 "quotations",
                 "{{quotationId}}",
-                "status"
+                "customer-response"
               ]
             },
             "auth": {
@@ -1251,7 +1302,131 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"status\": \"Won\",\n  \"notes\": \"Customer accepted by phone\"\n}",
+              "raw": "{\n  \"outcome\": \"Negotiation\",\n  \"notes\": \"Asked for a better rate on chargers\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. Replaces the quotation follow-up with a negotiation follow-up (DD-009)."
+          }
+        },
+        {
+          "name": "9a. Re-send quotation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Sent\", () => pm.expect(data.status).to.eql(\"Sent\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/sent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "sent"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipient\": \"purchase@acme.example.com\",\n  \"channel\": \"WhatsApp\",\n  \"notes\": \"Same rate, delivery in 7 days\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. Allowed without a new approval because nothing commercial changed (DD-004)."
+          }
+        },
+        {
+          "name": "9b. Customer response: Won",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"quotation.status is Won\", () => pm.expect(data.quotation.status).to.eql(\"Won\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/customer-response",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "customer-response"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"outcome\": \"Won\",\n  \"notes\": \"Customer accepted by phone\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1259,6 +1434,53 @@
               }
             },
             "description": "As Sales. Also moves the enquiry to Customer Confirmed."
+          }
+        },
+        {
+          "name": "9c. Quotation history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "history"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "As Sales. Draft -> Pending Approval -> Sent -> Under Negotiation -> Sent -> Won, with names and send notes."
           }
         },
         {
@@ -1320,7 +1542,8 @@
                   "pm.test('HTTP 201', () => pm.expect([201]).to.include(pm.response.code));",
                   "const data = pm.response.code < 300 ? pm.response.json() : {};",
                   "if (pm.response.code < 300) pm.collectionVariables.set(\"purchaseDocumentId\", data.record_id);",
-                  "pm.test(\"status is Registered\", () => pm.expect(data.status).to.eql(\"Registered\"));"
+                  "pm.test(\"status is Registered\", () => pm.expect(data.status).to.eql(\"Registered\"));",
+                  "pm.test(\"payload.amount_check.status is matched\", () => pm.expect(data.payload.amount_check.status).to.eql(\"matched\"));"
                 ]
               }
             }
@@ -1368,7 +1591,7 @@
                 }
               }
             },
-            "description": "As Sales."
+            "description": "As Sales. The amount is compared with the quotation total. A mismatch is a warning only."
           }
         },
         {
@@ -1431,7 +1654,8 @@
                   "const data = pm.response.code < 300 ? pm.response.json() : {};",
                   "if (pm.response.code < 300) pm.collectionVariables.set(\"sorId\", data.record_id);",
                   "if (pm.response.code < 300) pm.collectionVariables.set(\"sorItemId\", data.payload.items[0].item_id);",
-                  "pm.test(\"status is Pending Review\", () => pm.expect(data.status).to.eql(\"Pending Review\"));"
+                  "pm.test(\"status is Pending Review\", () => pm.expect(data.status).to.eql(\"Pending Review\"));",
+                  "pm.test(\"payload.quotation_totals.total_amount is 30090.00\", () => pm.expect(data.payload.quotation_totals.total_amount).to.eql(\"30090.00\"));"
                 ]
               }
             }
@@ -1472,14 +1696,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"purchase_document_id\": \"{{purchaseDocumentId}}\",\n  \"quotation_id\": \"{{quotationId}}\",\n  \"notes\": \"Deliver to Andheri site\",\n  \"items\": [\n    {\n      \"description\": \"Walkie-talkie set with charger\",\n      \"quantity\": 10,\n      \"rate\": 2500\n    }\n  ]\n}",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"purchase_document_id\": \"{{purchaseDocumentId}}\",\n  \"quotation_id\": \"{{quotationId}}\",\n  \"notes\": \"Deliver to Andheri site\\nCall R. Mehta on arrival\",\n  \"delivery_date\": \"{{deliveryDate}}\",\n  \"delivery_address\": \"Acme Andheri, Andheri East, Mumbai\",\n  \"payment_terms\": \"100% against delivery\",\n  \"items\": [\n    {\n      \"description\": \"Walkie-talkie set with charger\",\n      \"quantity\": 10,\n      \"rate\": 2500\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "As Sales. Numbered SOR-YYYY-######."
+            "description": "As Sales. Numbered SOR-YYYY-######. Delivery date and address are required. The quotation totals are copied in, so Store sees both the basic value and the total incl. freight and GST."
           }
         },
         {
@@ -3145,6 +3369,58 @@
           ]
         },
         {
+          "name": "Customer Response",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/customer-response",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "customer-response"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"outcome\": \"Won\",\n  \"notes\": \"Postman test\",\n  \"lost_reason\": \"Price Too High\",\n  \"lost_reason_details\": \"Postman test\",\n  \"revision_details\": \"Postman test\",\n  \"follow_up_at\": \"2026-11-30T10:00:00+05:30\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.quotation_id) pm.collectionVariables.set('quotationId', data.quotation_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "History",
           "request": {
             "method": "GET",
@@ -3747,7 +4023,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"customer_id\": \"{{customerId}}\",\n  \"purchase_document_id\": \"{{purchaseDocumentId}}\",\n  \"quotation_id\": \"{{quotationId}}\",\n  \"previous_sor_id\": \"{{sorId}}\",\n  \"change_request_id\": \"{{changeRequestId}}\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0\n    }\n  ],\n  \"notes\": \"Postman test\"\n}",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"customer_id\": \"{{customerId}}\",\n  \"purchase_document_id\": \"{{purchaseDocumentId}}\",\n  \"quotation_id\": \"{{quotationId}}\",\n  \"previous_sor_id\": \"{{sorId}}\",\n  \"change_request_id\": \"{{changeRequestId}}\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0\n    }\n  ],\n  \"notes\": \"Postman test\",\n  \"delivery_date\": \"2026-11-30\",\n  \"delivery_address\": \"Postman test\",\n  \"payment_terms\": \"Postman test\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4048,6 +4324,30 @@
               }
             }
           ]
+        },
+        {
+          "name": "Follow Up Outcomes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/activities/follow-up-outcomes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "activities",
+                "follow-up-outcomes"
+              ]
+            }
+          }
         },
         {
           "name": "Cancel",

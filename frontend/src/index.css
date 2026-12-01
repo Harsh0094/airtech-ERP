@@ -10,6 +10,12 @@ body,
   height: 100%;
 }
 
+/* F16: 17px base (106.25% of the browser default) so text reads comfortably at 100% zoom.
+   Tailwind sizes are in rem, so everything scales with it. */
+html {
+  font-size: 106.25%;
+}
+
 body {
   @apply bg-slate-100 text-slate-800 antialiased;
 }

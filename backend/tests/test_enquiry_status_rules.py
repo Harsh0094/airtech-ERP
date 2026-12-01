@@ -1,6 +1,7 @@
 """Unit tests (no database) for enquiry status automation and history
 (docs/DESIGN_DECISIONS.md DD-001, DD-002, DD-003) and the quotation
 revision-family lookup in quotations/service.py _fetch."""
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +15,7 @@ from tests.conftest import FakeDB, FakeResult
 
 ENQ = "11111111-1111-1111-1111-111111111111"
 ACTOR = {"user_id": "00000000-0000-0000-0000-000000000001", "role": "Sales Manager"}
+DELIVERY = {"delivery_date": date.today() + timedelta(days=7), "delivery_address": "Site, Pune"}
 
 
 class ScalarResult(FakeResult):
@@ -214,7 +216,7 @@ def test_purchase_document_registration_fires_event(fired):
 def test_sor_creation_fires_event(fired):
     order_service.create_sor(OrderDB(), SorCreate(
         enquiry_id=ENQ, purchase_document_id=OrderDB.PO, quotation_id="33333333-3333-3333-3333-333333333333",
-        items=[{"description": "Set", "quantity": 1, "rate": 1}]), ACTOR)
+        items=[{"description": "Set", "quantity": 1, "rate": 1}], **DELIVERY), ACTOR)
     assert fired == [("sor_created", "SOR SOR-2026-000002 created")]
 
 
@@ -268,5 +270,5 @@ def test_resubmitted_sor_names_the_rejected_one(fired):
                             "payload": {"enquiry_id": ENQ, "sor_number": "SOR-2026-000001"}}
     order_service.create_sor(db, SorCreate(
         enquiry_id=ENQ, purchase_document_id=OrderDB.PO, quotation_id="33333333-3333-3333-3333-333333333333",
-        previous_sor_id=rejected, items=[{"description": "Set", "quantity": 1, "rate": 1}]), ACTOR)
+        previous_sor_id=rejected, items=[{"description": "Set", "quantity": 1, "rate": 1}], **DELIVERY), ACTOR)
     assert fired == [("sor_created", "SOR SOR-2026-000002 created, replacing rejected SOR SOR-2026-000001")]

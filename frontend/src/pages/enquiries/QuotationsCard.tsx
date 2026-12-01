@@ -5,6 +5,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { Button, Card, EmptyState, ErrorBanner, Loading, StatusBadge, Table, Td, Th } from '../../components/ui'
 import { isClosed } from '../../lib/enquiry'
 import { formatDate, formatMoney } from '../../lib/format'
+import { quotationStatusLabel } from '../../lib/quotation'
 import { canWriteQuotation } from '../../lib/role'
 import { useAsync } from '../../lib/useAsync'
 
@@ -57,7 +58,7 @@ export function QuotationsCard({ enquiry }: { enquiry: Enquiry }) {
                 </Td>
                 <Td>{q.subject}</Td>
                 <Td>
-                  <StatusBadge status={q.status} />
+                  <StatusBadge status={quotationStatusLabel(q)} />
                 </Td>
                 <Td>
                   <StatusBadge status={q.approval_status} />

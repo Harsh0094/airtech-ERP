@@ -4,16 +4,13 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.activities.outcomes import get_working_days
 from app.modules.notifications.service import notify
 
 
 def run_due_reminders(db: Session, now=None):
     now = now or datetime.now(timezone.utc)
-    config_row = db.execute(text("SELECT value FROM sales_configuration WHERE config_key='follow_up_reminders'")).scalar_one_or_none()
-    config = config_row if isinstance(config_row, dict) else {}
-    working_days = config.get("working_days", [0, 1, 2, 3, 4, 5])
-    if not isinstance(working_days, list) or any(not isinstance(day, int) or day < 0 or day > 6 for day in working_days):
-        working_days = [0, 1, 2, 3, 4, 5]
+    working_days = get_working_days(db)
     if now.weekday() not in working_days:
         return {"sent": 0, "skipped_non_working_day": True}
     reminder_date = now.date()
@@ -21,7 +18,9 @@ def run_due_reminders(db: Session, now=None):
     sent = 0
 
     due_enquiries = db.execute(text("""SELECT enquiry_id,enquiry_number,assigned_to_user_id FROM sales_enquiries
-        WHERE next_follow_up_at<=:now AND status NOT IN ('Lost','Won','Expired')"""), {"now": now}).mappings()
+        WHERE next_follow_up_at<=:now AND status NOT IN ('Lost','Won','Expired')
+          AND NOT EXISTS (SELECT 1 FROM sales_activities a WHERE a.enquiry_id=sales_enquiries.enquiry_id
+                          AND a.activity_type='Follow-up' AND a.status='Scheduled')"""), {"now": now}).mappings()
     for enquiry in due_enquiries:
         recipients = set(active_managers)
         if enquiry["assigned_to_user_id"]:

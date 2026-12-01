@@ -22,9 +22,18 @@ import {
   Textarea,
   Th,
 } from '../../components/ui'
-import { formatDate, formatDateTime, formatMoney, todayIso } from '../../lib/format'
+import { describeLocalInput, formatDate, formatDateTime, formatMoney, toNumber, todayIso } from '../../lib/format'
 import { canCreateOrders } from '../../lib/role'
 import { useAction, useAsync } from '../../lib/useAsync'
+import {
+  dateNotAfter,
+  dateNotBefore,
+  hasErrors,
+  nonNegativeNumber,
+  positiveNumber,
+  required,
+  type Errors,
+} from '../../lib/validate'
 
 /** PO/WO registration and SOR creation for a won enquiry (PRD §12–13). */
 export function OrdersCard({ enquiry, onChanged }: { enquiry: Enquiry; onChanged: () => void }) {
@@ -98,7 +107,14 @@ export function OrdersCard({ enquiry, onChanged }: { enquiry: Enquiry; onChanged
                       <Td>{d.payload.document_type}</Td>
                       <Td className="font-medium text-slate-900">{d.payload.document_number}</Td>
                       <Td>{formatDate(d.payload.document_date)}</Td>
-                      <Td align="right">{d.payload.amount != null ? formatMoney(d.payload.amount) : '—'}</Td>
+                      <Td align="right">
+                        {d.payload.amount != null ? formatMoney(d.payload.amount) : '—'}
+                        {d.payload.amount_check?.status === 'mismatch' && (
+                          <div className="text-xs font-medium text-amber-700" title={d.payload.amount_check.warning ?? undefined}>
+                            Differs from quotation by {formatMoney(d.payload.amount_check.difference)}
+                          </div>
+                        )}
+                      </Td>
                       <Td>
                         <StatusBadge status={d.status} />
                       </Td>
@@ -191,7 +207,7 @@ function RejectionNotice({ sor }: { sor: Sor }) {
       <p className="font-medium">
         {sor.payload.sor_number} was rejected by Store — {review.rejection_category}
       </p>
-      <p className="mt-1">{review.remarks}</p>
+      <p className="mt-1 whitespace-pre-wrap">{review.remarks}</p>
       {names.length > 0 && <p className="mt-1 text-xs">Affected items: {names.join(', ')}</p>}
     </div>
   )
@@ -213,9 +229,20 @@ function RegisterPurchaseDocModal({
   const [date, setDate] = useState(todayIso())
   const [amount, setAmount] = useState(String(quotation.total_amount ?? ''))
   const [notes, setNotes] = useState('')
+  const [errors, setErrors] = useState<Errors<'number' | 'date' | 'amount'>>({})
   const { pending, error, run } = useAction()
+  // F12: warn (never block) when the PO/WO amount differs from the quotation total.
+  const difference = amount.trim() !== '' ? toNumber(amount) - toNumber(quotation.total_amount) : 0
+  const mismatch = amount.trim() !== '' && Math.abs(difference) >= 0.005
 
   async function submit() {
+    const found = {
+      number: required(number, 'Enter the PO/WO number'),
+      date: dateNotAfter(date, todayIso(), 'The document date cannot be in the future'),
+      amount: amount.trim() ? nonNegativeNumber(amount) : undefined,
+    }
+    setErrors(found)
+    if (hasErrors(found)) return
     const saved = await run(() =>
       ordersApi.registerPurchaseDocument({
         enquiry_id: enquiry.enquiry_id,
@@ -240,7 +267,7 @@ function RegisterPurchaseDocModal({
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit} loading={pending} disabled={!number.trim()}>
+          <Button onClick={submit} loading={pending}>
             Register
           </Button>
         </>
@@ -255,13 +282,23 @@ function RegisterPurchaseDocModal({
         <Field label="Document type" required>
           <Select value={type} onChange={(e) => setType(e.target.value as PurchaseDocumentType)} options={PURCHASE_DOCUMENT_TYPES} />
         </Field>
-        <Field label="Document number" required>
+        <Field label="Document number" required error={errors.number}>
           <Input value={number} onChange={(e) => setNumber(e.target.value)} maxLength={120} autoFocus />
         </Field>
-        <Field label="Document date">
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <Field label="Document date" error={errors.date} hint={describeLocalInput(date) || 'The date printed on the PO/WO.'}>
+          <Input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} />
         </Field>
-        <Field label="Amount (₹)">
+        <Field
+          label="Amount (₹)"
+          error={errors.amount}
+          warning={
+            mismatch
+              ? `Differs from the quotation total ${formatMoney(quotation.total_amount)} by ${formatMoney(difference)}. Check it before registering.`
+              : null
+          }
+          hint="Total incl. freight and GST, as on the PO/WO."
+          className="col-span-2"
+        >
           <Input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
         <Field label="Notes" className="col-span-2">
@@ -308,12 +345,47 @@ function CreateSorModal({
     })),
   )
   const [notes, setNotes] = useState(previous?.payload.notes ?? '')
+  // F11: delivery date has no default (it must be chosen), the address starts from the enquiry's site
+  // address (else the billing address), and payment terms from the quotation's payment term.
+  const [deliveryDate, setDeliveryDate] = useState(previous?.payload.delivery_date ?? '')
+  const [deliveryAddress, setDeliveryAddress] = useState(
+    previous?.payload.delivery_address ??
+      ([enquiry.site_name, enquiry.site_address].filter(Boolean).join(', ') || enquiry.address || ''),
+  )
+  const [paymentTerms, setPaymentTerms] = useState(
+    previous?.payload.payment_terms ?? quotation.terms.find((t) => /payment/i.test(t)) ?? '',
+  )
+  const [errors, setErrors] = useState<Errors<'documentId' | 'deliveryDate' | 'deliveryAddress' | 'items'>>({})
   const { pending, error, run } = useAction()
 
   const update = (index: number, key: keyof ItemRow, value: string) =>
     setItems((rows) => rows.map((r, i) => (i === index ? { ...r, [key]: value } : r)))
 
+  const basicValue = items.reduce((sum, r) => sum + toNumber(r.quantity) * toNumber(r.rate), 0)
+
+  function itemProblem() {
+    if (items.length === 0) return 'Add at least one item'
+    for (const [index, row] of items.entries()) {
+      const problem =
+        required(row.description, 'needs a description') ??
+        positiveNumber(row.quantity, 'needs a quantity above 0') ??
+        nonNegativeNumber(row.rate, 'needs a rate of 0 or more')
+      if (problem) return `Item ${index + 1} ${problem === 'Required' ? 'needs a rate' : problem}`
+    }
+    return undefined
+  }
+
   async function submit() {
+    const found = {
+      documentId: required(documentId, 'Choose the PO/WO'),
+      deliveryDate:
+        required(deliveryDate, 'Choose the delivery date') ??
+        dateNotBefore(deliveryDate, todayIso(), 'The delivery date cannot be in the past'),
+      deliveryAddress: required(deliveryAddress, 'Enter the delivery address'),
+      items: itemProblem(),
+    }
+    setErrors(found)
+    if (hasErrors(found)) return
     const saved = await run(() =>
       ordersApi.createSor({
         enquiry_id: enquiry.enquiry_id,
@@ -321,6 +393,9 @@ function CreateSorModal({
         quotation_id: quotation.quotation_id,
         previous_sor_id: previous?.record_id,
         notes: notes.trim() || undefined,
+        delivery_date: deliveryDate,
+        delivery_address: deliveryAddress.trim(),
+        payment_terms: paymentTerms.trim() || undefined,
         items: items.map((r) => ({
           description: r.description.trim(),
           product_code: r.product_code.trim() || null,
@@ -344,7 +419,7 @@ function CreateSorModal({
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit} loading={pending} disabled={!documentId || items.length === 0}>
+          <Button onClick={submit} loading={pending}>
             Submit to Store
           </Button>
         </>
@@ -352,7 +427,7 @@ function CreateSorModal({
     >
       {previous && <RejectionNotice sor={previous} />}
       <ErrorBanner error={error} />
-      <Field label="PO / WO" required>
+      <Field label="PO / WO" required error={errors.documentId}>
         <Select
           value={documentId}
           onChange={(e) => setDocumentId(e.target.value)}
@@ -412,10 +487,26 @@ function CreateSorModal({
             </div>
           ))}
         </div>
-        <p className="mt-1 text-xs text-slate-500">Pre-filled from {previous ? 'the rejected SOR' : `quotation ${quotation.quotation_number}`}.</p>
+        {errors.items && <p className="mt-1 text-xs font-medium text-rose-700">{errors.items}</p>}
+        <p className="mt-1 text-xs text-slate-500">
+          Pre-filled from {previous ? 'the rejected SOR' : `quotation ${quotation.quotation_number}`}. Items value (basic):{' '}
+          <span className="font-medium text-slate-700">{formatMoney(basicValue)}</span> · Quotation total incl. freight and GST:{' '}
+          <span className="font-medium text-slate-700">{formatMoney(quotation.total_amount)}</span>
+        </p>
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Delivery date" required error={errors.deliveryDate} hint={describeLocalInput(deliveryDate)}>
+          <Input type="date" value={deliveryDate} min={todayIso()} onChange={(e) => setDeliveryDate(e.target.value)} />
+        </Field>
+        <Field label="Payment terms">
+          <Input value={paymentTerms} onChange={(e) => setPaymentTerms(e.target.value)} maxLength={500} />
+        </Field>
+        <Field label="Delivery address" required error={errors.deliveryAddress} className="sm:col-span-2">
+          <Textarea value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)} rows={2} maxLength={500} />
+        </Field>
       </div>
       <Field label="Notes for Store">
-        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
+        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
       </Field>
     </Modal>
   )

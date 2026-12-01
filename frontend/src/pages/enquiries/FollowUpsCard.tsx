@@ -5,11 +5,17 @@ import type { Activity, Enquiry } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { Button, Card, EmptyState, ErrorBanner, Field, Input, Loading, Modal, Select, StatusBadge, Table, Td, Textarea, Th } from '../../components/ui'
 import { isClosed } from '../../lib/enquiry'
-import { formatDateTime, localInputToIso, toLocalInput } from '../../lib/format'
+import {
+  describeLocalInput,
+  formatDateTime,
+  isoToLocalInput,
+  localInputToIso,
+  nextWorkingDayAt,
+  toLocalInput,
+} from '../../lib/format'
 import { canWriteActivity } from '../../lib/role'
 import { useAction, useAsync } from '../../lib/useAsync'
-
-const inHours = (h: number) => toLocalInput(new Date(Date.now() + h * 3_600_000))
+import { endAfterStart, hasErrors, notInPast, required, type Errors } from '../../lib/validate'
 
 /** Follow-ups, meetings and site visits for one enquiry (PRD §7). */
 export function FollowUpsCard({ enquiry, onChanged }: { enquiry: Enquiry; onChanged: () => void }) {
@@ -19,6 +25,8 @@ export function FollowUpsCard({ enquiry, onChanged }: { enquiry: Enquiry; onChan
   const [completing, setCompleting] = useState<Activity | null>(null)
   const canWrite = canWriteActivity(user?.role) && !isClosed(enquiry)
 
+  // Completing a follow-up may schedule the next one and moves the enquiry's "Next follow-up" (DD-007),
+  // so reload both the list and the enquiry.
   const done = () => {
     void list.reload()
     onChanged()
@@ -73,8 +81,11 @@ export function FollowUpsCard({ enquiry, onChanged }: { enquiry: Enquiry; onChan
                     <div className="text-xs text-slate-500">
                       {a.activity_type}
                       {a.details?.location ? ` · ${a.details.location}` : ''}
+                      {a.owner_name ? ` · ${a.owner_name}` : ''}
                     </div>
-                    {a.details?.notes && <div className="mt-0.5 text-xs text-slate-500">{a.details.notes}</div>}
+                    {a.details?.notes && (
+                      <div className="mt-0.5 whitespace-pre-wrap text-xs text-slate-500">{a.details.notes}</div>
+                    )}
                   </Td>
                   <Td>
                     <StatusBadge status={a.status} />
@@ -83,7 +94,9 @@ export function FollowUpsCard({ enquiry, onChanged }: { enquiry: Enquiry; onChan
                     {completion ? (
                       <>
                         <div className="text-slate-900">{completion.outcome}</div>
-                        {completion.remarks && <div className="text-xs text-slate-500">{completion.remarks}</div>}
+                        {completion.remarks && (
+                          <div className="whitespace-pre-wrap text-xs text-slate-500">{completion.remarks}</div>
+                        )}
                         {completion.next_follow_up_at && (
                           <div className="text-xs text-slate-500">Next: {formatDateTime(completion.next_follow_up_at)}</div>
                         )}
@@ -130,27 +143,31 @@ export function FollowUpsCard({ enquiry, onChanged }: { enquiry: Enquiry; onChan
   )
 }
 
-function ScheduleModal({
-  enquiry,
-  onClose,
-  onSaved,
-  initial,
-}: {
-  enquiry: Enquiry
-  onClose: () => void
-  onSaved: () => void
-  initial?: { title: string; startsAt: string }
-}) {
+function ScheduleModal({ enquiry, onClose, onSaved }: { enquiry: Enquiry; onClose: () => void; onSaved: () => void }) {
   const [type, setType] = useState<ActivityType>('Follow-up')
-  const [title, setTitle] = useState(initial?.title ?? `Call ${enquiry.contact_person || enquiry.customer_name}`)
-  const [startsAt, setStartsAt] = useState(initial?.startsAt ?? inHours(1))
+  const [title, setTitle] = useState(`Call ${enquiry.contact_person || enquiry.customer_name}`)
+  // F14: default to the next working day at 11:00, not "now".
+  const [startsAt, setStartsAt] = useState(() => toLocalInput(nextWorkingDayAt(1, 11)))
   const [endsAt, setEndsAt] = useState('')
   const [location, setLocation] = useState('')
   const [notes, setNotes] = useState('')
+  const [errors, setErrors] = useState<Errors<'title' | 'startsAt' | 'endsAt'>>({})
   const { pending, error, run } = useAction()
   const needsEnd = type !== 'Follow-up'
+  // A past start is allowed, because an activity that already happened can be logged (PRD §9). It only warns.
+  const [openedAt] = useState(() => Date.now())
+  const inPast = !!startsAt && new Date(startsAt).getTime() < openedAt
 
   async function submit() {
+    const found = {
+      title: required(title, 'Enter a title'),
+      startsAt: required(startsAt, 'Choose the start time'),
+      endsAt:
+        (needsEnd ? required(endsAt, 'Meetings and site visits need an end time') : undefined) ??
+        endAfterStart(startsAt, endsAt),
+    }
+    setErrors(found)
+    if (hasErrors(found)) return
     const saved = await run(() =>
       activitiesApi.create({
         enquiry_id: enquiry.enquiry_id,
@@ -175,8 +192,8 @@ function ScheduleModal({
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit} loading={pending} disabled={!title.trim() || !startsAt}>
-            Schedule
+          <Button onClick={submit} loading={pending}>
+            {inPast ? 'Log activity' : 'Schedule'}
           </Button>
         </>
       }
@@ -189,13 +206,24 @@ function ScheduleModal({
         <Field label="Location">
           <Input value={location} onChange={(e) => setLocation(e.target.value)} />
         </Field>
-        <Field label="Title" required className="col-span-2">
+        <Field label="Title" required className="col-span-2" error={errors.title}>
           <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={240} />
         </Field>
-        <Field label="Starts" required>
+        <Field
+          label="Starts"
+          required
+          error={errors.startsAt}
+          warning={inPast ? 'This is in the past — logging a completed activity?' : null}
+          hint={describeLocalInput(startsAt)}
+        >
           <Input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
         </Field>
-        <Field label="Ends" required={needsEnd} hint={needsEnd ? 'Required for meetings and site visits' : undefined}>
+        <Field
+          label="Ends"
+          required={needsEnd}
+          error={errors.endsAt}
+          hint={describeLocalInput(endsAt) || (needsEnd ? 'Required for meetings and site visits' : undefined)}
+        >
           <Input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
         </Field>
         <Field label="Notes" className="col-span-2">
@@ -207,22 +235,50 @@ function ScheduleModal({
 }
 
 function CompleteModal({ activity, onClose, onSaved }: { activity: Activity; onClose: () => void; onSaved: () => void }) {
+  const isFollowUp = activity.activity_type === 'Follow-up'
+  // DD-006: Follow-up outcomes come from the Admin-configured list, each with a suggested next date.
+  const options = useAsync(() => activitiesApi.outcomes(), [])
   const [outcome, setOutcome] = useState('')
   const [remarks, setRemarks] = useState('')
-  // Suggested next follow-up: two days out at the same time; the user may change or clear it.
-  const [next, setNext] = useState(inHours(48))
+  const [next, setNext] = useState('')
+  const [errors, setErrors] = useState<Errors<'outcome' | 'next'>>({})
+  const [minNow] = useState(() => toLocalInput(new Date()))
   const { pending, error, run } = useAction()
 
+  const rule = isFollowUp ? options.data?.outcomes.find((o) => o.label === outcome) : undefined
+  const nextRequired = !!rule?.requires_next_follow_up
+  const showNext = !isFollowUp || !rule || rule.requires_next_follow_up
+
+  function chooseOutcome(label: string) {
+    setOutcome(label)
+    const chosen = options.data?.outcomes.find((o) => o.label === label)
+    // Pre-fill the suggested date. The user may change it.
+    setNext(chosen?.suggested_next_at ? isoToLocalInput(chosen.suggested_next_at) : '')
+  }
+
   async function submit() {
+    const found = {
+      outcome: required(outcome, 'Choose an outcome'),
+      next:
+        (nextRequired ? required(next, 'Choose the next follow-up date') : undefined) ??
+        (showNext ? notInPast(next, 'The next follow-up must be in the future') : undefined),
+    }
+    setErrors(found)
+    if (hasErrors(found)) return
     const saved = await run(() =>
       activitiesApi.complete(activity.activity_id, {
         outcome: outcome.trim(),
         remarks: remarks.trim() || undefined,
-        next_follow_up_at: next ? localInputToIso(next) : undefined,
+        next_follow_up_at: showNext && next ? localInputToIso(next) : undefined,
       }),
     )
     if (saved) onSaved()
   }
+
+  const days = rule?.next_in_working_days
+  const nextHint = days
+    ? `Suggested: ${days} working day${days === 1 ? '' : 's'} later. A new follow-up is scheduled for this time.`
+    : 'A new follow-up is scheduled for this time. Leave empty if none is needed.'
 
   return (
     <Modal
@@ -234,7 +290,7 @@ function CompleteModal({ activity, onClose, onSaved }: { activity: Activity; onC
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="success" onClick={submit} loading={pending} disabled={!outcome.trim()}>
+          <Button variant="success" onClick={submit} loading={pending}>
             Mark completed
           </Button>
         </>
@@ -243,16 +299,38 @@ function CompleteModal({ activity, onClose, onSaved }: { activity: Activity; onC
       <p className="text-sm text-slate-600">
         <span className="font-medium text-slate-900">{activity.title}</span> · {formatDateTime(activity.starts_at)}
       </p>
-      <ErrorBanner error={error} />
-      <Field label="Outcome" required hint="What came out of it, e.g. “Quotation requested”.">
-        <Input value={outcome} onChange={(e) => setOutcome(e.target.value)} maxLength={160} autoFocus />
-      </Field>
+      <ErrorBanner error={error ?? options.error} />
+      {isFollowUp ? (
+        <Field label="Outcome" required error={errors.outcome}>
+          <Select
+            value={outcome}
+            onChange={(e) => chooseOutcome(e.target.value)}
+            options={(options.data?.outcomes ?? []).map((o) => o.label)}
+            placeholder={options.loading ? 'Loading…' : 'Select…'}
+            autoFocus
+          />
+        </Field>
+      ) : (
+        <Field label="Outcome" required error={errors.outcome} hint="What came out of it, e.g. “Demo given”.">
+          <Input value={outcome} onChange={(e) => setOutcome(e.target.value)} maxLength={160} autoFocus />
+        </Field>
+      )}
       <Field label="Remarks">
         <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2} />
       </Field>
-      <Field label="Next follow-up" hint="Suggested two days from now. Clear it if none is needed.">
-        <Input type="datetime-local" value={next} onChange={(e) => setNext(e.target.value)} />
-      </Field>
+      {showNext && (
+        <Field
+          label="Next follow-up"
+          required={nextRequired}
+          error={errors.next}
+          hint={describeLocalInput(next) ? `${describeLocalInput(next)}. ${nextHint}` : nextHint}
+        >
+          <Input type="datetime-local" value={next} min={minNow} onChange={(e) => setNext(e.target.value)} />
+        </Field>
+      )}
+      {isFollowUp && rule && !rule.requires_next_follow_up && (
+        <p className="text-sm text-slate-600">No further follow-up is scheduled for this outcome.</p>
+      )}
     </Modal>
   )
 }

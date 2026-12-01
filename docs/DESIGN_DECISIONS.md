@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-005 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-009 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -138,3 +138,109 @@ No schema change was needed.
 An enquiry or quotation outside the scope returns **404**, not 403, so its existence is not revealed. A rejected SOR still counts as a link: Store reviewed it and may need its context.
 
 **Accounts.** Read access is unchanged (enquiries, quotations, customers, activities, orders, attachments of order entities). Accounts has no write route except its own notification read-marks and preferences. Attachment uploads are refused with 403 "Accounts access is read-only". A unit test fails if any write route's role tuple includes Accounts.
+
+---
+
+## DD-006: Follow-up outcomes and the suggested next date
+
+- **Status:** Decided, 2026-12-01
+- **PRD:** §7 (manual completion requires an outcome, the system suggests the next date from the outcome, Admin-configurable outcome-to-action mapping, default working days Monday to Saturday), §20 (follow-up configuration), §24 Workflow B
+- **Implemented in:** `backend/app/modules/activities/outcomes.py`, `_check_outcome` and `complete_activity` in `backend/app/modules/activities/service.py`, `GET /activities/follow-up-outcomes`, and the shape check in `PUT /admin/configuration/{key}` (`backend/app/api/v1/endpoints/configuration.py`). Frontend: `CompleteModal` in `frontend/src/pages/enquiries/FollowUpsCard.tsx`. Tests: `backend/tests/test_batch2_fixes.py` (F4) and the e2e test.
+
+**Decision.** A Follow-up's outcome is chosen from a list that Admin configures under the key `follow_up_outcomes`. Each outcome carries the number of working days to the suggested next follow-up. An outcome without a number closes the follow-up chain.
+
+**Default list** (used while the key is not set, is not yet effective, or is invalid):
+
+| Outcome | Next follow-up |
+|---|---|
+| Interested – quotation requested | 1 working day |
+| Discussed, call back | 2 working days |
+| Not reachable | 1 working day |
+| Quotation under review | 3 working days |
+| Negotiation in progress | 2 working days |
+| Not interested | none |
+| Other | 2 working days |
+
+**Configuration shape.**
+```json
+{"outcomes": [{"label": "Discussed, call back", "next_in_working_days": 2}],
+ "time_of_day": "11:00", "timezone": "Asia/Kolkata", "allow_custom": false}
+```
+
+**Rules.**
+1. The suggested time is `next_in_working_days` working days after now, at `time_of_day` in `timezone`. It is stored in UTC. Working days come from `follow_up_reminders.working_days` (Monday = 0 … Sunday = 6), with a default of Monday to Saturday. Zero days means later today if that time is still ahead and today is a working day, and otherwise the next working day.
+2. `GET /activities/follow-up-outcomes` returns each outcome with `requires_next_follow_up` and a computed `suggested_next_at`. The user accepts or changes it.
+3. Completing a **Follow-up** checks the outcome against the list, ignoring case, and stores the configured label. An outcome not on the list gets 422 "Choose an outcome from the list", unless `allow_custom` is true.
+4. When the outcome has a next-date rule, `next_follow_up_at` is required (422 otherwise). The next date may not be in the past (a 5-minute grace allows for clock skew).
+5. Meetings and Site Visits keep a free-text outcome, and their next follow-up is optional.
+6. `PUT /admin/configuration/follow_up_outcomes` refuses an invalid shape with 422, so a bad value is never stored. The checks are:
+   - a non-empty list;
+   - labels of 1 to 160 characters, with no duplicates;
+   - days empty or a whole number from 0 to 60;
+   - `time_of_day` in HH:MM;
+   - an IANA timezone.
+7. `effective_at` is honoured by the new `get_config_value` helper (`backend/app/modules/configuration/service.py`). A value whose `effective_at` is in the future is ignored until then. The reminder job uses the same helper.
+
+The list is edited through the API (Swagger or Postman) only. An Admin settings page is left for a later batch.
+
+---
+
+## DD-007: Follow-up scheduling
+
+- **Status:** Decided, 2026-12-01
+- **PRD:** §7 (next date required where follow-up applies, follow-up history preserved, reminders), §10.5 (sent quotations are followed up)
+- **Implemented in:** `schedule_follow_up`, `refresh_enquiry_next_follow_up`, `cancel_scheduled_follow_ups` and `complete_activity` in `backend/app/modules/activities/service.py`. Also `confirm_sent`, `change_status` and `customer_response` in `backend/app/modules/quotations/service.py`, and `run_due_reminders` in `backend/app/modules/reminders/service.py`. Tests: `backend/tests/test_batch2_fixes.py` (F5) and the e2e test.
+
+**Decision.** Follow-ups are always real, scheduled Follow-up activities. The enquiry's "Next follow-up" is derived from them.
+
+**Rules.**
+1. **Completing with a next date.** When any activity is completed with `next_follow_up_at`, a new Scheduled Follow-up is created in the same transaction. It has the same owner and is titled "Follow-up: <outcome>". It carries `details.previous_activity_id` (and the quotation id, if the completed one had one). The completion entry stores `next_activity_id`. The completed activity is not changed beyond its normal completion entry.
+2. **Sending a quotation** (`POST /quotations/{id}/sent`) creates a Follow-up titled "Quotation <number> follow-up" with `details.quotation_id`. It is set at `follow_up_at` if given. Otherwise it is set `quotation_follow_up_days` working days later (config key, default 3, which was the old fixed value) at the configured time of day. It is owned by the enquiry's assignee, or by the sender when unassigned. `quotations.follow_up_at` keeps the same time.
+3. **Re-sending** (Under Negotiation → Sent) first cancels any still-scheduled follow-up for that quotation, then creates the new one. Cancellation appends to the activity's `cancellation_history` and writes an audit row. Nothing is deleted.
+4. **Closing a quotation** (Won, Lost, Expired, Cancelled, or Revision Requested) cancels its still-scheduled follow-ups the same way.
+5. **Enquiry `next_follow_up_at`** is recalculated after every Follow-up activity is created, completed, rescheduled or cancelled. It becomes the earliest Scheduled Follow-up of that enquiry, or NULL when there is none. `PATCH /enquiries/{id}/follow-up` still sets it by hand, and the next Follow-up change recalculates it.
+6. **Reminders.** The daily job no longer sends the enquiry-level "follow-up overdue" reminder for an enquiry that has a Scheduled Follow-up activity. That activity's own reminder covers it, so the user is not reminded twice.
+
+---
+
+## DD-008: Approver must differ from submitter
+
+- **Status:** Decided, 2026-12-01
+- **PRD:** §10 (quotation approval), §23 (audit)
+- **Implemented in:** `_last_submission` and `decide_approval` in `backend/app/modules/quotations/service.py`, the submit branch of `change_status`, and `present_quotation` (adds `submitted_by_user_id` and `submitted_by_name` to every quotation response). Frontend: `isOwnSubmission` in `frontend/src/lib/quotation.ts`, used by `QuotationDetailPage` and `ApprovalsPage`. Tests: `backend/tests/test_batch2_fixes.py` (F6) and the e2e test.
+
+**Decision.** The user who submitted a quotation for approval cannot approve or reject it.
+
+**Rules.**
+1. The submitter is the `actor_id` of the latest `Submitted` entry in `approval_history`. After a rejection and re-submission, the latest submitter counts. No schema change is needed.
+2. If that user calls `POST /quotations/{id}/approval`, the response is **403** "You submitted this quotation, so another Sales Manager or Admin must approve it". Nothing is written.
+3. The creator of a quotation may approve it if someone else submitted it. The rule is about the submitter only.
+4. The approval-request notification goes to every active Sales Manager **and Admin** except the submitter, so another approver is always told. Before this change only Sales Managers were notified.
+5. The UI hides Approve and Reject from the submitter and explains why. The Approvals page marks the user's own submissions.
+
+---
+
+## DD-009: Customer outcomes for a sent quotation
+
+- **Status:** Decided, 2026-12-01
+- **PRD:** §10.5 (customer outcomes Won, Lost, Negotiation, Revision Requested, with details, date, actor and history, and a revision request that creates a structured request, a task and a linked revision), §6 (Lost enquiries and Lost cycles)
+- **Implemented in:** `POST /quotations/{id}/customer-response` (`backend/app/api/v1/endpoints/quotations.py`), `customer_response` and `_other_open_quotations` in `backend/app/modules/quotations/service.py`, the `CustomerResponse` schema, and `mark_enquiry_lost(..., commit=False)` in `backend/app/modules/enquiries/service.py`. Frontend: `CustomerResponseDialog` in `frontend/src/pages/quotations/QuotationDetailPage.tsx`. Tests: `backend/tests/test_batch2_fixes.py` (F8) and both e2e scenarios.
+
+**Decision.** Sales records the customer's response with one endpoint. Each outcome is one transaction and writes a quotation history row whose note carries the details.
+
+| Outcome | Allowed from | Effect |
+|---|---|---|
+| Won | Sent, Under Negotiation | Quotation → Won. Enquiry Quotation Sent/Follow-up → Customer Confirmed (existing `quotation_won` rule). Its follow-ups are cancelled. |
+| Negotiation | Sent | Quotation → Under Negotiation. Its follow-up is replaced by "Negotiation follow-up: <number>", by default 2 working days later. The enquiry status is unchanged. The quotation is re-sent later with "Mark sent" (DD-004). |
+| Revision Requested | Sent, Under Negotiation | `revision_details` is required. The quotation is superseded and a new **Draft** revision `-R{n}` is created with `revision_reason` "Customer requested: …". The superseded history note records the request. The revision needs approval again (DD-004). A task "Prepare revision <number>" is scheduled, by default the next working day. No new quotation status is added. The response includes the new revision. |
+| Lost | Sent, Under Negotiation | `lost_reason` (the existing Lost reason list) and `lost_reason_details` are required. Quotation → Lost and its follow-ups are cancelled. See the rule below for the enquiry. |
+
+**Lost and the enquiry.**
+1. If the enquiry has **no other open quotation**, the enquiry is marked Lost in the same transaction. It uses the same reason and details, through the existing Lost path: Lost cycle row, status history with source `marked_lost`, and `lost_at`/`lost_by_user_id`. It can be reopened as before.
+2. An open quotation means another quotation on the same enquiry whose status is Draft, Pending Approval, Sent or Under Negotiation. Superseded, Won, Lost, Expired and Cancelled ones do not count.
+3. If another quotation is still open, only this quotation becomes Lost. Its history note ends with "Enquiry kept open: <numbers> still open".
+4. If the enquiry is already closed, the quotation still becomes Lost and the enquiry is left alone.
+
+**Other rules.**
+- Any other source status gets 409. A Lost or Revision Requested response without its required details gets 422.
+- `POST /quotations/{id}/status` still accepts Won and Lost for compatibility. Lost through that route changes only the quotation. The UI uses `/customer-response`.
