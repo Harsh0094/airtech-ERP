@@ -76,7 +76,7 @@ STEPS = [
      "body": {"customer_name": "Acme Hospital", "company_name": "Acme Healthcare Pvt Ltd",
               "contact_person": "R. Mehta", "email": "purchase@acme.example.com", "phone": "+91 98200 00000",
               "site_name": "Acme Andheri", "site_address": "Andheri East, Mumbai",
-              "enquiry_type": "New", "enquiry_category": "Outright Sale",
+              "enquiry_type": "New Client", "enquiry_category": "Outright Sale",
               "requirement": "10 x walkie-talkie sets with chargers"},
      "expect": [201], "capture": {"enquiryId": "enquiry_id"}, "check": {"status": "New", "assigned_to_user_id": None},
      "description": "Unassigned, so it lands in the assignment queue and Admins/Managers are notified."},

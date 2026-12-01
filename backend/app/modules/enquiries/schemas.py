@@ -5,6 +5,10 @@ from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
+# Must match ck_sales_enquiries_type / ck_sales_enquiries_category (migration 013).
+EnquiryType = Literal["New Client", "Existing Client - Repeat Order", "Maintenance Renewal", "Service Query"]
+EnquiryCategory = Literal["Outright Sale", "Rental", "Airtime/Frequency", "CAMC", "NAMC"]
+
 
 # ==============================
 # CREATE ENQUIRY
@@ -22,8 +26,8 @@ class EnquiryCreate(BaseModel):
     address: str | None = None
     site_name: str | None = None
     site_address: str | None = None
-    enquiry_type: str
-    enquiry_category: str
+    enquiry_type: EnquiryType
+    enquiry_category: EnquiryCategory
     requirement: str
     source: str | None = None
     next_follow_up_at: datetime | None = None
@@ -128,8 +132,8 @@ class EnquiryUpdate(BaseModel):
     address: str | None = None
     site_name: str | None = None
     site_address: str | None = None
-    enquiry_type: str | None = None
-    enquiry_category: str | None = None
+    enquiry_type: EnquiryType | None = None
+    enquiry_category: EnquiryCategory | None = None
     requirement: str | None = None
     source: str | None = None
     next_follow_up_at: datetime | None = None
