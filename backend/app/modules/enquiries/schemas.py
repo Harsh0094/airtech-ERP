@@ -3,7 +3,7 @@ from datetime import datetime
 from uuid import UUID
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 
 # ==============================
@@ -106,6 +106,7 @@ class EnquiryResponse(BaseModel):
     reopen_note: str | None = None
     reopened_at: datetime | None = None
     reopened_by_user_id: UUID | None = None
+    won_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     contact_id: UUID | None = None
@@ -211,6 +212,14 @@ EnquiryStatus = Literal[
 
 class EnquiryStatusUpdate(BaseModel):
     status: EnquiryStatus
+    reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, value):
+        if value is None:
+            return None
+        return value.strip() or None
 
 
 class EnquiryMarkLost(BaseModel):

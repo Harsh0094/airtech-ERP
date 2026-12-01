@@ -25,6 +25,7 @@ from app.modules.enquiries.service import (
     get_lost_enquiries,
     enquiry_assignment_history,
     enquiry_lost_cycles,
+    enquiry_status_history,
     get_enquiry_by_id,
     update_enquiry,
     assign_enquiry,
@@ -63,6 +64,15 @@ def assignment_history(enquiry_id: str, db: Session = Depends(get_db),
     if get_enquiry_by_id(db, enquiry_id, current_user) is None:
         raise HTTPException(status_code=404, detail="Enquiry not found")
     return enquiry_assignment_history(db, enquiry_id)
+
+
+@router.get("/{enquiry_id}/status-history")
+def status_history(enquiry_id: str, db: Session = Depends(get_db),
+                   current_user: dict = Depends(require_roles("Admin", "Sales", "Sales Manager", "SDE"))):
+    """Every status change of the enquiry, oldest first (DESIGN_DECISIONS.md DD-003)."""
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    return enquiry_status_history(db, enquiry_id)
 
 
 @router.get("/{enquiry_id}/lost-cycles")
@@ -279,6 +289,8 @@ def update_enquiry_status_endpoint(
         db=db,
         enquiry_id=enquiry_id,
         new_status=status_data.status,
+        current_user=current_user,
+        reason=status_data.reason,
     )
 
     if error:

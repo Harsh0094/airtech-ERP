@@ -8,6 +8,8 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.enquiries.service import sync_enquiry_status
+
 
 Q = Decimal("0.01")
 
@@ -458,6 +460,8 @@ def create_quotation(db, payload, user):
         "Quotation created",
     )
 
+    sync_enquiry_status(db, payload.enquiry_id, "quotation_created", user, f"Quotation {qnum} created")
+
     db.commit()
 
     return get_quotation(db, qid)
@@ -693,21 +697,8 @@ def confirm_sent(db, qid, payload, user):
     )
 
     # Update enquiry status only when its workflow permits it.
-    db.execute(
-        text(
-            """
-            UPDATE sales_enquiries
-            SET status='Quotation Sent',
-                updated_at=CURRENT_TIMESTAMP
-            WHERE enquiry_id=:eid
-              AND status IN (
-                  'Quotation in Progress',
-                  'Follow-up'
-              )
-            """
-        ),
-        {"eid": str(q["enquiry_id"])},
-    )
+    sync_enquiry_status(db, q["enquiry_id"], "quotation_sent", user,
+                        f"Quotation {q['quotation_number']} sent to {payload.recipient}")
 
     db.commit()
 
@@ -803,21 +794,8 @@ def change_status(db, qid, payload, user):
     )
 
     if new == "Won":
-        db.execute(
-            text(
-                """
-                UPDATE sales_enquiries
-                SET status='Customer Confirmed',
-                    updated_at=CURRENT_TIMESTAMP
-                WHERE enquiry_id=:eid
-                  AND status IN (
-                      'Quotation Sent',
-                      'Follow-up'
-                  )
-                """
-            ),
-            {"eid": str(q["enquiry_id"])},
-        )
+        sync_enquiry_status(db, q["enquiry_id"], "quotation_won", user,
+                            f"Quotation {q['quotation_number']} won")
 
     db.commit()
 

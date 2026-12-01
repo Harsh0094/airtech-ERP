@@ -7,7 +7,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from app.modules.enquiries.service import sync_enquiry_status_for_order_event
+from app.modules.enquiries.service import sync_enquiry_status
 from app.modules.notifications.service import notify
 
 
@@ -96,7 +96,8 @@ def register_purchase_document(db: Session, data, actor):
     payload = data.model_dump(mode="json")
     payload["amendments"] = []
     row = _save(db, "purchase_document", "Registered", payload, actor)
-    sync_enquiry_status_for_order_event(db, data.enquiry_id, "purchase_document_registered")
+    sync_enquiry_status(db, data.enquiry_id, "purchase_document_registered", actor,
+                        f"{data.document_type} {data.document_number} registered")
     return _commit(db, row)
 
 
@@ -161,7 +162,10 @@ def create_sor(db: Session, data, actor):
     payload["review_history"] = []
     payload["deliveries"] = []
     row = _save(db, "sor", "Pending Review", payload, actor, data.previous_sor_id)
-    sync_enquiry_status_for_order_event(db, data.enquiry_id, "sor_created")
+    reason = f"SOR {number} created"
+    if data.previous_sor_id:
+        reason += f", replacing rejected SOR {prev['payload']['sor_number']}"
+    sync_enquiry_status(db, data.enquiry_id, "sor_created", actor, reason)
     return _commit(db, row)
 
 
@@ -176,8 +180,12 @@ def review_sor(db: Session, record_id, data, actor):
     row["payload"]["review_history"].append(entry)
     row["status"] = data.decision
     _finish(db, row, "sor_reviewed", actor, before, data.remarks)
+    sor_number = row["payload"]["sor_number"]
     if data.decision == "Approved":
-        sync_enquiry_status_for_order_event(db, row["payload"]["enquiry_id"], "sor_approved")
+        sync_enquiry_status(db, row["payload"]["enquiry_id"], "sor_approved", actor, f"SOR {sor_number} approved")
+    else:
+        sync_enquiry_status(db, row["payload"]["enquiry_id"], "sor_rejected", actor,
+                            f"SOR {sor_number} rejected ({data.rejection_category}): {data.remarks.strip()}")
     _notify_sales_team(db, row["payload"]["enquiry_id"], "sor_review",
                        f"SOR {data.decision.lower()}", data.remarks or f"SOR {row['payload']['sor_number']} was approved.",
                        "sor", record_id)

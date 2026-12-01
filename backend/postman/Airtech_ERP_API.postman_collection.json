@@ -843,68 +843,6 @@
           }
         },
         {
-          "name": "Enquiry status -> Quotation in Progress",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
-                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
-                  "pm.test(\"status is Quotation in Progress\", () => pm.expect(data.status).to.eql(\"Quotation in Progress\"));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/status",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "enquiries",
-                "{{enquiryId}}",
-                "status"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{salesToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"Quotation in Progress\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "As Sales. Sales starts the quotation. This is the one manual status change in the demo; every later enquiry status follows from quotation and order events."
-          }
-        },
-        {
           "name": "5. Create quotation",
           "event": [
             {
@@ -964,6 +902,54 @@
               }
             },
             "description": "As Sales. 10 x 2500 + 500 freight = 25500; 18% tax = 4590; total 30090."
+          }
+        },
+        {
+          "name": "View enquiry (Quotation in Progress)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Quotation in Progress\", () => pm.expect(data.status).to.eql(\"Quotation in Progress\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries",
+                "{{enquiryId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "As Sales. Set automatically when the quotation was created (DESIGN_DECISIONS.md DD-002). No step in this demo sets an enquiry status by hand."
           }
         },
         {
@@ -1940,6 +1926,53 @@
             },
             "description": "As Sales. created -> sor_reviewed -> delivery_recorded x2, each with before/after snapshots."
           }
+        },
+        {
+          "name": "17. Enquiry status history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/status-history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries",
+                "{{enquiryId}}",
+                "status-history"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "As Sales. Every status change from New to Won, with previous/new status, actor, time, reason and source (DD-003). View the enquiry to see its won_at date."
+          }
         }
       ]
     },
@@ -2705,12 +2738,37 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"status\": \"New\"\n}",
+              "raw": "{\n  \"status\": \"New\",\n  \"reason\": \"Postman test\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            }
+          }
+        },
+        {
+          "name": "Status History",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/status-history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries",
+                "{{enquiryId}}",
+                "status-history"
+              ]
             }
           }
         }

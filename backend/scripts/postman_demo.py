@@ -95,11 +95,6 @@ STEPS = [
      "body": {"outcome": "Quotation requested", "remarks": "Customer wants pricing for 10 sets",
               "next_follow_up_at": "{{nextFollowUpAt}}"},
      "check": {"status": "Completed"}, "description": "An outcome is mandatory (PRD §7)."},
-    {"name": "Enquiry status -> Quotation in Progress", "as": "Sales", "method": "PATCH",
-     "path": "/api/v1/enquiries/{enquiry_id}/status", "body": {"status": "Quotation in Progress"},
-     "check": {"status": "Quotation in Progress"},
-     "description": "Sales starts the quotation. This is the one manual status change in the demo; "
-                    "every later enquiry status follows from quotation and order events."},
 
     # -- 3. Quotation, approval, sent, Won.
     {"name": "5. Create quotation", "as": "Sales", "method": "POST", "path": "/api/v1/quotations/",
@@ -111,6 +106,8 @@ STEPS = [
      "expect": [201], "capture": {"quotationId": "quotation_id"},
      "check": {"status": "Draft", "total_amount": 30090},
      "description": "10 x 2500 + 500 freight = 25500; 18% tax = 4590; total 30090."},
+    _view_enquiry("Quotation in Progress", "Set automatically when the quotation was created "
+                  "(DESIGN_DECISIONS.md DD-002). No step in this demo sets an enquiry status by hand."),
     {"name": "6. Submit quotation for approval", "as": "Sales", "method": "POST",
      "path": "/api/v1/quotations/{quotation_id}/status", "body": {"status": "Pending Approval", "notes": "Please approve"},
      "check": {"status": "Pending Approval", "approval_status": "Pending"},
@@ -166,6 +163,10 @@ STEPS = [
     {"name": "16. SOR audit trail", "as": "Sales", "method": "GET", "path": "/api/v1/orders/{record_id}/history",
      "path_vars": {"record_id": "sorId"},
      "description": "created -> sor_reviewed -> delivery_recorded x2, each with before/after snapshots."},
+    {"name": "17. Enquiry status history", "as": "Sales", "method": "GET",
+     "path": "/api/v1/enquiries/{enquiry_id}/status-history",
+     "description": "Every status change from New to Won, with previous/new status, actor, time, reason and "
+                    "source (DD-003). View the enquiry to see its won_at date."},
 ]
 
 

@@ -1,17 +1,22 @@
 """End-to-end: enquiry -> assignment -> follow-up -> quotation -> approval -> sent
--> customer Won -> PO/WO -> SOR -> Store approval (full only) -> partial and final delivery.
+-> customer Won -> PO/WO -> SOR -> Store rejects -> new SOR -> Store approval (full only)
+-> partial and final delivery.
 
 Runs every step through the HTTP API against a real, migrated PostgreSQL database
 (see tests/pg_server.py) with real JWT logins for four users. Only the first Admin
 is created out of band, by scripts/create_admin.py, because /auth/register is
 Admin-only (PRD §4).
 
-The Postman folder "Demo: Enquiry to Delivery" runs the same steps in the same order.
+The Postman folder "Demo: Enquiry to Delivery" runs the same steps in the same order,
+except the SOR rejection and re-submission.
 
-The enquiry status moves by itself after "Quotation in Progress" (set by Sales):
-quotation sent -> "Quotation Sent", quotation Won -> "Customer Confirmed", and, per
-docs/DESIGN_DECISIONS.md DD-001, PO/WO registered -> "PO Sent", SOR created ->
-"Order Requested", SOR approved -> "Won".
+No step sets the enquiry status by hand. It moves automatically
+(docs/DESIGN_DECISIONS.md DD-001, DD-002): quotation created -> "Quotation in Progress",
+sent -> "Quotation Sent", Won -> "Customer Confirmed", PO/WO registered -> "PO Sent",
+SOR created -> "Order Requested", SOR rejected -> "Order Rejected – Sales Follow-up",
+new SOR -> "Order Requested", SOR approved -> "Won". Every change, including
+creation, lands in the status history with its actor and reason (DD-003), and Won
+stamps won_at.
 """
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -117,9 +122,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     assert [a["action"] for a in activity_audit] == ["created", "completed"]
     assert "completion_history" not in (activity_audit[1]["before_data"] or {})
 
-    status = _ok(client.patch(f"{API}/enquiries/{enquiry_id}/status", headers=sales,
-                              json={"status": "Quotation in Progress"}))
-    assert status["status"] == "Quotation in Progress"
+    assert enquiry_status() == "New"
 
     # -- 4. Create quotation ---------------------------------------------------
     quote = _ok(client.post(f"{API}/quotations/", headers=sales, json={
@@ -130,6 +133,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     }), 201)
     quotation_id = quote["quotation_id"]
     assert quote["status"] == "Draft" and quote["approval_status"] == "Not Submitted"
+    assert enquiry_status() == "Quotation in Progress"
     # 10 x 2500 = 25000; + 500 freight = 25500 taxable; 18% = 4590; total 30090.
     assert float(quote["total_amount"]) == 30090.00
 
@@ -198,9 +202,39 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
         "document_number": f"WO-ACME-{run}"}), 201)
     assert enquiry_status() == "Order Requested"
 
-    # -- 11. Store review: full approval only -----------------------------------
+    # -- 11. Store rejects the SOR, Sales re-submits (DD-002) --------------------
     queue = _ok(client.get(f"{API}/orders/sor", headers=store, params={"status": "Pending Review"}))
     assert sor_id in [row["record_id"] for row in queue]
+    # A rejection needs category, remarks and at least one affected item.
+    assert client.post(f"{API}/orders/sor/{sor_id}/review", headers=store, json={
+        "decision": "Rejected", "rejection_category": "Pricing", "remarks": "Rate differs from PO"}).status_code == 422
+    rejected = _ok(client.post(f"{API}/orders/sor/{sor_id}/review", headers=store, json={
+        "decision": "Rejected", "rejection_category": "Pricing", "remarks": "Rate differs from PO",
+        "affected_items": [item_id]}))
+    assert rejected["status"] == "Rejected"
+    assert enquiry_status() == "Order Rejected – Sales Follow-up"
+    assert any(n["category"] == "sor_review" and n["entity_id"] == sor_id and n["message"] == "Rate differs from PO"
+               for n in _ok(client.get(f"{API}/notifications/", headers=sales)))
+    assert client.post(f"{API}/orders/sor/{sor_id}/deliveries", headers=store, json={
+        "delivered_at": now.date().isoformat(), "quantities": {item_id: 1}}).status_code == 409
+
+    rejected_sor = sor
+    sor = _ok(client.post(f"{API}/orders/sor", headers=sales, json={
+        "enquiry_id": enquiry_id, "purchase_document_id": po_id, "quotation_id": quotation_id,
+        "previous_sor_id": rejected_sor["record_id"],
+        "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}],
+        "notes": "Rate confirmed against PO",
+    }), 201)
+    sor_id = sor["record_id"]
+    item_id = sor["payload"]["items"][0]["item_id"]
+    assert sor["parent_id"] == rejected_sor["record_id"]
+    assert sor["payload"]["sor_number"] != rejected_sor["payload"]["sor_number"]
+    assert enquiry_status() == "Order Requested"
+    # The rejected SOR is preserved, not overwritten.
+    assert rejected_sor["record_id"] in [row["record_id"] for row in _ok(
+        client.get(f"{API}/orders/sor", headers=store, params={"status": "Rejected"}))]
+
+    # -- 12. Store review of the new SOR: full approval only ---------------------
     for partial in ({"decision": "Partially Approved"},
                     {"decision": "Approved", "affected_items": [item_id]}):
         assert client.post(f"{API}/orders/sor/{sor_id}/review", headers=store, json=partial).status_code == 422
@@ -216,7 +250,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     assert any(n["category"] == "sor_review" and n["entity_id"] == sor_id for n in sales_inbox)
     assert enquiry_status() == "Won"
 
-    # -- 12. Partial delivery, then final delivery -------------------------------
+    # -- 13. Partial delivery, then final delivery -------------------------------
     partial = _ok(client.post(f"{API}/orders/sor/{sor_id}/deliveries", headers=store, json={
         "delivered_at": now.date().isoformat(), "quantities": {item_id: 4}, "remarks": "First lot"}), 201)
     assert partial["status"] == "Partially Delivered"
@@ -242,5 +276,30 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
 
     final_enquiry = _ok(client.get(f"{API}/enquiries/{enquiry_id}", headers=manager))
     assert final_enquiry["status"] == "Won"
+    assert final_enquiry["won_at"] is not None
+    assert datetime.fromisoformat(final_enquiry["won_at"]) >= datetime.fromisoformat(enquiry["created_at"])
+
+    # -- Status history: every change, oldest first, with actor and reason -------
+    history = _ok(client.get(f"{API}/enquiries/{enquiry_id}/status-history", headers=sales))
+    store_id = _ok(client.get(f"{API}/auth/me", headers=store))["user_id"]
+    manager_id = users["manager"]["id"]
+    assert [(h["previous_status"], h["new_status"], h["source"], h["changed_by_user_id"]) for h in history] == [
+        (None, "New", "enquiry_created", manager_id),
+        ("New", "Quotation in Progress", "quotation_created", sales_id),
+        ("Quotation in Progress", "Quotation Sent", "quotation_sent", sales_id),
+        ("Quotation Sent", "Customer Confirmed", "quotation_won", sales_id),
+        ("Customer Confirmed", "PO Sent", "purchase_document_registered", sales_id),
+        ("PO Sent", "Order Requested", "sor_created", sales_id),
+        ("Order Requested", "Order Rejected – Sales Follow-up", "sor_rejected", store_id),
+        ("Order Rejected – Sales Follow-up", "Order Requested", "sor_created", sales_id),
+        ("Order Requested", "Won", "sor_approved", store_id),
+    ]
+    assert history[-3]["reason"] == (
+        f"SOR {rejected_sor['payload']['sor_number']} rejected (Pricing): Rate differs from PO")
+    assert history[-2]["reason"] == (
+        f"SOR {sor['payload']['sor_number']} created, replacing rejected SOR {rejected_sor['payload']['sor_number']}")
+    assert history[1]["reason"] == f"Quotation {quote['quotation_number']} created"
+    assert history[-1]["reason"] == f"SOR {sor['payload']['sor_number']} approved"
+    assert [h["changed_at"] for h in history] == sorted(h["changed_at"] for h in history)
     assert any(n["category"] == "delivery" and n["entity_id"] == sor_id
                for n in _ok(client.get(f"{API}/notifications/", headers=sales)))

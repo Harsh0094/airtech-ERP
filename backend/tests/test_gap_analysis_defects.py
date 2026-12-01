@@ -12,7 +12,7 @@ from app.api.v1.endpoints import dashboard as dashboard_endpoints
 from app.api.v1.endpoints import enquiries as enquiry_endpoints
 from app.api.v1.endpoints import notifications as notification_endpoints
 from app.modules.attachments import service as attachment_service
-from app.modules.enquiries.service import ALLOWED_STATUS_TRANSITIONS
+from app.modules.enquiries.service import ALLOWED_STATUS_TRANSITIONS, AUTO_STATUS_RULES
 from app.modules.quotations import service as quotation_service
 from app.modules.quotations.schemas import SentConfirmation
 from app.modules.sales_orders.schemas import SorReview
@@ -110,13 +110,15 @@ def test_defect3_store_team_can_use_notifications_dashboard_and_attachments(clie
 def test_defect4_confirm_sent_syncs_from_real_enquiry_statuses(fake_db, monkeypatch):
     monkeypatch.setattr(quotation_service, "get_quotation", lambda db, qid: _quote("Pending Approval", "Approved"))
     monkeypatch.setattr(quotation_service, "_history", lambda *a, **k: None)
+    fired = []
+    monkeypatch.setattr(quotation_service, "sync_enquiry_status",
+                        lambda db, enquiry_id, event, actor, reason=None: fired.append((str(enquiry_id), event)))
 
     quotation_service.confirm_sent(fake_db, "q1", SentConfirmation(recipient="a@b.test"), {"user_id": "u1"})
 
-    sync = [sql for sql, _ in fake_db.statements if "UPDATE sales_enquiries" in sql]
-    assert len(sync) == 1
-    in_clause = re.search(r"status IN \((.*?)\)", sync[0], re.S).group(1)
-    source_statuses = re.findall(r"'([^']+)'", in_clause)
+    assert fired == [(ENQ, "quotation_sent")]
+    source_statuses, target = AUTO_STATUS_RULES["quotation_sent"]
+    assert target == "Quotation Sent"
     assert "Quotation in Progress" in source_statuses
     for status in source_statuses:
         assert status in ALLOWED_STATUS_TRANSITIONS, f"{status!r} is not an enquiry status"

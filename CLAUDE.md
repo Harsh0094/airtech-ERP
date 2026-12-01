@@ -55,6 +55,7 @@ Env keys are documented in `.env.example`; do not open `.env`. `DATABASE_URL` (P
 
 **Other conventions.**
 - Enquiry numbers come from `app/modules/enquiries/utils.py`.
+- Never write `sales_enquiries.status` directly. For automatic changes, call `sync_enquiry_status(db, enquiry_id, event, actor, reason)` with an event from `AUTO_STATUS_RULES` (`app/modules/enquiries/service.py`). Manual paths use `_apply_status`/`_record_status_change`. Both append to `sales_enquiry_status_history` and stamp `won_at` on Won (`docs/DESIGN_DECISIONS.md` DD-001 to DD-003).
 - SOR numbers use the format `SOR-YYYY-######`.
 - Admin-managed settings live in `/admin/configuration` as JSON values with effective dates and audit history. Read lifecycle labels and timings from there instead of hard-coding them.
 - Report exports (XLSX via openpyxl, PDF via reportlab) are audited.
