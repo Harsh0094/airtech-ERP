@@ -239,6 +239,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     first_follow_up = quotation_follow_ups(quotation_id)
     assert len(first_follow_up) == 1 and first_follow_up[0]["title"] == f"Quotation {quote['quotation_number']} follow-up"
     assert datetime.fromisoformat(sent["follow_up_at"]) == datetime.fromisoformat(first_follow_up[0]["starts_at"])
+    assert datetime.fromisoformat(sent["next_follow_up_at"]) == datetime.fromisoformat(first_follow_up[0]["starts_at"])
 
     # -- 8. Customer responses: Negotiation, re-send, Won (DD-009) ----------------
     negotiating = _ok(client.post(f"{API}/quotations/{quotation_id}/customer-response", headers=sales,
@@ -247,6 +248,10 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     assert enquiry_status() == "Quotation Sent"
     assert [a["activity_id"] for a in quotation_follow_ups(quotation_id)] == [negotiating["follow_up_activity_id"]]
     assert len(quotation_follow_ups(quotation_id, "Cancelled")) == 1
+    # F18: after negotiation the quotation shows the negotiation follow-up, not the original send date.
+    shown = _ok(client.get(f"{API}/quotations/{quotation_id}", headers=sales))
+    assert datetime.fromisoformat(shown["next_follow_up_at"]) == datetime.fromisoformat(
+        quotation_follow_ups(quotation_id)[0]["starts_at"])
     # Negotiation is recorded once: it is not offered again while negotiating.
     assert client.post(f"{API}/quotations/{quotation_id}/customer-response", headers=sales,
                        json={"outcome": "Negotiation"}).status_code == 409
@@ -261,6 +266,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     assert won["quotation"]["status"] == "Won" and won["enquiry_marked_lost"] is False
     assert _ok(client.get(f"{API}/enquiries/{enquiry_id}", headers=sales))["status"] == "Customer Confirmed"
     assert quotation_follow_ups(quotation_id) == []  # nothing left to chase on a won quotation
+    assert won["quotation"]["next_follow_up_at"] is None
     quote_history = _ok(client.get(f"{API}/quotations/{quotation_id}/history", headers=sales))
     assert [h["new_status"] for h in quote_history] == [
         "Draft", "Pending Approval", "Sent", "Under Negotiation", "Sent", "Won"]
@@ -348,6 +354,8 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
         "decision": "Rejected", "rejection_category": "Pricing", "remarks": "Rate differs from PO",
         "affected_items": [item_id]}))
     assert rejected["status"] == "Rejected"
+    assert rejected["created_by_name"] == "Demo Sales"
+    assert rejected["payload"]["review_history"][0]["actor_name"] == "Demo Store Team"
     assert enquiry_status() == "Order Rejected – Sales Follow-up"
     assert any(n["category"] == "sor_review" and n["entity_id"] == sor_id and n["message"] == "Rate differs from PO"
                for n in _ok(client.get(f"{API}/notifications/", headers=sales)))
@@ -380,6 +388,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     reviewed = _ok(client.post(f"{API}/orders/sor/{sor_id}/review", headers=store,
                                json={"decision": "Approved", "remarks": "Stock available"}))
     assert reviewed["status"] == "Approved"
+    assert reviewed["created_by_name"] == "Demo Sales"
     assert client.post(f"{API}/orders/sor/{sor_id}/review", headers=store,
                        json={"decision": "Approved"}).status_code == 409
     sales_inbox = _ok(client.get(f"{API}/notifications/", headers=sales))
@@ -390,6 +399,8 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     partial = _ok(client.post(f"{API}/orders/sor/{sor_id}/deliveries", headers=store, json={
         "delivered_at": now.date().isoformat(), "quantities": {item_id: 4}, "remarks": "First lot"}), 201)
     assert partial["status"] == "Partially Delivered"
+    assert partial["created_by_name"] == "Demo Sales"
+    assert partial["payload"]["deliveries"][0]["actor_name"] == "Demo Store Team"
     # Over-delivery is blocked: 6 remain.
     assert client.post(f"{API}/orders/sor/{sor_id}/deliveries", headers=store, json={
         "delivered_at": now.date().isoformat(), "quantities": {item_id: 7}}).status_code == 400
@@ -493,6 +504,15 @@ def test_revision_request_and_lost_outcomes(e2e_client, e2e_database_url):
     # The revision is Draft and goes through approval again (DD-004).
     assert client.post(f"{API}/quotations/{revision['quotation_id']}/sent", headers=sales,
                        json={"recipient": "buyer@sunrise.example"}).status_code == 409
+
+    # F19: the Draft revision is edited in place. 25 x 7250 = 181250, + 18% GST = 213875.
+    edited = _ok(client.patch(f"{API}/quotations/{revision['quotation_id']}", headers=sales, json={
+        "subject": "25 radios", "items": [{"description": "Radio", "quantity": 25, "rate": 7250}]}))
+    assert edited["subject"] == "25 radios" and float(edited["total_amount"]) == 213875.00
+    assert [float(i["quantity"]) for i in edited["items"]] == [25.0]
+    # The superseded original is not the latest revision (and not Draft), so it can't be edited.
+    assert client.patch(f"{API}/quotations/{first['quotation_id']}", headers=sales,
+                        json={"subject": "x"}).status_code == 409
     approve_and_send(revision["quotation_id"])
 
     # -- Lost while another quotation is open: enquiry stays open -----------------

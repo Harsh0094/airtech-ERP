@@ -5,7 +5,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { Button, Card, EmptyState, ErrorBanner, Loading, StatusBadge, Table, Td, Th } from '../../components/ui'
 import { isClosed } from '../../lib/enquiry'
 import { formatDate, formatMoney } from '../../lib/format'
-import { quotationStatusLabel } from '../../lib/quotation'
+import { isEditable, quotationStatusLabel } from '../../lib/quotation'
 import { canWriteQuotation } from '../../lib/role'
 import { useAsync } from '../../lib/useAsync'
 
@@ -55,6 +55,11 @@ export function QuotationsCard({ enquiry }: { enquiry: Enquiry }) {
                   <Link to={`/quotations/${q.quotation_id}`} className="font-medium text-indigo-600 hover:underline">
                     {q.quotation_number}
                   </Link>
+                  {canWriteQuotation(user?.role) && isEditable(q) && (
+                    <Link to={`/quotations/${q.quotation_id}/edit`} className="ml-2 text-xs text-slate-500 hover:text-indigo-600 hover:underline">
+                      Edit
+                    </Link>
+                  )}
                 </Td>
                 <Td>{q.subject}</Td>
                 <Td>

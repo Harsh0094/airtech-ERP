@@ -20,6 +20,7 @@ import { OrdersPage } from './pages/orders/OrdersPage'
 import { ApprovalsPage } from './pages/quotations/ApprovalsPage'
 import { QuotationCreatePage } from './pages/quotations/QuotationCreatePage'
 import { QuotationDetailPage } from './pages/quotations/QuotationDetailPage'
+import { QuotationEditPage } from './pages/quotations/QuotationEditPage'
 import { DeliveriesPage } from './pages/store/DeliveriesPage'
 import { SorDetailPage } from './pages/store/SorDetailPage'
 import { SorQueuePage } from './pages/store/SorQueuePage'
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="assignments" element={<RequireRole allow={canAssign}><AssignmentsPage /></RequireRole>} />
 
         <Route path="quotations/new" element={<RequireRole allow={canWriteQuotation}><QuotationCreatePage /></RequireRole>} />
+        <Route path="quotations/:id/edit" element={<RequireRole allow={canWriteQuotation}><QuotationEditPage /></RequireRole>} />
         <Route path="quotations/:id" element={<RequireRole allow={canReadEnquiries}><QuotationDetailPage /></RequireRole>} />
         <Route path="approvals" element={<RequireRole allow={canApproveQuotation}><ApprovalsPage /></RequireRole>} />
 

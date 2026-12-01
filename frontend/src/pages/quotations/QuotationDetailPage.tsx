@@ -33,7 +33,7 @@ import {
   nextWorkingDayAt,
   toLocalInput,
 } from '../../lib/format'
-import { isOwnSubmission, quotationStatusLabel } from '../../lib/quotation'
+import { isEditable, isOwnSubmission, quotationStatusLabel } from '../../lib/quotation'
 import { canApproveQuotation, canWriteQuotation } from '../../lib/role'
 import { useAction, useAsync } from '../../lib/useAsync'
 import { useUserNames } from '../../lib/useUserNames'
@@ -100,6 +100,11 @@ export function QuotationDetailPage() {
             <Button variant="secondary" onClick={openPdf} loading={pdf.pending}>
               PDF
             </Button>
+            {canWrite && isEditable(q) && (
+              <Button variant="secondary" onClick={() => navigate(`/quotations/${q.quotation_id}/edit`)}>
+                Edit
+              </Button>
+            )}
             {canWrite && q.status === 'Draft' && <Button onClick={() => setDialog('submit')}>Submit for approval</Button>}
             {canApprove && awaitingDecision && !ownSubmission && (
               <>
@@ -149,6 +154,7 @@ export function QuotationDetailPage() {
                 { label: 'Category', value: q.category },
                 { label: 'Approval', value: <StatusBadge status={q.approval_status} /> },
                 ...(q.submitted_by_name ? [{ label: 'Submitted by', value: q.submitted_by_name }] : []),
+                ...(q.next_follow_up_at ? [{ label: 'Next follow-up', value: formatDateTime(q.next_follow_up_at) }] : []),
                 { label: 'Date', value: formatDate(q.quotation_date) },
                 { label: 'Valid until', value: formatDate(q.valid_until) },
                 { label: 'Created by', value: q.created_by_name },
@@ -156,7 +162,6 @@ export function QuotationDetailPage() {
                   ? [
                       { label: 'Sent', value: `${formatDateTime(q.sent_at)} via ${q.channel ?? '—'}` },
                       { label: 'Recipient', value: q.recipient },
-                      { label: 'Follow-up on', value: formatDateTime(q.follow_up_at) },
                     ]
                   : []),
               ]}
@@ -498,13 +503,14 @@ function CustomerResponseDialog({
 }) {
   // Negotiation is offered only from Sent; while negotiating, re-send with "Mark sent" instead.
   const choices = OUTCOME_CHOICES.filter((c) => c.value !== 'Negotiation' || quotation.status === 'Sent')
-  const [outcome, setOutcome] = useState<CustomerOutcome>('Won')
+  // F17: nothing is pre-selected, so the response is always a deliberate choice.
+  const [outcome, setOutcome] = useState<CustomerOutcome | ''>('')
   const [notes, setNotes] = useState('')
   const [lostReason, setLostReason] = useState<LostReason | ''>('')
   const [lostDetails, setLostDetails] = useState('')
   const [revisionDetails, setRevisionDetails] = useState('')
   const [followUp, setFollowUp] = useState('')
-  const [errors, setErrors] = useState<Errors<'lostReason' | 'lostDetails' | 'revisionDetails' | 'followUp'>>({})
+  const [errors, setErrors] = useState<Errors<'outcome' | 'lostReason' | 'lostDetails' | 'revisionDetails' | 'followUp'>>({})
   const [minNow] = useState(() => toLocalInput(new Date()))
   const { pending, error, run } = useAction()
   const needsFollowUp = outcome === 'Negotiation' || outcome === 'Revision Requested'
@@ -519,6 +525,7 @@ function CustomerResponseDialog({
 
   async function submit() {
     const found = {
+      outcome: outcome ? undefined : 'Choose what the customer said',
       lostReason: outcome === 'Lost' ? requiredText(lostReason, 'Choose why the customer rejected it') : undefined,
       lostDetails: outcome === 'Lost' ? requiredText(lostDetails, 'Describe why') : undefined,
       revisionDetails:
@@ -528,10 +535,11 @@ function CustomerResponseDialog({
         : undefined,
     }
     setErrors(found)
-    if (hasErrors(found)) return
+    if (hasErrors(found) || !outcome) return
+    const chosenOutcome = outcome
     const result = await run(() =>
       quotationsApi.customerResponse(quotation.quotation_id, {
-        outcome,
+        outcome: chosenOutcome,
         notes: notes.trim() || undefined,
         lost_reason: outcome === 'Lost' && lostReason ? lostReason : undefined,
         lost_reason_details: outcome === 'Lost' ? lostDetails.trim() : undefined,
@@ -573,6 +581,7 @@ function CustomerResponseDialog({
             {c.label}
           </label>
         ))}
+      {errors.outcome && <p className="col-span-2 text-xs font-medium text-rose-700">{errors.outcome}</p>}
       </fieldset>
       {chosen && <p className="text-sm text-slate-600">{chosen.help}</p>}
       {outcome === 'Lost' && (

@@ -69,7 +69,7 @@ export function SorDetailPage() {
   const totals = sor.payload.quotation_totals
 
   const updated = (next: Sor, message: string) => {
-    sorQ.setData(next)
+    sorQ.setData({ ...next, created_by_name: next.created_by_name ?? sor.created_by_name })
     void audit.reload()
     setDialog(null)
     setFlash(message)
@@ -225,7 +225,7 @@ export function SorDetailPage() {
             )}
           </Card>
 
-          {store && deliverable && <RecordDeliveryCard sor={sor} onSaved={(next) => updated(next, 'Delivery recorded.')} />}
+          {store && deliverable && <RecordDeliveryCard key={sor.payload.deliveries.length} sor={sor} onSaved={(next) => updated(next, 'Delivery recorded.')} />}
 
           {(showProgress || sor.payload.deliveries.length > 0) && (
             <Card title="Deliveries" bodyClassName="p-0">

@@ -62,6 +62,12 @@ Test scenario: Sunrise Logistics, 20 × Kenwood TK-3501 E, quotation QT-202612-C
 | F14 | Date/time pickers | Default to "now"; easy to save the wrong date | Better default (e.g. next working day 11:00) and clear picker **Fixed in Batch 2.** |
 | F15 | Quotation PDF | Terms run together in one paragraph; 1,30,000 shown as 130,000; no DRAFT watermark | Numbered terms, Indian format, watermark until approved |
 | F16 | Layout | Text appears small at 100% zoom | Increase base font size **Fixed in Batch 2.** |
+| F17 | Customer response (Greenfield Hospital test) | The dialog opens with "Won" pre-selected, so a hasty click records the wrong outcome | No outcome pre-selected; choosing one is required **Fixed in Batch 2b.** |
+| F18 | Quotation summary | "Follow-up on" keeps the date set when the quotation was first sent, even after negotiation replaced that follow-up | Show the next scheduled follow-up for this quotation; hide the row when none **Fixed in Batch 2b.** |
+| F19 | Quotation edit | No way to edit a Draft quotation, including the revision created by "Revision requested" | Edit page (same form as create, pre-filled) for Draft + latest revision, using PATCH /quotations/{id}; Edit button on Draft quotations **Fixed in Batch 2b.** |
+| F20 | SOR rejection | Rejection category is free text (hint "e.g. Pricing, Stock, Specification"), so reports cannot count rejections by reason | Admin-configurable list of rejection categories **Deferred to configuration batch.** |
+| F21 | SOR header | "Submitted by" shows "Unknown user" after Store review or a delivery | Action responses carry the backend names (created_by_name, actor_name) **Fixed in Batch 2b.** |
+| F22 | Record delivery | Quantities and remarks stay in the form after a successful save | Clear the form after each save **Fixed in Batch 2b.** |
 
 ---
 

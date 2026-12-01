@@ -217,6 +217,7 @@ export interface Quotation {
   subject: string
   requirement: string | null
   revision_number: number | null
+  is_latest_revision: boolean | null
   status: QuotationStatus
   approval_status: 'Not Submitted' | 'Pending' | 'Not Required' | 'Approved' | 'Rejected' | null
   approval_history: ApprovalHistoryEntry[] | null
@@ -234,6 +235,8 @@ export interface Quotation {
   sent_at: ISODateTime | null
   send_notes: string | null
   follow_up_at: ISODateTime | null
+  /** Earliest still-scheduled follow-up for this quotation (F18), null when none. */
+  next_follow_up_at: ISODateTime | null
   revision_reason: string | null
   submitted_by_user_id: string | null
   submitted_by_name: string | null
@@ -258,6 +261,9 @@ export interface QuotationCreate {
   scope_clauses: string[]
   items: QuotationItemIn[]
 }
+
+/** PATCH /quotations/{id}: Draft and latest revision only. Category cannot be changed. */
+export type QuotationDraftUpdate = Partial<Omit<QuotationCreate, 'enquiry_id' | 'category'>>
 
 export interface QuotationHistoryRow {
   history_id: string

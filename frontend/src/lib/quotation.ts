@@ -15,3 +15,7 @@ export function quotationStatusLabel(q: Pick<Quotation, 'status' | 'approval_sta
 export function isOwnSubmission(q: Pick<Quotation, 'submitted_by_user_id'>, userId: string | undefined) {
   return !!userId && q.submitted_by_user_id === userId
 }
+
+/** Only a Draft that is the latest revision can be edited (DD-004, F19). Anything else needs a revision. */
+export const isEditable = (q: Pick<Quotation, 'status' | 'is_latest_revision'>) =>
+  q.status === 'Draft' && q.is_latest_revision !== false

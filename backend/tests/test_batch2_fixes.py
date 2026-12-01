@@ -730,3 +730,107 @@ def test_purchase_document_records_amount_check_without_blocking(monkeypatch):
         enquiry_id=ENQ, quotation_id=QID, document_type="PO", document_number="PO-1", amount="145000"), SALES)
     assert row["payload"]["amount_check"]["status"] == "mismatch"
     assert row["status"] == "Registered" and db.commits == 1
+
+
+# ---------------------------------------------------------------------------
+# Batch 2b (Greenfield Hospital click test): F18, F19, F21
+# ---------------------------------------------------------------------------
+
+def _draft(**extra):
+    return {"quotation_id": QID, "quotation_number": "QT-1", "enquiry_id": ENQ, "status": "Draft",
+            "approval_status": "Not Submitted", "approval_history": [], "is_latest_revision": True,
+            "items": [], "freight": 0, "tax_percent": 18, "security_deposit": 0, **extra}
+
+
+def test_superseded_draft_revision_cannot_be_edited(fake_db, monkeypatch):
+    from app.modules.quotations.schemas import QuotationDraftUpdate
+    monkeypatch.setattr(quotation_service, "get_quotation", lambda db, qid: _draft(is_latest_revision=False))
+    with pytest.raises(HTTPException) as exc:
+        quotation_service.update_draft(fake_db, QID, QuotationDraftUpdate(subject="x"), SALES)
+    assert exc.value.status_code == 409 and exc.value.detail == "Only the latest revision can be edited"
+    assert fake_db.statements == [] and fake_db.commits == 0
+
+
+def test_latest_draft_revision_can_be_edited(fake_db, monkeypatch):
+    from app.modules.quotations.schemas import QuotationDraftUpdate
+    monkeypatch.setattr(quotation_service, "get_quotation", lambda db, qid: _draft())
+    monkeypatch.setattr(quotation_service, "_fetch", lambda db, qid: _draft())
+    quotation_service.update_draft(fake_db, QID, QuotationDraftUpdate(subject="25 radios", freight=500), SALES)
+    update = next(p for sql, p in fake_db.statements if sql.startswith("UPDATE quotations SET subject"))
+    assert update["v_subject"] == "25 radios"
+    assert fake_db.commits == 1
+
+
+def test_sent_quotation_still_cannot_be_edited(fake_db, monkeypatch):
+    from app.modules.quotations.schemas import QuotationDraftUpdate
+    monkeypatch.setattr(quotation_service, "get_quotation", lambda db, qid: _draft(status="Sent"))
+    with pytest.raises(HTTPException) as exc:
+        quotation_service.update_draft(fake_db, QID, QuotationDraftUpdate(subject="x"), SALES)
+    assert exc.value.detail == "Only Draft quotations can be edited"
+
+
+def test_quotation_shows_its_next_scheduled_follow_up():
+    when = datetime(2026, 12, 8, 5, 30, tzinfo=timezone.utc)
+    db = ScriptedDB([("SELECT MIN(starts_at) FROM sales_activities", Result(scalar=when))])
+    shown = quotation_service.present_quotation(db, {"quotation_id": QID, "approval_history": []})
+    assert shown["next_follow_up_at"] == when
+    sql, params = db.sql("SELECT MIN(starts_at)")[0]
+    assert "activity_type='Follow-up'" in sql and "status='Scheduled'" in sql
+    assert "details->>'quotation_id'=:qid" in sql and params == {"qid": QID}
+
+
+def test_quotation_without_scheduled_follow_up_shows_none(fake_db):
+    assert quotation_service.present_quotation(fake_db, {"quotation_id": QID})["next_follow_up_at"] is None
+
+
+def _approved_sor():
+    return {"record_id": "s1", "record_type": "sor", "status": "Approved", "created_by": SALES_ID,
+            "payload": {"enquiry_id": ENQ, "sor_number": "SOR-2026-000001",
+                        "items": [{"item_id": "i1", "quantity": "10"}],
+                        "review_history": [{"actor_id": MANAGER_ID}], "deliveries": []}}
+
+
+def test_sor_action_responses_carry_names(monkeypatch):
+    from app.modules.sales_orders.schemas import DeliveryCreate, SorReview
+    monkeypatch.setattr(order_service, "_notify_sales_team", lambda *a, **k: None)
+    monkeypatch.setattr(order_service, "sync_enquiry_status", lambda *a, **k: None)
+
+    db = ScriptedDB([USERS])
+    pending = {**_approved_sor(), "status": "Pending Review",
+               "payload": {**_approved_sor()["payload"], "review_history": []}}
+    monkeypatch.setattr(order_service, "_row", lambda d, rid, kind=None, lock=False: pending)
+    reviewed = order_service.review_sor(db, "s1", SorReview(decision="Approved"), MANAGER)
+    assert reviewed["created_by_name"] == "Asha Sales"
+    assert reviewed["payload"]["review_history"][0]["actor_name"] == "Mohan Manager"
+
+    monkeypatch.setattr(order_service, "_row", lambda d, rid, kind=None, lock=False: _approved_sor())
+    delivered = order_service.create_delivery(db, "s1", DeliveryCreate(delivered_at=date.today(),
+                                                                       quantities={"i1": 4}), MANAGER)
+    assert delivered["created_by_name"] == "Asha Sales"
+    assert delivered["payload"]["deliveries"][0]["actor_name"] == "Mohan Manager"
+
+
+def test_names_are_added_after_commit_only(monkeypatch):
+    """The stored payload (written before the commit) has no names."""
+    from app.modules.sales_orders.schemas import SorReview
+    monkeypatch.setattr(order_service, "_notify_sales_team", lambda *a, **k: None)
+    monkeypatch.setattr(order_service, "sync_enquiry_status", lambda *a, **k: None)
+    pending = {**_approved_sor(), "status": "Pending Review",
+               "payload": {**_approved_sor()["payload"], "review_history": []}}
+    monkeypatch.setattr(order_service, "_row", lambda d, rid, kind=None, lock=False: pending)
+    db = ScriptedDB([USERS])
+    order_service.review_sor(db, "s1", SorReview(decision="Approved"), MANAGER)
+    stored = next(p for sql, p in db.statements if "UPDATE sales_order_records" in sql)["payload"]
+    assert "actor_name" not in stored and "created_by_name" not in stored
+
+
+def test_editing_items_replaces_them_with_all_fields(fake_db, monkeypatch):
+    """F19 uses PATCH with items. Items must keep their defaults and must not be refused as unsupported."""
+    from app.modules.quotations.schemas import QuotationDraftUpdate
+    monkeypatch.setattr(quotation_service, "get_quotation", lambda db, qid: _draft())
+    monkeypatch.setattr(quotation_service, "_fetch", lambda db, qid: _draft())
+    quotation_service.update_draft(fake_db, QID, QuotationDraftUpdate(
+        items=[{"description": "Radio", "quantity": 25, "rate": 7250}]), SALES)
+    assert any("DELETE FROM quotation_items" in sql for sql, _ in fake_db.statements)
+    insert = next(p for sql, p in fake_db.statements if "INSERT INTO quotation_items" in sql)
+    assert insert["product_code"] is None and fake_db.commits == 1

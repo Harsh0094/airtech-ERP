@@ -5,6 +5,7 @@ import type {
   CustomerResponseResult,
   Quotation,
   QuotationCreate,
+  QuotationDraftUpdate,
   QuotationHistoryRow,
   SentConfirmation,
 } from './types'
@@ -14,6 +15,8 @@ export const quotationsApi = {
     apiFetch<Quotation[]>('/quotations/', { query }),
   get: (id: string) => apiFetch<Quotation>(`/quotations/${id}`),
   create: (body: QuotationCreate) => apiFetch<Quotation>('/quotations/', { method: 'POST', body }),
+  /** Edit a Draft quotation (latest revision only). */
+  update: (id: string, body: QuotationDraftUpdate) => apiFetch<Quotation>(`/quotations/${id}`, { method: 'PATCH', body }),
   /** Submit for approval ("Pending Approval"). Customer outcomes go through customerResponse. */
   setStatus: (id: string, status: QuotationStatus, notes?: string) =>
     apiFetch<Quotation>(`/quotations/${id}/status`, {

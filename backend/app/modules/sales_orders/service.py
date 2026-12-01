@@ -67,7 +67,18 @@ def _finish(db, row, action, actor, before, reason=None):
 
 def _commit(db, result):
     db.commit()
-    return result
+    return _present(db, result)
+
+
+def _present(db, row):
+    """F2/F21: add the creator's and actors' names to a record returned by an action.
+
+    Runs after the commit on the response only, so stored payloads never change.
+    """
+    if isinstance(row, dict) and isinstance(row.get("payload"), dict):
+        add_names(db, row, ("created_by",))
+        add_names(db, row["payload"], (), NESTED_ACTORS)
+    return row
 
 
 def _assert_enquiry_access(db, enquiry_id, actor):

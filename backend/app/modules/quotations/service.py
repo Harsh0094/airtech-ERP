@@ -164,7 +164,17 @@ def present_quotation(db, q):
     submitted = _last_submission(history)
     out["submitted_by_user_id"] = submitted.get("actor_id") if submitted else None
     out["submitted_by_name"] = submitted.get("actor_name") if submitted else None
+    out["next_follow_up_at"] = next_follow_up_for(db, q.get("quotation_id"))
     return out
+
+
+def next_follow_up_for(db, qid):
+    """F18: the earliest still-scheduled Follow-up created for this quotation (DD-007), or None."""
+    if not qid:
+        return None
+    return db.execute(text("""SELECT MIN(starts_at) FROM sales_activities
+        WHERE activity_type='Follow-up' AND status='Scheduled' AND details->>'quotation_id'=:qid"""),
+        {"qid": str(qid)}).scalar()
 
 
 def _totals(items, freight, tax_percent, security_deposit=0):
@@ -549,9 +559,18 @@ def update_draft(db, qid, payload, user):
             status_code=409,
             detail="Only Draft quotations can be edited",
         )
+    if old.get("is_latest_revision") is False:
+        raise HTTPException(
+            status_code=409,
+            detail="Only the latest revision can be edited",
+        )
 
     data = payload.model_dump(exclude_unset=True)
     items = data.pop("items", None)
+    if items is not None:
+        # Items are replaced as a whole, so every item needs all its fields with their defaults
+        # (exclude_unset above would drop, for example, an unsent product_code).
+        items = [item.model_dump() for item in payload.items]
 
     cols = {
         "subject": "subject",
@@ -568,9 +587,6 @@ def update_draft(db, qid, payload, user):
             data[key + "_json"] = _json(
                 data.pop(key)
             )
-
-    if items is not None:
-        data["items"] = items
 
     if items is not None:
         db.execute(
