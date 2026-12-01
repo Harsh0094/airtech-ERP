@@ -17,4 +17,4 @@ dist/
 build/
 
 # IDE
-.vscode/
+.vscode/*.zip
