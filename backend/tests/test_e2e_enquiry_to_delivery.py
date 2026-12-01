@@ -17,6 +17,10 @@ SOR created -> "Order Requested", SOR rejected -> "Order Rejected – Sales Foll
 new SOR -> "Order Requested", SOR approved -> "Won". Every change, including
 creation, lands in the status history with its actor and reason (DD-003), and Won
 stamps won_at.
+
+Batch 1 checks (docs/OLD_VS_NEW.md): the SOR must use the PO/WO's quotation, and the
+Store user sees the enquiry and quotation only once an SOR links them (DD-005).
+A second test logs in a user whose password hash was written by the old backend.
 """
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -180,6 +184,24 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     assert po["status"] == "Registered"
     assert enquiry_status() == "PO Sent"
 
+    # DD-005: before an SOR exists the Store user can't see the enquiry or quotation,
+    # and customers and activities are closed to Store roles.
+    assert client.get(f"{API}/enquiries/{enquiry_id}", headers=store).status_code == 404
+    assert client.get(f"{API}/quotations/{quotation_id}", headers=store).status_code == 404
+    assert enquiry_id not in [e["enquiry_id"] for e in _ok(client.get(f"{API}/enquiries/", headers=store))]
+    assert quotation_id not in [q["quotation_id"] for q in _ok(client.get(f"{API}/quotations/", headers=store))]
+    assert client.get(f"{API}/customers/", headers=store).status_code == 403
+    assert client.get(f"{API}/activities/", headers=store, params={"enquiry_id": enquiry_id}).status_code == 403
+
+    # The SOR must use the PO/WO's quotation: a PO/WO with no quotation can't start one.
+    unlinked_po = _ok(client.post(f"{API}/orders/purchase-documents", headers=sales, json={
+        "enquiry_id": enquiry_id, "document_type": "PO", "document_number": f"PO-NOQ-{run}"}), 201)
+    assert client.post(f"{API}/orders/sor", headers=sales, json={
+        "enquiry_id": enquiry_id, "purchase_document_id": unlinked_po["record_id"], "quotation_id": quotation_id,
+        "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}],
+    }).status_code == 400
+    assert enquiry_status() == "PO Sent"
+
     # -- 10. Create SOR ------------------------------------------------------------
     sor = _ok(client.post(f"{API}/orders/sor", headers=sales, json={
         "enquiry_id": enquiry_id, "purchase_document_id": po_id, "quotation_id": quotation_id,
@@ -191,6 +213,13 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     assert sor["status"] == "Pending Review"
     assert sor["payload"]["sor_number"].startswith(f"SOR-{datetime.now().year}-")
     assert enquiry_status() == "Order Requested"
+
+    # DD-005: the SOR now links the enquiry and quotation, so the Store user can read them (read-only).
+    assert _ok(client.get(f"{API}/enquiries/{enquiry_id}", headers=store))["enquiry_id"] == enquiry_id
+    assert _ok(client.get(f"{API}/quotations/{quotation_id}", headers=store))["quotation_id"] == quotation_id
+    assert quotation_id in [q["quotation_id"] for q in _ok(client.get(f"{API}/quotations/", headers=store))]
+    assert client.post(f"{API}/quotations/{quotation_id}/status", headers=store,
+                       json={"status": "Lost"}).status_code == 403
 
     # No delivery before Store approval.
     assert client.post(f"{API}/orders/sor/{sor_id}/deliveries", headers=store, json={
@@ -303,3 +332,22 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     assert [h["changed_at"] for h in history] == sorted(h["changed_at"] for h in history)
     assert any(n["category"] == "delivery" and n["entity_id"] == sor_id
                for n in _ok(client.get(f"{API}/notifications/", headers=sales)))
+
+
+def test_user_created_by_old_backend_can_log_in(e2e_client, e2e_database_url):
+    """A users row whose password_hash came from the old backend's hash_password
+    (pbkdf2_sha256, URL-safe base64, decoded salt) can log in through /auth/login."""
+    from tests.test_password_compat import OLD_HASH, OLD_PASSWORD
+
+    email = f"legacy-{uuid4().hex[:8]}@example.com"
+    assert create_admin(e2e_database_url, "Legacy User", email, "unused-Pass-123")
+    engine = create_engine(e2e_database_url.replace("postgresql://", "postgresql+psycopg://", 1))
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE users SET password_hash=:h WHERE email=:e"), {"h": OLD_HASH, "e": email})
+    finally:
+        engine.dispose()
+
+    token = _ok(e2e_client.post(f"{API}/auth/login", json={"email": email, "password": OLD_PASSWORD}))
+    assert token["access_token"]
+    assert e2e_client.post(f"{API}/auth/login", json={"email": email, "password": "wrong"}).status_code == 401

@@ -111,7 +111,8 @@ def create_enquiry_endpoint(
 
 # ==============================
 # GET ALL ENQUIRIES
-# Allowed: Admin, Sales, Sales Manager, Order / Store, Accounts, SDE
+# Allowed: Admin, Sales, Sales Manager, Order / Store, Store Team, Accounts, SDE
+# Store roles see only enquiries with an SOR (DD-005).
 # ==============================
 
 @router.get(
@@ -126,6 +127,7 @@ def get_enquiries_endpoint(
             "Sales",
             "Sales Manager",
             "Order / Store",
+            "Store Team",
             "Accounts",
             "SDE",
         )
@@ -136,7 +138,8 @@ def get_enquiries_endpoint(
 
 # ==============================
 # GET ENQUIRY BY ID
-# Allowed: Admin, Sales, Sales Manager, Order / Store, Accounts, SDE
+# Allowed: Admin, Sales, Sales Manager, Order / Store, Store Team, Accounts, SDE
+# Store roles see only enquiries with an SOR (DD-005).
 # ==============================
 
 @router.get(
@@ -152,6 +155,7 @@ def get_enquiry_by_id_endpoint(
             "Sales",
             "Sales Manager",
             "Order / Store",
+            "Store Team",
             "Accounts",
             "SDE",
         )

@@ -12,15 +12,9 @@ The old backend's Alembic migrations created the real PostgreSQL database, so se
 - Status values: **Has** (equivalent or better), **Partly** (exists, with gaps), **Lacks** (absent).
 - PRD references are sections of `docs/PRD_Sales_Order_Management.md`.
 
-> **Urgent: users created by the old backend probably cannot log in.**
+> **Fixed in Batch 1 (2026-12-01): users created by the old backend can log in again.**
 >
-> The old backend writes hashes as `pbkdf2_sha256$<iter>$<salt>$<digest>`. The salt and digest are URL-safe base64, and the salt is decoded to bytes before hashing (OLD `core/security.py:40-110`).
->
-> The current verifier (CUR `modules/auth/security.py:45-70`) has two mismatches:
-> - It hashes the salt *text* (`salt.encode("utf-8")`).
-> - It compares the result with *standard* base64 that has the padding stripped.
->
-> So every old hash fails to verify. This conclusion comes from reading the code. It has not been run against a real old hash. It needs a separate fix and a test that uses a hash produced by the old `hash_password`.
+> The old backend writes hashes as `pbkdf2_sha256$<iter>$<salt>$<digest>`. The salt and digest are URL-safe base64, and the salt is decoded to bytes before hashing (OLD `core/security.py:40-110`). The verifier in CUR `modules/auth/security.py` used to hash the salt *text* and compare with standard base64, so every old hash failed. It now follows the old algorithm, and `tests/test_password_compat.py` checks it with hashes produced by the old `hash_password`.
 
 ---
 
@@ -120,14 +114,14 @@ The old backend's Alembic migrations created the real PostgreSQL database, so se
 2. No dedicated cancel endpoint with a required reason. Cancelling goes through `/status`.
 3. The revision reason is optional.
 4. Terms snapshots are not copied to the new revision.
-5. Under Negotiation → Sent does not require approval again (`service.py:643-646`, `731-732`).
-6. `POST /{id}/approval` does not call `_assert_quote_access`.
+5. Under Negotiation → Sent does not require approval again (`service.py:643-646`, `731-732`). Resolved by DD-004: allowed only because non-Draft quotations cannot be edited.
+6. ~~`POST /{id}/approval` does not call `_assert_quote_access`.~~ Fixed in Batch 1.
 
 ### Recommendation
 
 - Port the compare endpoint.
 - Require reasons for revision and cancellation.
-- Decide in DESIGN_DECISIONS whether re-sending from Under Negotiation needs approval again.
+- ~~Decide in DESIGN_DECISIONS whether re-sending from Under Negotiation needs approval again.~~ Done: DD-004.
 
 ---
 
@@ -476,12 +470,14 @@ These must not come back when porting.
 
 ### Current code still out of line (open items, not caused by the old backend)
 
-- Order / Store and Accounts can read every enquiry and quotation without scoping. The PRD has no rule for them, so this needs a DESIGN_DECISIONS entry.
-- `POST /quotations/{id}/approval` skips `_assert_quote_access`.
-- Under Negotiation → Sent does not require approval again.
-- SOR creation does not require the quotation linked to the PO/WO.
-- MIG `013` recreates the CHECK constraints for role, type and category but not for enquiry status.
-- The PBKDF2 verification mismatch (see the top of this document).
+All six were fixed in Batch 1 (2026-12-01):
+
+- ~~Order / Store and Accounts can read every enquiry and quotation without scoping.~~ Fixed: Store roles see only SOR-linked enquiries and quotations, and Accounts is read-only (DESIGN_DECISIONS DD-005).
+- ~~`POST /quotations/{id}/approval` skips `_assert_quote_access`.~~ Fixed.
+- ~~Under Negotiation → Sent does not require approval again.~~ Decided in DD-004: allowed only because non-Draft quotations cannot be edited. Commercial changes need a revision, which goes through approval.
+- ~~SOR creation does not require the quotation linked to the PO/WO.~~ Fixed: the SOR must use the PO/WO's quotation or its latest revision.
+- ~~MIG `013` recreates the CHECK constraints for role, type and category but not for enquiry status.~~ Fixed by MIG `015_enquiry_status_check.sql` (NOT VALID).
+- ~~The PBKDF2 verification mismatch.~~ Fixed, with tests that use hashes from the old `hash_password` (`tests/test_password_compat.py` and the e2e login test).
 
 ---
 

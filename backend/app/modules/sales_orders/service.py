@@ -1,4 +1,5 @@
 import json
+import re
 from copy import deepcopy
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -140,6 +141,34 @@ def list_records(db: Session, kind=None, status=None, enquiry_id=None, actor=Non
     return results
 
 
+def _quotation_family(number):
+    return re.sub(r"-R\d+$", "", str(number or ""))
+
+
+def _assert_sor_quotation(db, doc, data):
+    """The SOR must use the PO/WO's quotation, or the latest revision of it (for example
+    the revision created after a commercial Change Request)."""
+    po_quotation_id = doc["payload"].get("quotation_id")
+    if not po_quotation_id:
+        raise HTTPException(400, "PO/WO has no linked quotation, so an SOR cannot be created from it")
+    quotation = db.execute(text("""SELECT quotation_id,quotation_number,enquiry_id FROM quotations
+        WHERE quotation_id=:id"""), {"id": str(data.quotation_id)}).mappings().first()
+    if not quotation:
+        raise HTTPException(404, "Quotation not found")
+    if str(quotation["enquiry_id"]) != str(data.enquiry_id):
+        raise HTTPException(400, "Quotation belongs to a different enquiry")
+    if str(data.quotation_id) == str(po_quotation_id):
+        return
+    po_quotation = db.execute(text("SELECT quotation_number FROM quotations WHERE quotation_id=:id"),
+                              {"id": str(po_quotation_id)}).mappings().first()
+    from app.modules.quotations.service import get_quotation
+    if (po_quotation
+            and _quotation_family(quotation["quotation_number"]) == _quotation_family(po_quotation["quotation_number"])
+            and get_quotation(db, str(data.quotation_id)).get("is_latest_revision")):
+        return
+    raise HTTPException(400, "SOR must use the quotation linked to the PO/WO or its latest revision")
+
+
 def create_sor(db: Session, data, actor):
     _assert_enquiry_access(db, data.enquiry_id, actor)
     doc = _row(db, data.purchase_document_id, "purchase_document")
@@ -147,6 +176,7 @@ def create_sor(db: Session, data, actor):
         raise HTTPException(404, "PO/WO document not found")
     if str(doc["payload"].get("enquiry_id")) != str(data.enquiry_id):
         raise HTTPException(400, "PO/WO document belongs to a different enquiry")
+    _assert_sor_quotation(db, doc, data)
     if data.change_request_id:
         request = _row(db, data.change_request_id, "change_request")
         if not request or request["status"] != "Approved":

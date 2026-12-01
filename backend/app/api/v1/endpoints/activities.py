@@ -8,7 +8,7 @@ from app.modules.activities.schemas import ActivityCancellation, ActivityComplet
 
 router = APIRouter(prefix="/activities", tags=["Sales Activities"])
 WRITE = ("Admin", "Sales", "Sales Manager")
-READ = ("Admin", "Sales", "Sales Manager", "Order / Store", "Accounts", "SDE")
+READ = ("Admin", "Sales", "Sales Manager", "Accounts", "SDE")  # Store roles excluded (DD-005)
 
 
 @router.post("/", status_code=201)

@@ -47,12 +47,12 @@ def create_customer_endpoint(
 
 
 # GET ALL CUSTOMERS
-# Allowed: Admin, Sales, Order / Store, Accounts
+# Allowed: Admin, Sales, Accounts (Store roles excluded, DD-005)
 @router.get(
     "/",
     response_model=list[CustomerResponse],
     dependencies=[
-        Depends(require_roles("Admin", "Sales", "Order / Store", "Accounts"))
+        Depends(require_roles("Admin", "Sales", "Accounts"))
     ],
 )
 def get_customers_endpoint(
@@ -63,12 +63,12 @@ def get_customers_endpoint(
 
 
 # GET CUSTOMER BY ID
-# Allowed: Admin, Sales, Order / Store, Accounts
+# Allowed: Admin, Sales, Accounts (Store roles excluded, DD-005)
 @router.get(
     "/{customer_id}",
     response_model=CustomerResponse,
     dependencies=[
-        Depends(require_roles("Admin", "Sales", "Order / Store", "Accounts"))
+        Depends(require_roles("Admin", "Sales", "Accounts"))
     ],
 )
 def get_customer_by_id_endpoint(

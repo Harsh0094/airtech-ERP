@@ -5,6 +5,7 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.auth.scoping import is_store, store_enquiry_clause
 from app.modules.enquiries.utils import generate_enquiry_number
 from app.modules.notifications.service import notify
 
@@ -103,6 +104,8 @@ def get_enquiries(db: Session, current_user=None):
     if current_user and current_user.get("role") == "Sales":
         scope = "WHERE created_by_user_id=:user_id OR assigned_to_user_id=:user_id"
         params["user_id"] = str(current_user["user_id"])
+    elif is_store(current_user):
+        scope = "WHERE " + store_enquiry_clause()
     query = text(f"""
         SELECT *
         FROM sales_enquiries
@@ -121,6 +124,8 @@ def get_enquiry_by_id(db: Session, enquiry_id: str, current_user=None):
     if current_user and current_user.get("role") == "Sales":
         scope = "AND (created_by_user_id=:user_id OR assigned_to_user_id=:user_id)"
         params["user_id"] = str(current_user["user_id"])
+    elif is_store(current_user):
+        scope = "AND " + store_enquiry_clause()
     query = text(f"""
         SELECT *
         FROM sales_enquiries

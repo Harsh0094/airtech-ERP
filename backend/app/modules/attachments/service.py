@@ -40,6 +40,8 @@ def _authorize(db, entity_type, entity_id, actor, write=False):
         raise HTTPException(404, "Attachment entity not found")
     if role in ("Admin", "Sales Manager", "SDE"):
         return
+    if write and role == "Accounts":
+        raise HTTPException(403, "Accounts access is read-only")
     if role in ("Order / Store", "Store Team") and entity_type not in ("sor", "order", "purchase_document", "change_request"):
         raise HTTPException(403, "Store access is limited to order workflow attachments")
     if role not in ("Sales", "Order / Store", "Store Team", "Accounts"):

@@ -46,3 +46,29 @@ def test_enquiry_create_rejects_unknown_type():
     EnquiryCreate(**base, enquiry_type="New Client")
     with pytest.raises(ValidationError):
         EnquiryCreate(**base, enquiry_type="New")
+
+
+# Migration 015: enquiry status ---------------------------------------------------
+
+STATUS_MIGRATION = MIGRATION.parent / "015_enquiry_status_check.sql"
+
+
+def test_status_check_matches_enquiry_status_literal():
+    from app.modules.enquiries.schemas import EnquiryStatus
+
+    sql = STATUS_MIGRATION.read_text(encoding="utf-8")
+    match = re.search(r"ADD CONSTRAINT ck_sales_enquiries_status CHECK \(status IN \((.*?)\)\)", sql, re.S)
+    assert match, "ck_sales_enquiries_status definition not found in 015 migration"
+    assert set(re.findall(r"'([^']*)'", match.group(1))) == set(get_args(EnquiryStatus))
+    assert "Order Rejected – Sales Follow-up" in match.group(1)  # en dash, byte-exact
+
+
+def test_status_migration_is_idempotent_and_safe():
+    raw = STATUS_MIGRATION.read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf"), "no BOM: the first statement would not parse"
+    sql = raw.decode("utf-8")
+    assert "DROP CONSTRAINT IF EXISTS ck_sales_enquiries_status;" in sql
+    assert sql.count(") NOT VALID;") == 1
+    assert "$$" not in sql
+    comments = [line for line in sql.splitlines() if line.lstrip().startswith("--")]
+    assert not any(";" in line for line in comments)

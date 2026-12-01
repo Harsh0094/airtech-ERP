@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-003 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-005 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -66,7 +66,7 @@ DD-001 to DD-003 are recorded so far. The remaining §26 items (status codes and
 2. The trigger is the enquiry's status, not the SOR's link. Any new SOR created while the enquiry is in Order Rejected – Sales Follow-up counts as "after a rejection", whether or not it sets `previous_sor_id`. When it does link to the rejected SOR, the history reason names it ("SOR SOR-2026-000002 created, replacing rejected SOR SOR-2026-000001"). The rejected SOR is kept unchanged.
 3. Because the transition is in the table, a user can also make this change manually with `PATCH /enquiries/{id}/status`.
 
-**Revisions after a Change Request.** There is no separate rule. A quotation revision, including the draft revision created when a commercial Change Request is approved, does not change the enquiry status (rule 4 above). The revision is followed by a new SOR, which uses the rule above. Sending that revision leaves the enquiry in Order Rejected – Sales Follow-up, because the quotation-sent rule fires only from Quotation in Progress or Follow-up.
+**Revisions after a Change Request.** There is no separate rule. A quotation revision, including the draft revision created when a commercial Change Request is approved, does not change the enquiry status (rule 4 above). The revision is followed by a new SOR, which uses the rule above. Sending that revision leaves the enquiry in Order Rejected – Sales Follow-up, because the quotation-sent rule fires only from Quotation in Progress or Follow-up. The new SOR may reference that revision even though the PO/WO links the original quotation: an SOR must use the PO/WO's quotation or the latest revision of it (added 2026-12-01, see `_assert_sor_quotation` in `backend/app/modules/sales_orders/service.py`).
 
 ---
 
@@ -94,3 +94,47 @@ DD-001 to DD-003 are recorded so far. The remaining §26 items (status codes and
 **Covered changes:** enquiry creation (New), manual `PATCH /enquiries/{id}/status`, mark Lost, reopen, and every automatic rule.
 
 **Existing data.** History starts when migration 012 is applied. Earlier changes are not reconstructed, and `won_at` stays NULL for enquiries that were already Won.
+
+---
+
+## DD-004: Re-sending a quotation from Under Negotiation
+
+- **Status:** Decided, 2026-12-01
+- **PRD:** §10 (quotation lifecycle, revisions, approval), §23 (audit)
+- **Implemented in:** `confirm_sent`, `change_status`, `update_draft` and `create_revision` in `backend/app/modules/quotations/service.py`. Tests: `backend/tests/test_batch1_fixes.py`.
+
+**Decision.** A quotation in Under Negotiation may move back to Sent (`POST /quotations/{id}/sent` or `POST /quotations/{id}/status`) without a new approval, **only because nothing commercial can have changed**. Any commercial change must go through a revision, and the revision goes through approval.
+
+**Rules.**
+1. Only Draft quotations can be edited (`PATCH /quotations/{id}` returns 409 otherwise). Sent, Under Negotiation, Pending Approval and every closed status are read-only, so Under Negotiation → Sent re-sends exactly the content that was approved.
+2. A commercial change means any change to items (description, quantity, rate), tax percent or type, freight, security deposit, discount, validity, terms or scope. It is made with `POST /quotations/{id}/revision`, which supersedes the current quotation (kept unchanged, append-only) and creates a new **Draft** revision.
+3. The new revision must be submitted (Draft → Pending Approval). The approval rules (`/quotations/approval-rules`) are evaluated as for any quotation: approval is required unless a matching rule says it is not. It can be sent only when its approval status is Approved or Not Required. Draft → Sent is refused.
+4. Any future way of editing a non-Draft quotation must create a revision rather than change it in place. Otherwise this decision no longer holds and Under Negotiation → Sent must require approval again.
+
+No schema change was needed.
+
+---
+
+## DD-005: Store and Accounts access scope
+
+- **Status:** Decided, 2026-12-01
+- **PRD:** §4 (roles and visibility), §13 (SOR and Store review), §15 (delivery). The PRD has no visibility rule for these roles, so this entry sets it.
+- **Implemented in:** `backend/app/modules/auth/scoping.py` (`STORE_ROLES`, `store_enquiry_clause`, `store_quotation_clause`), used by `get_enquiries` and `get_enquiry_by_id` (`backend/app/modules/enquiries/service.py`), `list_quotations` (`backend/app/modules/quotations/service.py`) and `_assert_quote_access` (`backend/app/api/v1/endpoints/quotations.py`). Role tuples in `backend/app/api/v1/endpoints/*.py`, mirrored in `frontend/src/lib/role.ts`. Tests: `backend/tests/test_batch1_fixes.py` and the e2e test.
+
+**Roles.** `Order / Store` and `Store Team` both map to the PRD's Store role and get the same scope. `Accounts` is not a PRD §4 role. It is kept for existing users, with read-only access.
+
+**Store scope (`Order / Store`, `Store Team`).**
+
+| Resource | Access |
+|---|---|
+| SORs, deliveries, order progress (`/orders/sor…`) | Read all, review SORs, record deliveries and progress (unchanged) |
+| PO/WO documents and Change Requests (`/orders/purchase-documents`, `/orders/change-requests`, `/orders/{id}/history`) | Read (unchanged): they are order records |
+| Enquiries (`GET /enquiries/`, `GET /enquiries/{id}`) | Read only enquiries that at least one SOR refers to (`payload.enquiry_id`). Sub-resources (status history, assignment history, Lost cycles, Lost list) and all writes stay closed |
+| Quotations (`GET /quotations/`, `/{id}`, `/{id}/history`, `/{id}/pdf`) | Read only quotations that at least one SOR refers to (`payload.quotation_id`). No writes |
+| Customers, activities | No access (403) |
+| Attachments | Order workflow entities only (unchanged) |
+| Dashboard, notifications | SOR review queue and own notifications (unchanged) |
+
+An enquiry or quotation outside the scope returns **404**, not 403, so its existence is not revealed. A rejected SOR still counts as a link: Store reviewed it and may need its context.
+
+**Accounts.** Read access is unchanged (enquiries, quotations, customers, activities, orders, attachments of order entities). Accounts has no write route except its own notification read-marks and preferences. Attachment uploads are refused with 403 "Accounts access is read-only". A unit test fails if any write route's role tuple includes Accounts.

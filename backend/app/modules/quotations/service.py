@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.auth.scoping import is_store, store_quotation_clause
 from app.modules.enquiries.service import sync_enquiry_status
 
 
@@ -236,6 +237,8 @@ def list_quotations(db, enquiry_id=None, status=None, actor=None):
     if actor and actor.get("role") == "Sales":
         clauses.append("EXISTS (SELECT 1 FROM sales_enquiries e WHERE e.enquiry_id=quotations.enquiry_id AND (e.created_by_user_id=:actor_id OR e.assigned_to_user_id=:actor_id))")
         params["actor_id"] = str(actor["user_id"])
+    elif is_store(actor):
+        clauses.append(store_quotation_clause())
 
     where = (
         " WHERE " + " AND ".join(clauses)
@@ -510,6 +513,8 @@ def _history(db, qid, old, new, user, notes=None):
 
 
 def update_draft(db, qid, payload, user):
+    # The only in-place edit. DD-004 relies on it staying Draft-only: commercial
+    # changes to a sent quotation must be made through a revision.
     old = get_quotation(db, qid)
 
     if old["status"] != "Draft":
@@ -640,6 +645,9 @@ def confirm_sent(db, qid, payload, user):
 
     # A Draft must be submitted for approval first (Draft -> Pending Approval),
     # so sending directly from Draft would skip the approval rules.
+    # Under Negotiation -> Sent needs no new approval (DD-004): only Draft quotations
+    # can be edited, so nothing commercial has changed since approval. Any commercial
+    # change goes through create_revision -> Draft -> Pending Approval.
     if q["status"] not in (
         "Pending Approval",
         "Under Negotiation",
@@ -729,7 +737,7 @@ def change_status(db, qid, payload, user):
             "Cancelled",
         ],
         "Under Negotiation": [
-            "Sent",
+            "Sent",  # DD-004: allowed because non-Draft quotations cannot be edited
             "Won",
             "Lost",
             "Cancelled",

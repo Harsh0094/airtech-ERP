@@ -168,12 +168,13 @@ class OrderDB(FakeDB):
     """Serves an accessible enquiry, a PO/WO and a pending SOR."""
 
     PO = "22222222-2222-2222-2222-222222222222"
+    QUOTE = "33333333-3333-3333-3333-333333333333"  # the PO/WO's quotation
 
     def __init__(self):
         super().__init__()
         self.records = {
             self.PO: {"record_id": self.PO, "record_type": "purchase_document", "status": "Registered",
-                      "payload": {"enquiry_id": ENQ}},
+                      "payload": {"enquiry_id": ENQ, "quotation_id": self.QUOTE}},
             "sor1": {"record_id": "sor1", "record_type": "sor", "status": "Pending Review",
                      "payload": {"enquiry_id": ENQ, "sor_number": "SOR-2026-000001", "review_history": []}},
         }
@@ -186,6 +187,8 @@ class OrderDB(FakeDB):
             return FakeResult([dict(row)] if row else [])
         if "created_by_user_id,assigned_to_user_id FROM sales_enquiries" in sql:
             return FakeResult([{"created_by_user_id": ACTOR["user_id"], "assigned_to_user_id": None}])
+        if "FROM quotations" in sql and params.get("id") == self.QUOTE:
+            return FakeResult([{"quotation_id": self.QUOTE, "quotation_number": "QT-1", "enquiry_id": ENQ}])
         if "nextval('sales_sor_number_seq')" in sql:
             return ScalarResult("SOR-2026-000002")
         return FakeResult()

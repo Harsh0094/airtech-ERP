@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import base64
+import binascii
 import hashlib
 import hmac
 
@@ -41,38 +42,44 @@ def verify_password(
         except Exception:
             return False
 
-    # Support existing ERP PBKDF2-SHA256 hashes
+    # Hashes written by the old backend (docs/reference/old_backend_reference,
+    # core/security.py): pbkdf2_sha256$<iterations>$<salt>$<digest>, where salt
+    # and digest are URL-safe base64 without padding and the salt is hashed as
+    # decoded bytes.
     if hashed_password.startswith("pbkdf2_sha256$"):
-        try:
-            algorithm, iterations, salt, stored_hash = (
-                hashed_password.split("$")
-            )
-
-            iterations = int(iterations)
-
-            calculated_hash = hashlib.pbkdf2_hmac(
-                "sha256",
-                plain_password.encode("utf-8"),
-                salt.encode("utf-8"),
-                iterations,
-            )
-
-            calculated_hash_base64 = (
-                base64.b64encode(calculated_hash)
-                .decode("utf-8")
-                .rstrip("=")
-            )
-
-            return hmac.compare_digest(
-                calculated_hash_base64,
-                stored_hash,
-            )
-
-        except (ValueError, TypeError):
-            return False
+        return _verify_legacy_pbkdf2(plain_password, hashed_password)
 
     # Unsupported hash format
     return False
+
+
+def _b64decode_unpadded(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def _verify_legacy_pbkdf2(plain_password: str, stored: str) -> bool:
+    try:
+        if not plain_password:
+            return False
+        algorithm, iterations, salt_text, digest_text = stored.split("$", 3)
+        if algorithm != "pbkdf2_sha256":
+            return False
+        iteration_count = int(iterations)
+        if not 100_000 <= iteration_count <= 2_000_000:
+            return False
+        salt = _b64decode_unpadded(salt_text)
+        expected_digest = _b64decode_unpadded(digest_text)
+        if len(salt) != 16 or len(expected_digest) != 32:
+            return False
+        actual_digest = hashlib.pbkdf2_hmac(
+            "sha256",
+            plain_password.encode("utf-8"),
+            salt,
+            iteration_count,
+        )
+        return hmac.compare_digest(actual_digest, expected_digest)
+    except (ValueError, TypeError, AttributeError, binascii.Error):
+        return False
 
 
 def create_access_token(subject: str) -> str:

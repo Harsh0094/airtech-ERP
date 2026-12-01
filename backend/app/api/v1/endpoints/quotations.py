@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.modules.auth.dependencies import require_roles
+from app.modules.auth.scoping import is_store, store_quotation_clause
 from app.modules.quotations.schemas import (
     QuotationCreate,
     QuotationDraftUpdate,
@@ -18,17 +19,24 @@ from app.modules.quotations import service
 
 router = APIRouter(prefix='/quotations', tags=['Sales Quotations'])
 
-READ_ROLES = ('Admin', 'Sales', 'Sales Manager', 'Order / Store', 'Accounts', 'SDE')
+READ_ROLES = ('Admin', 'Sales', 'Sales Manager', 'Order / Store', 'Store Team', 'Accounts', 'SDE')
 WRITE_ROLES = ('Admin', 'Sales', 'Sales Manager', 'SDE')
 APPROVER_ROLES = ('Admin', 'Sales Manager')
 
 
 def _assert_quote_access(db, quotation_id, user):
-    if user.get('role') != 'Sales':
+    """Sales see their own enquiries' quotations. Store roles see only quotations an SOR
+    refers to (DD-005). Hidden quotations return 404, not 403."""
+    if user.get('role') == 'Sales':
+        visible = db.execute(text("""SELECT 1 FROM quotations q JOIN sales_enquiries e USING (enquiry_id)
+            WHERE q.quotation_id=:qid AND (e.created_by_user_id=:uid OR e.assigned_to_user_id=:uid)"""),
+            {'qid': str(quotation_id), 'uid': str(user['user_id'])}).scalar_one_or_none()
+    elif is_store(user):
+        visible = db.execute(text("SELECT 1 FROM quotations WHERE quotation_id=:qid AND "
+                                  + store_quotation_clause()),
+                             {'qid': str(quotation_id)}).scalar_one_or_none()
+    else:
         return
-    visible = db.execute(text("""SELECT 1 FROM quotations q JOIN sales_enquiries e USING (enquiry_id)
-        WHERE q.quotation_id=:qid AND (e.created_by_user_id=:uid OR e.assigned_to_user_id=:uid)"""),
-        {'qid': str(quotation_id), 'uid': str(user['user_id'])}).scalar_one_or_none()
     if not visible:
         raise HTTPException(404, 'Quotation not found')
 
@@ -125,6 +133,7 @@ def approval_decision(
     db: Session = Depends(get_db),
     user: dict = Depends(require_roles(*APPROVER_ROLES)),
 ):
+    _assert_quote_access(db, quotation_id, user)
     return service.decide_approval(db, quotation_id, payload, user)
 
 

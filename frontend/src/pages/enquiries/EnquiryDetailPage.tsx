@@ -8,7 +8,7 @@ import { Timeline } from '../../components/Timeline'
 import { Button, Card, DescriptionList, EmptyState, ErrorBanner, Loading, PageHeader, StatusBadge } from '../../components/ui'
 import { STATUS_SOURCE_LABELS, isClosed } from '../../lib/enquiry'
 import { formatDateTime } from '../../lib/format'
-import { canAssign } from '../../lib/role'
+import { canAssign, isStore } from '../../lib/role'
 import { useAsync } from '../../lib/useAsync'
 import { useUserNames } from '../../lib/useUserNames'
 import { FollowUpsCard } from './FollowUpsCard'
@@ -100,7 +100,7 @@ export function EnquiryDetailPage() {
             </div>
           </Card>
 
-          <FollowUpsCard enquiry={e} onChanged={refresh} />
+          {!isStore(user?.role) && <FollowUpsCard enquiry={e} onChanged={refresh} />}
           <QuotationsCard enquiry={e} />
           <OrdersCard enquiry={e} onChanged={refresh} />
         </div>
