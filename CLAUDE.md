@@ -1,0 +1,63 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+Airtech ERP is a FastAPI + PostgreSQL backend for the sales and order workflow: customers → enquiries → follow-ups/meetings → quotations → PO/WO → SOR → Change Requests → delivery. It also covers notifications, dashboards, reports, admin configuration and attachments. All code lives in `backend/`. This repo has no frontend.
+
+## Source of truth: docs/
+
+- `docs/PRD_Sales_Order_Management.md` and `docs/BRD_Sales_Order_Management.md` define the required behaviour. Requirements are cited by PRD section, for example §4 roles, §6 enquiries, §23 audit/timezones, §25 acceptance checks and §26 PENDING DESIGN items.
+- `docs/BUILD_PLAN.md` sets the phased build order. Work one phase at a time.
+- `docs/DESIGN_DECISIONS.md` (created in BUILD_PLAN Phase 0) resolves every PRD item marked PENDING DESIGN. `docs/GAP_ANALYSIS.md` maps each PRD section to the existing code.
+
+## Rules for Claude
+
+- The PRD/BRD in docs/ are the source of truth. Anything marked PENDING DESIGN must come from docs/DESIGN_DECISIONS.md — never invent status codes, numbering, tax rules or permissions.
+- Never overwrite history: status changes, Lost cycles, quotation revisions, PDFs, PO/WO amendments, rejected SORs and CR versions are append-only.
+- Every critical action writes an audit record.
+- Every new endpoint gets a pytest test and a Postman request.
+- Never read or modify `.env`.
+- Out of scope: email, customer portal, payments/invoicing, auto-assignment, partial SOR approval.
+
+## Commands
+
+Run everything from `backend/`, because settings load `.env` from the current directory. A virtualenv lives at `backend/venv`.
+
+```powershell
+pip install -r requirements.txt
+python scripts/migrate.py                    # apply pending migrations/*.sql in filename order
+uvicorn app.main:app --reload                # API at http://127.0.0.1:8000, Swagger at /docs
+python scripts/send_reminders.py             # daily follow-up reminder job (run by a scheduler)
+python scripts/export_postman_collection.py  # regenerate postman/ collection from the running API's /openapi.json
+```
+
+There is no pytest suite yet, and pytest is not in `requirements.txt`. Add it with the first tests. Run a single test with `pytest path/to/test_file.py::test_name`. `test_auth_verification.py` is not a test: it is an interactive diagnostic that checks one user's password hash.
+
+Env keys are documented in `.env.example`; do not open `.env`. `DATABASE_URL` (PostgreSQL, psycopg driver) and `JWT_SECRET_KEY` are required. Optional keys are `JWT_ALGORITHM` (default HS256), `ACCESS_TOKEN_EXPIRE_MINUTES` and `ATTACHMENT_STORAGE_PATH` (default `uploads`).
+
+## Architecture
+
+**Layering.** `app/main.py` mounts `app/api/v1/router.py` under `API_PREFIX` (`/api/v1`). Each feature has a thin router in `app/api/v1/endpoints/<feature>.py` and its logic in `app/modules/<feature>/` (`service.py`, `schemas.py`). A new feature needs both pieces plus registration in `router.py`.
+
+**Raw SQL, not ORM models.** `app/db/base.py` declares a SQLAlchemy `Base`, but no models use it. Alembic is installed but unused. Services run `sqlalchemy.text(...)` queries on the `Session` from `get_db`, return plain dicts and call `db.commit()` themselves. JSONB columns are written with `CAST(:x AS jsonb)`. IDs are `str(uuid4())`.
+
+**Schema changes need a new SQL migration.** Add `backend/migrations/NNN_description.sql` with the next number. `scripts/migrate.py` records applied files in `app_schema_migrations` and never re-runs them, so do not edit an applied migration. The runner splits files naively on `;`, so avoid `;` inside function bodies or string literals. Store timestamps as `TIMESTAMPTZ` in UTC (PRD §23). Activity schedules must be timezone-aware.
+
+**Auth and RBAC.** Authentication uses JWT bearer tokens (`app/modules/auth/security.py`). Endpoints guard access with `Depends(require_roles(...))` from `app/modules/auth/dependencies.py`. `require_roles` loads the user, rejects inactive accounts and returns the user dict (`current_user`), which services use for row-level scoping. Each endpoint module defines its own role tuples (`READ`, `WRITE`, `SALES`, `STORE`, `MANAGERS`, …) at the top. The role strings currently in code are `Admin`, `Sales`, `Sales Manager`, `SDE`, `Order / Store`, `Store Team` and `Accounts`. Map them to the PRD §4 roles instead of adding new ones.
+
+**Cross-module side effects.** Workflow actions call `notify(db, user_id, category, ...)` from `app/modules/notifications/service.py` inside the same transaction. Categories in `MANDATORY_CATEGORIES` ignore user preferences. Approving a commercial Change Request creates a draft quotation revision in the same transaction. A quotation submitted for approval cannot be sent until it is approved. Approval rules (`/quotations/approval-rules`) are evaluated in order, and approval is required when no rule matches.
+
+**Quotation PDFs.** `app/modules/quotations/pdf_service.py` reads `pdf_service_original.py`, applies exact-string `replace()` patches to its import and template-path lines, and then `exec`s it into its own namespace. The renderer uses the HTML/CSS in `templates/`. If you edit the original file, keep the patched lines byte-identical; otherwise the replacements silently stop applying.
+
+**Other conventions.**
+- Enquiry numbers come from `app/modules/enquiries/utils.py`.
+- SOR numbers use the format `SOR-YYYY-######`.
+- Admin-managed settings live in `/admin/configuration` as JSON values with effective dates and audit history. Read lifecycle labels and timings from there instead of hard-coding them.
+- Report exports (XLSX via openpyxl, PDF via reportlab) are audited.
+- The attachment size limit is 15 MB.
+
+## After changing endpoints
+
+With the API running, regenerate the Postman collection so `postman/Airtech_ERP_API.postman_collection.json` stays in sync. If you add a new router tag, also add it to the `ORDER` list in `scripts/export_postman_collection.py`.
