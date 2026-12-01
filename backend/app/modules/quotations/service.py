@@ -549,6 +549,21 @@ def _history(db, qid, old, new, user, notes=None):
     )
 
 
+# Draft edit (PATCH /quotations/{id}): QuotationDraftUpdate field -> (column, stored as JSONB).
+# Must cover every field of QuotationDraftUpdate except items (tests check this).
+_DRAFT_COLUMNS = {
+    "subject": ("subject", False),
+    "requirement": ("requirement", False),
+    "validity_days": ("validity_days", False),
+    "tax_percent": ("tax_percent", False),
+    "tax_type": ("tax_type", False),
+    "freight": ("freight", False),
+    "security_deposit": ("security_deposit", False),
+    "terms": ("terms_json", True),
+    "scope_clauses": ("scope_json", True),
+}
+
+
 def update_draft(db, qid, payload, user):
     # The only in-place edit. DD-004 relies on it staying Draft-only: commercial
     # changes to a sent quotation must be made through a revision.
@@ -572,21 +587,27 @@ def update_draft(db, qid, payload, user):
         # (exclude_unset above would drop, for example, an unsent product_code).
         items = [item.model_dump() for item in payload.items]
 
-    cols = {
-        "subject": "subject",
-        "requirement": "requirement",
-        "validity_days": "validity_days",
-        "tax_percent": "tax_percent",
-        "freight": "freight",
-        "security_deposit": "security_deposit",
-        "tax_type": "tax_type",
-    }
+    # Check every field before writing anything.
+    unknown = sorted(k for k in data if k not in _DRAFT_COLUMNS)
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported field: " + ", ".join(unknown),
+        )
 
-    for key in ("terms", "scope_clauses"):
-        if key in data:
-            data[key + "_json"] = _json(
-                data.pop(key)
-            )
+    sets = []
+    params = {"id": qid}
+    for key, value in data.items():
+        column, is_json = _DRAFT_COLUMNS[key]
+        if is_json:
+            sets.append(f"{column}=CAST(:v_{column} AS jsonb)")
+            params[f"v_{column}"] = _json(value)
+        else:
+            sets.append(f"{column}=:v_{column}")
+            params[f"v_{column}"] = value
+    if "validity_days" in data:
+        # Same rule as create: valid until the quotation date plus the validity period.
+        sets.append("valid_until=CAST(quotation_date + (:v_validity_days * INTERVAL '1 day') AS date)")
 
     if items is not None:
         db.execute(
@@ -598,39 +619,6 @@ def update_draft(db, qid, payload, user):
         )
 
         _insert_items(db, qid, items)
-
-    for k in data:
-        if k not in cols and k not in (
-            "terms_json",
-            "scope_json",
-        ):
-            raise HTTPException(
-                status_code=422,
-                detail="Unsupported field",
-            )
-
-    sets = (
-        [
-            f"{k}=:v_{k}"
-            for k in data
-            if k in cols
-        ]
-        + [
-            f"{k}=:v_{k}"
-            for k in data
-            if k in ("terms_json", "scope_json")
-        ]
-    )
-
-    params = {"id": qid}
-
-    params.update(
-        {
-            f"v_{k}": v
-            for k, v in data.items()
-            if k != "items"
-        }
-    )
 
     if sets:
         db.execute(

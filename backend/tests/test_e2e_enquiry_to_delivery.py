@@ -27,7 +27,7 @@ check and actor names in history. A second scenario covers Revision Requested an
 
 Another test logs in a user whose password hash was written by the old backend.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -505,11 +505,30 @@ def test_revision_request_and_lost_outcomes(e2e_client, e2e_database_url):
     assert client.post(f"{API}/quotations/{revision['quotation_id']}/sent", headers=sales,
                        json={"recipient": "buyer@sunrise.example"}).status_code == 409
 
-    # F19: the Draft revision is edited in place. 25 x 7250 = 181250, + 18% GST = 213875.
-    edited = _ok(client.patch(f"{API}/quotations/{revision['quotation_id']}", headers=sales, json={
-        "subject": "25 radios", "items": [{"description": "Radio", "quantity": 25, "rate": 7250}]}))
+    # F19: the Draft revision is edited in place with the full body the Edit page sends
+    # (QuotationEditPage.save). First save with a second item, then remove it, as in the
+    # QT-202612-E87423 report. 25 x 7250 = 181250, + 18% GST = 213875.
+    def form_body(items):
+        return {"subject": "25 radios", "validity_days": 45, "tax_percent": 18, "tax_type": "GST",
+                "freight": 0, "security_deposit": 0,
+                "terms": ["Delivery within 2 weeks", "Payment 100% advance"],
+                "scope_clauses": ["Programming of all radios"],
+                "items": [{"description": d, "product_code": None, "quantity": q, "unit": "Nos",
+                           "rate": r, "duration": "1", "position": n} for n, (d, q, r) in enumerate(items, 1)]}
+
+    radio, charger = ("Radio", "25", "7250"), ("Charger", "5", "900")
+    two = _ok(client.patch(f"{API}/quotations/{revision['quotation_id']}", headers=sales,
+                           json=form_body([radio, charger])))
+    assert [i["description"] for i in two["items"]] == ["Radio", "Charger"]
+    edited = _ok(client.patch(f"{API}/quotations/{revision['quotation_id']}", headers=sales,
+                              json=form_body([radio])))
     assert edited["subject"] == "25 radios" and float(edited["total_amount"]) == 213875.00
     assert [float(i["quantity"]) for i in edited["items"]] == [25.0]
+    assert edited["terms"] == ["Delivery within 2 weeks", "Payment 100% advance"]
+    assert edited["scope_clauses"] == ["Programming of all radios"]
+    assert edited["validity_days"] == 45
+    assert date.fromisoformat(str(edited["valid_until"])[:10]) == (
+        date.fromisoformat(str(edited["quotation_date"])[:10]) + timedelta(days=45))
     # The superseded original is not the latest revision (and not Draft), so it can't be edited.
     assert client.patch(f"{API}/quotations/{first['quotation_id']}", headers=sales,
                         json={"subject": "x"}).status_code == 409

@@ -262,8 +262,23 @@ export interface QuotationCreate {
   items: QuotationItemIn[]
 }
 
-/** PATCH /quotations/{id}: Draft and latest revision only. Category cannot be changed. */
-export type QuotationDraftUpdate = Partial<Omit<QuotationCreate, 'enquiry_id' | 'category'>>
+/**
+ * PATCH /quotations/{id}: Draft and latest revision only. Category cannot be changed.
+ * Mirrors backend QuotationDraftUpdate (app/modules/quotations/schemas.py) field for field.
+ * Changing validity_days also moves valid_until (quotation date + validity).
+ */
+export interface QuotationDraftUpdate {
+  subject?: string
+  requirement?: string | null
+  validity_days?: number
+  tax_percent?: number
+  tax_type?: TaxType
+  freight?: number
+  security_deposit?: number
+  terms?: string[]
+  scope_clauses?: string[]
+  items?: QuotationItemIn[]
+}
 
 export interface QuotationHistoryRow {
   history_id: string

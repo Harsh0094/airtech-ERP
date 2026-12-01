@@ -834,3 +834,87 @@ def test_editing_items_replaces_them_with_all_fields(fake_db, monkeypatch):
     assert any("DELETE FROM quotation_items" in sql for sql, _ in fake_db.statements)
     insert = next(p for sql, p in fake_db.statements if "INSERT INTO quotation_items" in sql)
     assert insert["product_code"] is None and fake_db.commits == 1
+
+
+# ---------------------------------------------------------------------------
+# F19 follow-up: the Edit quotation page sends the full QuotationDraftUpdate body
+# ---------------------------------------------------------------------------
+
+# Exactly what QuotationEditPage.save() sends (numbers from itemsPayload are strings).
+# Reproduces QT-202612-E87423: qty 5 -> 10 and one of two items removed.
+EDIT_PAGE_BODY = {
+    "subject": "Supply of 10 radios",
+    "validity_days": 45,
+    "tax_percent": 18,
+    "tax_type": "GST",
+    "freight": 500,
+    "security_deposit": 0,
+    "terms": ["Delivery within 2 weeks", "Payment 100% advance"],
+    "scope_clauses": ["Installation at site"],
+    "items": [{"description": "Radio", "product_code": None, "quantity": "10", "unit": "Nos",
+               "rate": "7250", "duration": "1", "position": 1}],
+}
+
+
+def _patch_draft(fake_db, monkeypatch, body):
+    from app.modules.quotations.schemas import QuotationDraftUpdate
+    monkeypatch.setattr(quotation_service, "get_quotation", lambda db, qid: _draft())
+    monkeypatch.setattr(quotation_service, "_fetch", lambda db, qid: _draft())
+    return quotation_service.update_draft(fake_db, QID, QuotationDraftUpdate(**body), SALES)
+
+
+def _column_update(fake_db):
+    return next((sql, p) for sql, p in fake_db.statements if sql.startswith("UPDATE quotations SET")
+                and "subtotal=" not in sql)
+
+
+def test_edit_page_full_payload_is_accepted(fake_db, monkeypatch):
+    _patch_draft(fake_db, monkeypatch, EDIT_PAGE_BODY)
+    sql, params = _column_update(fake_db)
+    for column in ("subject", "validity_days", "tax_percent", "tax_type", "freight", "security_deposit"):
+        assert f"{column}=:v_{column}" in sql
+    assert "terms_json=CAST(:v_terms_json AS jsonb)" in sql
+    assert "scope_json=CAST(:v_scope_json AS jsonb)" in sql
+    assert params["v_terms_json"] == '["Delivery within 2 weeks", "Payment 100% advance"]'
+    assert params["v_scope_json"] == '["Installation at site"]'
+    assert any("DELETE FROM quotation_items" in s for s, _ in fake_db.statements)
+    inserts = [p for s, p in fake_db.statements if "INSERT INTO quotation_items" in s]
+    assert len(inserts) == 1 and str(inserts[0]["quantity"]) == "10"
+    assert fake_db.commits == 1
+
+
+def test_edit_page_full_payload_through_endpoint(client_as, fake_db, monkeypatch):
+    monkeypatch.setattr(quotation_endpoints, "_assert_quote_access", lambda *a: None)
+    monkeypatch.setattr(quotation_service, "get_quotation", lambda db, qid: _draft())
+    monkeypatch.setattr(quotation_service, "_fetch", lambda db, qid: _draft())
+    monkeypatch.setattr(quotation_service, "present_quotation", lambda db, q: {"quotation_id": q["quotation_id"]})
+    response = client_as("Sales").patch(f"{API}/quotations/{QID}", json=EDIT_PAGE_BODY)
+    assert response.status_code == 200, response.text
+    assert fake_db.commits == 1
+
+
+def test_schema_and_service_fields_match():
+    from app.modules.quotations.schemas import QuotationDraftUpdate
+    assert set(QuotationDraftUpdate.model_fields) == set(quotation_service._DRAFT_COLUMNS) | {"items"}
+
+
+def test_validity_change_recalculates_valid_until(fake_db, monkeypatch):
+    _patch_draft(fake_db, monkeypatch, {"validity_days": 45})
+    sql, params = _column_update(fake_db)
+    assert "valid_until=CAST(quotation_date + (:v_validity_days * INTERVAL '1 day') AS date)" in sql
+    assert params["v_validity_days"] == 45
+
+
+def test_valid_until_unchanged_without_validity(fake_db, monkeypatch):
+    _patch_draft(fake_db, monkeypatch, {"subject": "x"})
+    sql, _ = _column_update(fake_db)
+    assert "valid_until" not in sql
+
+
+def test_unsupported_field_is_named(fake_db, monkeypatch):
+    columns = {k: v for k, v in quotation_service._DRAFT_COLUMNS.items() if k != "freight"}
+    monkeypatch.setattr(quotation_service, "_DRAFT_COLUMNS", columns)
+    with pytest.raises(HTTPException) as exc:
+        _patch_draft(fake_db, monkeypatch, {"freight": 100, "items": [{"description": "R", "quantity": 1, "rate": 1}]})
+    assert exc.value.status_code == 422 and exc.value.detail == "Unsupported field: freight"
+    assert fake_db.statements == [] and fake_db.commits == 0
