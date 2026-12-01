@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
@@ -102,7 +103,7 @@ def amend_purchase_document(db: Session, record_id, data, actor):
     if not row:
         raise HTTPException(404, "PO/WO document not found")
     _assert_enquiry_access(db, row["payload"]["enquiry_id"], actor)
-    before = row["payload"].copy()
+    before = deepcopy(row["payload"])
     amendment = {**data.model_dump(mode="json"), "actor_id": str(actor["user_id"]), "recorded_at": _now().isoformat()}
     row["payload"]["amendments"].append(amendment)
     return _commit(db, _finish(db, row, "purchase_document_amended", actor, before, data.details))
@@ -167,7 +168,7 @@ def review_sor(db: Session, record_id, data, actor):
         raise HTTPException(404, "SOR not found")
     if row["status"] != "Pending Review":
         raise HTTPException(409, "Only a pending SOR can be reviewed")
-    before = row["payload"].copy()
+    before = deepcopy(row["payload"])
     entry = {**data.model_dump(mode="json"), "actor_id": str(actor["user_id"]), "at": _now().isoformat()}
     row["payload"]["review_history"].append(entry)
     row["status"] = data.decision
@@ -201,7 +202,7 @@ def decide_change_request(db: Session, record_id, data, actor):
         raise HTTPException(404, "Change Request not found")
     if row["status"] not in ("Pending Manager Review", "Clarification Requested"):
         raise HTTPException(409, "Change Request is not awaiting a decision")
-    before = row["payload"].copy()
+    before = deepcopy(row["payload"])
     row["payload"]["decision_history"].append({**data.model_dump(mode="json"), "actor_id": str(actor["user_id"]), "at": _now().isoformat()})
     row["status"] = {"Approved": "Approved", "Rejected": "Rejected", "Clarification": "Clarification Requested"}[data.decision]
     row["payload"]["approval_status"] = row["status"]
@@ -233,7 +234,7 @@ def respond_to_change_request(db: Session, record_id, data, actor):
     _assert_enquiry_access(db, row["payload"]["enquiry_id"], actor)
     if row["status"] != "Clarification Requested":
         raise HTTPException(409, "Change Request is not awaiting clarification")
-    before = row["payload"].copy()
+    before = deepcopy(row["payload"])
     row["payload"].setdefault("responses", []).append({
         "response": data.response.strip(), "actor_id": str(actor["user_id"]), "at": _now().isoformat()
     })
@@ -248,7 +249,7 @@ def create_delivery(db: Session, record_id, data, actor):
         raise HTTPException(404, "SOR not found")
     if row["status"] not in ("Approved", "Partially Delivered"):
         raise HTTPException(409, "Deliveries require an approved SOR")
-    before = row["payload"].copy()
+    before = deepcopy(row["payload"])
     items = {item["item_id"]: item for item in row["payload"]["items"]}
     delivered = {key: Decimal("0") for key in items}
     for delivery in row["payload"]["deliveries"]:
@@ -276,7 +277,7 @@ def update_order_progress(db: Session, record_id, data, actor):
         raise HTTPException(404, "SOR not found")
     if row["status"] not in ("Approved", "Partially Delivered", "Delivered"):
         raise HTTPException(409, "Order progress requires an approved SOR")
-    before = row["payload"].copy()
+    before = deepcopy(row["payload"])
     row["payload"].setdefault("progress_history", []).append({
         **data.model_dump(mode="json"),
         "actor_id": str(actor["user_id"]),

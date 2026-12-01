@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Airtech ERP API",
-    "description": "All routes organized by OpenAPI tag. Fill accessToken with a token from /auth/login. Create requests store generated record IDs in collection variables.",
+    "description": "Start with the folder \"Demo: Enquiry to Delivery\": run it top to bottom to demo the whole sales-to-delivery flow. The other folders hold every route, organized by OpenAPI tag. Fill accessToken with a token from /auth/login. Create requests store generated record IDs in collection variables.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -74,9 +74,1917 @@
     {
       "key": "sorId",
       "value": ""
+    },
+    {
+      "key": "adminEmail",
+      "value": ""
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "demoPassword",
+      "value": "Demo-Pass-123"
+    },
+    {
+      "key": "demoManagerEmail",
+      "value": "demo.manager@example.com"
+    },
+    {
+      "key": "demoSalesEmail",
+      "value": "demo.sales@example.com"
+    },
+    {
+      "key": "demoStoreEmail",
+      "value": "demo.store@example.com"
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "managerToken",
+      "value": ""
+    },
+    {
+      "key": "salesToken",
+      "value": ""
+    },
+    {
+      "key": "storeToken",
+      "value": ""
+    },
+    {
+      "key": "salesUserId",
+      "value": ""
+    },
+    {
+      "key": "sorItemId",
+      "value": ""
+    },
+    {
+      "key": "today",
+      "value": ""
+    },
+    {
+      "key": "followUpAt",
+      "value": ""
+    },
+    {
+      "key": "nextFollowUpAt",
+      "value": ""
     }
   ],
   "item": [
+    {
+      "name": "Demo: Enquiry to Delivery",
+      "description": "Run top to bottom (Collection Runner, or one request at a time) to demo the sales-to-delivery flow. Each request authenticates as the role named in its description. Before the first run: python scripts/migrate.py, then python scripts/create_admin.py, then set the adminEmail and adminPassword collection variables. Re-running is safe: existing demo users give 409 on register, and each run creates a new enquiry. Mirrors tests/test_e2e_enquiry_to_delivery.py.",
+      "item": [
+        {
+          "name": "Login as Admin",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = new Date();",
+                  "pm.collectionVariables.set('today', now.toISOString().slice(0, 10));",
+                  "pm.collectionVariables.set('followUpAt', new Date(now.getTime() + 3600e3).toISOString());",
+                  "pm.collectionVariables.set('nextFollowUpAt', new Date(now.getTime() + 2 * 86400e3).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"adminToken\", data.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "No token needed. Uses the adminEmail/adminPassword collection variables. Also sets the dates used later."
+          }
+        },
+        {
+          "name": "Register Sales Manager user (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201 or 409', () => pm.expect([201, 409]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Demo Sales Manager\",\n  \"email\": \"{{demoManagerEmail}}\",\n  \"password\": \"{{demoPassword}}\",\n  \"role\": \"Sales Manager\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Admin. 409 means the demo user already exists from an earlier run; that is fine."
+          }
+        },
+        {
+          "name": "Register Sales user (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201 or 409', () => pm.expect([201, 409]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Demo Sales\",\n  \"email\": \"{{demoSalesEmail}}\",\n  \"password\": \"{{demoPassword}}\",\n  \"role\": \"Sales\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Admin. 409 means the demo user already exists from an earlier run; that is fine."
+          }
+        },
+        {
+          "name": "Register Store Team user (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201 or 409', () => pm.expect([201, 409]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Demo Store Team\",\n  \"email\": \"{{demoStoreEmail}}\",\n  \"password\": \"{{demoPassword}}\",\n  \"role\": \"Store Team\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Admin. 409 means the demo user already exists from an earlier run; that is fine."
+          }
+        },
+        {
+          "name": "Login as Sales Manager",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"managerToken\", data.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{demoManagerEmail}}\",\n  \"password\": \"{{demoPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "No token needed."
+          }
+        },
+        {
+          "name": "Login as Sales",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"salesToken\", data.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{demoSalesEmail}}\",\n  \"password\": \"{{demoPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "No token needed."
+          }
+        },
+        {
+          "name": "Login as Store Team",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"storeToken\", data.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{demoStoreEmail}}\",\n  \"password\": \"{{demoPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "No token needed."
+          }
+        },
+        {
+          "name": "Who am I (Sales) - store salesUserId",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"salesUserId\", data.user_id);",
+                  "pm.test(\"role is Sales\", () => pm.expect(data.role).to.eql(\"Sales\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "As Sales."
+          }
+        },
+        {
+          "name": "1. Create enquiry",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.expect([201]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"enquiryId\", data.enquiry_id);",
+                  "pm.test(\"status is New\", () => pm.expect(data.status).to.eql(\"New\"));",
+                  "pm.test(\"assigned_to_user_id is None\", () => pm.expect(data.assigned_to_user_id).to.eql(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{managerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_name\": \"Acme Hospital\",\n  \"company_name\": \"Acme Healthcare Pvt Ltd\",\n  \"contact_person\": \"R. Mehta\",\n  \"email\": \"purchase@acme.example.com\",\n  \"phone\": \"+91 98200 00000\",\n  \"site_name\": \"Acme Andheri\",\n  \"site_address\": \"Andheri East, Mumbai\",\n  \"enquiry_type\": \"New\",\n  \"enquiry_category\": \"Outright Sale\",\n  \"requirement\": \"10 x walkie-talkie sets with chargers\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales Manager. Unassigned, so it lands in the assignment queue and Admins/Managers are notified."
+          }
+        },
+        {
+          "name": "2. Manager assigns enquiry to Sales",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"assigned_to_user_id is {{salesUserId}}\", () => pm.expect(data.assigned_to_user_id).to.eql(pm.collectionVariables.get(\"salesUserId\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/assign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries",
+                "{{enquiryId}}",
+                "assign"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{managerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assigned_to_user_id\": \"{{salesUserId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales Manager. Records assignment history and notifies the Sales user."
+          }
+        },
+        {
+          "name": "3. Schedule follow-up",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.expect([201]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"activityId\", data.activity_id);",
+                  "pm.test(\"status is Scheduled\", () => pm.expect(data.status).to.eql(\"Scheduled\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/activities/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "activities"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"activity_type\": \"Follow-up\",\n  \"title\": \"Call R. Mehta about requirement\",\n  \"starts_at\": \"{{followUpAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales."
+          }
+        },
+        {
+          "name": "4. Complete follow-up with outcome",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Completed\", () => pm.expect(data.status).to.eql(\"Completed\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/activities/{{activityId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "activities",
+                "{{activityId}}",
+                "complete"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"outcome\": \"Quotation requested\",\n  \"remarks\": \"Customer wants pricing for 10 sets\",\n  \"next_follow_up_at\": \"{{nextFollowUpAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. An outcome is mandatory (PRD \u00a77)."
+          }
+        },
+        {
+          "name": "Enquiry status -> Quotation in Progress",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Quotation in Progress\", () => pm.expect(data.status).to.eql(\"Quotation in Progress\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries",
+                "{{enquiryId}}",
+                "status"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Quotation in Progress\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. Sales starts the quotation. Enquiry status sync is PENDING DESIGN (PRD \u00a76.4), so this step is manual."
+          }
+        },
+        {
+          "name": "5. Create quotation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.expect([201]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"quotationId\", data.quotation_id);",
+                  "pm.test(\"status is Draft\", () => pm.expect(data.status).to.eql(\"Draft\"));",
+                  "pm.test(\"total_amount is 30090\", () => pm.expect(data.total_amount).to.eql(30090));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"category\": \"Outright Sale\",\n  \"subject\": \"Supply of 10 walkie-talkie sets\",\n  \"validity_days\": 30,\n  \"tax_percent\": 18,\n  \"freight\": 500,\n  \"terms\": [\n    \"Payment 100% against delivery\"\n  ],\n  \"scope_clauses\": [\n    \"Installation included\"\n  ],\n  \"items\": [\n    {\n      \"description\": \"Walkie-talkie set with charger\",\n      \"quantity\": 10,\n      \"rate\": 2500\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. 10 x 2500 + 500 freight = 25500; 18% tax = 4590; total 30090."
+          }
+        },
+        {
+          "name": "6. Submit quotation for approval",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Pending Approval\", () => pm.expect(data.status).to.eql(\"Pending Approval\"));",
+                  "pm.test(\"approval_status is Pending\", () => pm.expect(data.approval_status).to.eql(\"Pending\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "status"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Pending Approval\",\n  \"notes\": \"Please approve\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. No approval rule matches, so approval is required. Managers are notified."
+          }
+        },
+        {
+          "name": "6a. Sending before approval is refused (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.expect([409]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/sent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "sent"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipient\": \"purchase@acme.example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales."
+          }
+        },
+        {
+          "name": "7. Manager approves quotation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"approval_status is Approved\", () => pm.expect(data.approval_status).to.eql(\"Approved\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/approval",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "approval"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{managerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"Approved\",\n  \"comments\": \"Pricing OK\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales Manager."
+          }
+        },
+        {
+          "name": "8. Mark quotation sent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Sent\", () => pm.expect(data.status).to.eql(\"Sent\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/sent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "sent"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipient\": \"purchase@acme.example.com\",\n  \"channel\": \"Email\",\n  \"notes\": \"Sent with datasheet\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. Also moves the enquiry to Quotation Sent."
+          }
+        },
+        {
+          "name": "9. Customer response: Won",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Won\", () => pm.expect(data.status).to.eql(\"Won\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "status"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Won\",\n  \"notes\": \"Customer accepted by phone\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. Also moves the enquiry to Customer Confirmed."
+          }
+        },
+        {
+          "name": "View enquiry (Customer Confirmed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Customer Confirmed\", () => pm.expect(data.status).to.eql(\"Customer Confirmed\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries",
+                "{{enquiryId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "As Sales."
+          }
+        },
+        {
+          "name": "10. Register PO",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.expect([201]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"purchaseDocumentId\", data.record_id);",
+                  "pm.test(\"status is Registered\", () => pm.expect(data.status).to.eql(\"Registered\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/purchase-documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "purchase-documents"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"quotation_id\": \"{{quotationId}}\",\n  \"document_type\": \"PO\",\n  \"document_number\": \"PO-ACME-001\",\n  \"document_date\": \"{{today}}\",\n  \"amount\": \"30090.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales."
+          }
+        },
+        {
+          "name": "Enquiry status -> PO Sent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is PO Sent\", () => pm.expect(data.status).to.eql(\"PO Sent\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries",
+                "{{enquiryId}}",
+                "status"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"PO Sent\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. The customer's PO is in. Enquiry status sync is PENDING DESIGN (PRD \u00a76.4), so this step is manual."
+          }
+        },
+        {
+          "name": "11. Create SOR",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.expect([201]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"sorId\", data.record_id);",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"sorItemId\", data.payload.items[0].item_id);",
+                  "pm.test(\"status is Pending Review\", () => pm.expect(data.status).to.eql(\"Pending Review\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/sor",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "sor"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"purchase_document_id\": \"{{purchaseDocumentId}}\",\n  \"quotation_id\": \"{{quotationId}}\",\n  \"notes\": \"Deliver to Andheri site\",\n  \"items\": [\n    {\n      \"description\": \"Walkie-talkie set with charger\",\n      \"quantity\": 10,\n      \"rate\": 2500\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. Numbered SOR-YYYY-######."
+          }
+        },
+        {
+          "name": "Enquiry status -> Order Requested",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Order Requested\", () => pm.expect(data.status).to.eql(\"Order Requested\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries",
+                "{{enquiryId}}",
+                "status"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Order Requested\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. The SOR is with Store. Enquiry status sync is PENDING DESIGN (PRD \u00a76.4), so this step is manual."
+          }
+        },
+        {
+          "name": "12. Store review queue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/sor?status=Pending Review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "sor"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Pending Review"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{storeToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "As Store Team. The new SOR appears here."
+          }
+        },
+        {
+          "name": "12a. Partial approval is refused (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', () => pm.expect([422]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/sor/{{sorId}}/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "sor",
+                "{{sorId}}",
+                "review"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{storeToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"Partially Approved\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Store Team. Store approves the full SOR only (PRD \u00a713)."
+          }
+        },
+        {
+          "name": "13. Store approves SOR (full)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Approved\", () => pm.expect(data.status).to.eql(\"Approved\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/sor/{{sorId}}/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "sor",
+                "{{sorId}}",
+                "review"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{storeToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"Approved\",\n  \"remarks\": \"Stock available\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Store Team. Notifies the Sales owner and Managers."
+          }
+        },
+        {
+          "name": "Enquiry status -> Won",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Won\", () => pm.expect(data.status).to.eql(\"Won\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{enquiryId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries",
+                "{{enquiryId}}",
+                "status"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Won\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. Store approved the order. Enquiry status sync is PENDING DESIGN (PRD \u00a76.4), so this step is manual."
+          }
+        },
+        {
+          "name": "14. Record partial delivery (4 of 10)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.expect([201]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Partially Delivered\", () => pm.expect(data.status).to.eql(\"Partially Delivered\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/sor/{{sorId}}/deliveries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "sor",
+                "{{sorId}}",
+                "deliveries"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{storeToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"delivered_at\": \"{{today}}\",\n  \"quantities\": {\n    \"{{sorItemId}}\": 4\n  },\n  \"remarks\": \"First lot\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Store Team."
+          }
+        },
+        {
+          "name": "15. Record final delivery (remaining 6)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.expect([201]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"status is Delivered\", () => pm.expect(data.status).to.eql(\"Delivered\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/sor/{{sorId}}/deliveries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "sor",
+                "{{sorId}}",
+                "deliveries"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{storeToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"delivered_at\": \"{{today}}\",\n  \"quantities\": {\n    \"{{sorItemId}}\": 6\n  },\n  \"remarks\": \"Final lot\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Store Team."
+          }
+        },
+        {
+          "name": "16. SOR audit trail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{sorId}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{sorId}}",
+                "history"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "As Sales. created -> sor_reviewed -> delivery_recorded x2, each with before/after snapshots."
+          }
+        }
+      ]
+    },
     {
       "name": "Health",
       "item": [
@@ -246,7 +2154,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Postman test\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "raw": "{\n  \"name\": \"Postman test\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"role\": \"Sales\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

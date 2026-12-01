@@ -1,4 +1,9 @@
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr
+
+# The role strings used by the role guards (see CLAUDE.md, "Auth and RBAC").
+UserRole = Literal["Admin", "Sales", "Sales Manager", "SDE", "Order / Store", "Store Team", "Accounts"]
 
 
 class LoginRequest(BaseModel):
@@ -9,6 +14,7 @@ class RegisterRequest(BaseModel):
     name: str
     email: EmailStr
     password: str
+    role: UserRole = "Sales"
 
 
 class TokenResponse(BaseModel):

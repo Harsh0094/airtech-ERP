@@ -35,6 +35,7 @@ router = APIRouter(
 # -------------------------
 # REGISTER
 # Allowed: Admin only. Self-registration is not permitted (PRD §4).
+# The Admin chooses the new user's role (default Sales).
 # -------------------------
 @router.post(
     "/register",
@@ -56,6 +57,7 @@ def register(
         name=register_data.name,
         email=str(register_data.email),
         password_hash=hashed_password,
+        role=register_data.role,
     )
 
     # Email already exists

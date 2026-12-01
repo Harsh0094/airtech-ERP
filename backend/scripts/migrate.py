@@ -6,16 +6,15 @@ backend_root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(backend_root))
 
 import psycopg
-from app.core.config import settings
+
+MIGRATIONS_DIR = backend_root / "migrations"
 
 
-def main():
-    if not settings.DATABASE_URL:
-        raise SystemExit("DATABASE_URL is missing. Set it in backend/.env before migrating.")
-    migrations = sorted((backend_root / "migrations").glob("*.sql"))
+def apply_migrations(database_url, log=print):
+    """Apply every pending migrations/*.sql file, in filename order, to database_url."""
+    migrations = sorted(MIGRATIONS_DIR.glob("*.sql"))
     if not migrations:
         raise SystemExit("No SQL migrations found.")
-    database_url = settings.DATABASE_URL
     if database_url.startswith("postgresql+psycopg://"):
         database_url = database_url.replace("postgresql+psycopg://", "postgresql://", 1)
     with psycopg.connect(database_url) as connection:
@@ -27,7 +26,7 @@ def main():
                 "SELECT 1 FROM app_schema_migrations WHERE name=%s", (path.name,)
             ).fetchone()
             if applied:
-                print(f"skip {path.name}")
+                log(f"skip {path.name}")
                 continue
             with connection.transaction():
                 source = path.read_text(encoding="utf-8")
@@ -37,7 +36,15 @@ def main():
                 connection.execute(
                     "INSERT INTO app_schema_migrations(name) VALUES (%s)", (path.name,)
                 )
-            print(f"applied {path.name}")
+            log(f"applied {path.name}")
+
+
+def main():
+    from app.core.config import settings
+
+    if not settings.DATABASE_URL:
+        raise SystemExit("DATABASE_URL is missing. Set it in backend/.env before migrating.")
+    apply_migrations(settings.DATABASE_URL)
 
 
 if __name__ == "__main__":

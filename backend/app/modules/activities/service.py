@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -132,7 +133,7 @@ def complete_activity(db: Session, activity_id, payload, actor):
     _assert_manage_access(row, actor)
     if row["status"] != "Scheduled":
         raise HTTPException(409, "Only scheduled activities can be completed")
-    before = row["details"].copy()
+    before = deepcopy(row["details"])
     row["details"].setdefault("completion_history", []).append({
         **payload.model_dump(mode="json"), "actor_id": str(actor["user_id"]), "completed_at": _now().isoformat()
     })
@@ -148,7 +149,7 @@ def reschedule_activity(db: Session, activity_id, payload, actor):
     if row["status"] != "Scheduled":
         raise HTTPException(409, "Only scheduled activities can be rescheduled")
     _check_conflict(db, row["owner_id"], payload.starts_at, payload.ends_at, activity_id)
-    before = row["details"].copy()
+    before = deepcopy(row["details"])
     row["details"].setdefault("schedule_history", []).append({
         "previous_starts_at": row["starts_at"].isoformat(),
         "previous_ends_at": row["ends_at"].isoformat() if row["ends_at"] else None,
@@ -167,7 +168,7 @@ def cancel_activity(db: Session, activity_id, payload, actor):
     _assert_manage_access(row, actor)
     if row["status"] != "Scheduled":
         raise HTTPException(409, "Only scheduled activities can be cancelled")
-    before = row["details"].copy()
+    before = deepcopy(row["details"])
     row["details"].setdefault("cancellation_history", []).append({
         "reason": payload.reason, "actor_id": str(actor["user_id"]), "cancelled_at": _now().isoformat()
     })

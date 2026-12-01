@@ -36,6 +36,7 @@ def register_user(
     name: str,
     email: str,
     password_hash: str,
+    role: str = "Sales",
 ):
     # Check whether the email already exists
     existing_user = get_user_by_email(
@@ -81,7 +82,7 @@ def register_user(
             "user_id": str(uuid4()),
             "name": name,
             "email": email,
-            "role": "Sales",  # Default role for public registration
+            "role": role,
             "password_hash": password_hash,
             "status": "Active",
         },

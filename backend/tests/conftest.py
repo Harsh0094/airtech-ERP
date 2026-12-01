@@ -11,7 +11,7 @@ from pathlib import Path
 # Environment variables take precedence over backend/.env, which keeps the
 # suite hermetic: no engine is created and tokens use a throwaway secret.
 os.environ["DATABASE_URL"] = ""
-os.environ["JWT_SECRET_KEY"] = "test-secret"
+os.environ["JWT_SECRET_KEY"] = "test-secret-not-for-production-use-0000"
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -93,3 +93,51 @@ def client_as(fake_db, monkeypatch):
 
     yield make
     app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# End-to-end fixtures: a real PostgreSQL database with every migration applied.
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(scope="session")
+def e2e_database_url():
+    """URL of a migrated PostgreSQL database (see tests/pg_server.py)."""
+    from scripts.migrate import apply_migrations
+    from tests.pg_server import PostgresUnavailable, postgres_database
+
+    try:
+        context = postgres_database()
+        url = context.__enter__()
+    except PostgresUnavailable as exc:
+        pytest.skip(f"PostgreSQL is not available for e2e tests: {exc}")
+    try:
+        apply_migrations(url, log=lambda message: None)
+        yield url
+    finally:
+        context.__exit__(None, None, None)
+
+
+@pytest.fixture
+def e2e_client(e2e_database_url):
+    """A TestClient backed by the real database. Authentication is not stubbed:
+    callers log in through /auth/login and send bearer tokens."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine(e2e_database_url.replace("postgresql://", "postgresql+psycopg://", 1))
+    make_session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def real_db():
+        session = make_session()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides.clear()
+    app.dependency_overrides[get_db] = real_db
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()

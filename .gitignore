@@ -17,4 +17,7 @@ dist/
 build/
 
 # IDE
-.vscode/*.zip
+.vscode/
+
+# Archives
+*.zip

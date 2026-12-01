@@ -1,0 +1,234 @@
+"""The ordered Postman demo: enquiry -> ... -> final delivery.
+
+Mirrors tests/test_e2e_enquiry_to_delivery.py. export_postman_collection.py puts
+this folder first and checks that every route here exists in the OpenAPI schema,
+so the demo can't drift from the API.
+
+Before running it: migrate, create the first Admin with scripts/create_admin.py,
+then set the adminEmail and adminPassword collection variables.
+"""
+import json
+import re
+
+DEMO_FOLDER = "Demo: Enquiry to Delivery"
+
+DEMO_VARIABLES = {
+    "adminEmail": "",
+    "adminPassword": "",
+    "demoPassword": "Demo-Pass-123",
+    "demoManagerEmail": "demo.manager@example.com",
+    "demoSalesEmail": "demo.sales@example.com",
+    "demoStoreEmail": "demo.store@example.com",
+    "adminToken": "", "managerToken": "", "salesToken": "", "storeToken": "",
+    "salesUserId": "", "sorItemId": "",
+    "today": "", "followUpAt": "", "nextFollowUpAt": "",
+}
+
+TOKENS = {"Admin": "adminToken", "Sales Manager": "managerToken", "Sales": "salesToken", "Store Team": "storeToken"}
+
+SET_DATES = [
+    "const now = new Date();",
+    "pm.collectionVariables.set('today', now.toISOString().slice(0, 10));",
+    "pm.collectionVariables.set('followUpAt', new Date(now.getTime() + 3600e3).toISOString());",
+    "pm.collectionVariables.set('nextFollowUpAt', new Date(now.getTime() + 2 * 86400e3).toISOString());",
+]
+
+
+def _register(role, email_var):
+    return {
+        "name": f"Register {role} user (Admin)", "as": "Admin", "method": "POST", "path": "/api/v1/auth/register",
+        "body": {"name": f"Demo {role}", "email": "{{" + email_var + "}}", "password": "{{demoPassword}}", "role": role},
+        "expect": [201, 409],
+        "description": "409 means the demo user already exists from an earlier run; that is fine.",
+    }
+
+
+def _login(role, email_var, password_var="demoPassword"):
+    return {
+        "name": f"Login as {role}", "as": None, "method": "POST", "path": "/api/v1/auth/login",
+        "body": {"email": "{{" + email_var + "}}", "password": "{{" + password_var + "}}"},
+        "capture": {TOKENS[role]: "access_token"},
+    }
+
+
+def _enquiry_status(status, why):
+    return {
+        "name": f"Enquiry status -> {status}", "as": "Sales", "method": "PATCH",
+        "path": "/api/v1/enquiries/{enquiry_id}/status", "body": {"status": status},
+        "check": {"status": status},
+        "description": why + " Enquiry status sync is PENDING DESIGN (PRD §6.4), so this step is manual.",
+    }
+
+
+STEPS = [
+    # -- Setup: one Admin (created by scripts/create_admin.py) creates the demo users.
+    {**_login("Admin", "adminEmail", "adminPassword"), "prerequest": SET_DATES,
+     "description": "Uses the adminEmail/adminPassword collection variables. Also sets the dates used later."},
+    _register("Sales Manager", "demoManagerEmail"),
+    _register("Sales", "demoSalesEmail"),
+    _register("Store Team", "demoStoreEmail"),
+    _login("Sales Manager", "demoManagerEmail"),
+    _login("Sales", "demoSalesEmail"),
+    _login("Store Team", "demoStoreEmail"),
+    {"name": "Who am I (Sales) - store salesUserId", "as": "Sales", "method": "GET", "path": "/api/v1/auth/me",
+     "capture": {"salesUserId": "user_id"}, "check": {"role": "Sales"}},
+
+    # -- 1. Enquiry and assignment.
+    {"name": "1. Create enquiry", "as": "Sales Manager", "method": "POST", "path": "/api/v1/enquiries/",
+     "body": {"customer_name": "Acme Hospital", "company_name": "Acme Healthcare Pvt Ltd",
+              "contact_person": "R. Mehta", "email": "purchase@acme.example.com", "phone": "+91 98200 00000",
+              "site_name": "Acme Andheri", "site_address": "Andheri East, Mumbai",
+              "enquiry_type": "New", "enquiry_category": "Outright Sale",
+              "requirement": "10 x walkie-talkie sets with chargers"},
+     "expect": [201], "capture": {"enquiryId": "enquiry_id"}, "check": {"status": "New", "assigned_to_user_id": None},
+     "description": "Unassigned, so it lands in the assignment queue and Admins/Managers are notified."},
+    {"name": "2. Manager assigns enquiry to Sales", "as": "Sales Manager", "method": "PATCH",
+     "path": "/api/v1/enquiries/{enquiry_id}/assign", "body": {"assigned_to_user_id": "{{salesUserId}}"},
+     "check_vars": {"assigned_to_user_id": "salesUserId"},
+     "description": "Records assignment history and notifies the Sales user."},
+
+    # -- 2. Follow-up with outcome.
+    {"name": "3. Schedule follow-up", "as": "Sales", "method": "POST", "path": "/api/v1/activities/",
+     "body": {"enquiry_id": "{{enquiryId}}", "activity_type": "Follow-up",
+              "title": "Call R. Mehta about requirement", "starts_at": "{{followUpAt}}"},
+     "expect": [201], "capture": {"activityId": "activity_id"}, "check": {"status": "Scheduled"}},
+    {"name": "4. Complete follow-up with outcome", "as": "Sales", "method": "POST",
+     "path": "/api/v1/activities/{activity_id}/complete",
+     "body": {"outcome": "Quotation requested", "remarks": "Customer wants pricing for 10 sets",
+              "next_follow_up_at": "{{nextFollowUpAt}}"},
+     "check": {"status": "Completed"}, "description": "An outcome is mandatory (PRD §7)."},
+    _enquiry_status("Quotation in Progress", "Sales starts the quotation."),
+
+    # -- 3. Quotation, approval, sent, Won.
+    {"name": "5. Create quotation", "as": "Sales", "method": "POST", "path": "/api/v1/quotations/",
+     "body": {"enquiry_id": "{{enquiryId}}", "category": "Outright Sale",
+              "subject": "Supply of 10 walkie-talkie sets", "validity_days": 30, "tax_percent": 18,
+              "freight": 500, "terms": ["Payment 100% against delivery"],
+              "scope_clauses": ["Installation included"],
+              "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}]},
+     "expect": [201], "capture": {"quotationId": "quotation_id"},
+     "check": {"status": "Draft", "total_amount": 30090},
+     "description": "10 x 2500 + 500 freight = 25500; 18% tax = 4590; total 30090."},
+    {"name": "6. Submit quotation for approval", "as": "Sales", "method": "POST",
+     "path": "/api/v1/quotations/{quotation_id}/status", "body": {"status": "Pending Approval", "notes": "Please approve"},
+     "check": {"status": "Pending Approval", "approval_status": "Pending"},
+     "description": "No approval rule matches, so approval is required. Managers are notified."},
+    {"name": "6a. Sending before approval is refused (409)", "as": "Sales", "method": "POST",
+     "path": "/api/v1/quotations/{quotation_id}/sent", "body": {"recipient": "purchase@acme.example.com"},
+     "expect": [409]},
+    {"name": "7. Manager approves quotation", "as": "Sales Manager", "method": "POST",
+     "path": "/api/v1/quotations/{quotation_id}/approval", "body": {"decision": "Approved", "comments": "Pricing OK"},
+     "check": {"approval_status": "Approved"}},
+    {"name": "8. Mark quotation sent", "as": "Sales", "method": "POST", "path": "/api/v1/quotations/{quotation_id}/sent",
+     "body": {"recipient": "purchase@acme.example.com", "channel": "Email", "notes": "Sent with datasheet"},
+     "check": {"status": "Sent"}, "description": "Also moves the enquiry to Quotation Sent."},
+    {"name": "9. Customer response: Won", "as": "Sales", "method": "POST",
+     "path": "/api/v1/quotations/{quotation_id}/status", "body": {"status": "Won", "notes": "Customer accepted by phone"},
+     "check": {"status": "Won"}, "description": "Also moves the enquiry to Customer Confirmed."},
+    {"name": "View enquiry (Customer Confirmed)", "as": "Sales", "method": "GET",
+     "path": "/api/v1/enquiries/{enquiry_id}", "check": {"status": "Customer Confirmed"}},
+
+    # -- 4. PO/WO and SOR.
+    {"name": "10. Register PO", "as": "Sales", "method": "POST", "path": "/api/v1/orders/purchase-documents",
+     "body": {"enquiry_id": "{{enquiryId}}", "quotation_id": "{{quotationId}}", "document_type": "PO",
+              "document_number": "PO-ACME-001", "document_date": "{{today}}", "amount": "30090.00"},
+     "expect": [201], "capture": {"purchaseDocumentId": "record_id"}, "check": {"status": "Registered"}},
+    _enquiry_status("PO Sent", "The customer's PO is in."),
+    {"name": "11. Create SOR", "as": "Sales", "method": "POST", "path": "/api/v1/orders/sor",
+     "body": {"enquiry_id": "{{enquiryId}}", "purchase_document_id": "{{purchaseDocumentId}}",
+              "quotation_id": "{{quotationId}}", "notes": "Deliver to Andheri site",
+              "items": [{"description": "Walkie-talkie set with charger", "quantity": 10, "rate": 2500}]},
+     "expect": [201], "capture": {"sorId": "record_id", "sorItemId": "payload.items[0].item_id"},
+     "check": {"status": "Pending Review"}, "description": "Numbered SOR-YYYY-######."},
+    _enquiry_status("Order Requested", "The SOR is with Store."),
+
+    # -- 5. Store review: full approval only.
+    {"name": "12. Store review queue", "as": "Store Team", "method": "GET", "path": "/api/v1/orders/sor",
+     "query": {"status": "Pending Review"}, "description": "The new SOR appears here."},
+    {"name": "12a. Partial approval is refused (422)", "as": "Store Team", "method": "POST",
+     "path": "/api/v1/orders/sor/{sor_id}/review", "body": {"decision": "Partially Approved"}, "expect": [422],
+     "description": "Store approves the full SOR only (PRD §13)."},
+    {"name": "13. Store approves SOR (full)", "as": "Store Team", "method": "POST",
+     "path": "/api/v1/orders/sor/{sor_id}/review", "body": {"decision": "Approved", "remarks": "Stock available"},
+     "check": {"status": "Approved"}, "description": "Notifies the Sales owner and Managers."},
+    _enquiry_status("Won", "Store approved the order."),
+
+    # -- 6. Deliveries.
+    {"name": "14. Record partial delivery (4 of 10)", "as": "Store Team", "method": "POST",
+     "path": "/api/v1/orders/sor/{sor_id}/deliveries",
+     "body": {"delivered_at": "{{today}}", "quantities": {"{{sorItemId}}": 4}, "remarks": "First lot"},
+     "expect": [201], "check": {"status": "Partially Delivered"}},
+    {"name": "15. Record final delivery (remaining 6)", "as": "Store Team", "method": "POST",
+     "path": "/api/v1/orders/sor/{sor_id}/deliveries",
+     "body": {"delivered_at": "{{today}}", "quantities": {"{{sorItemId}}": 6}, "remarks": "Final lot"},
+     "expect": [201], "check": {"status": "Delivered"}},
+    {"name": "16. SOR audit trail", "as": "Sales", "method": "GET", "path": "/api/v1/orders/{record_id}/history",
+     "path_vars": {"record_id": "sorId"},
+     "description": "created -> sor_reviewed -> delivery_recorded x2, each with before/after snapshots."},
+]
+
+
+def _js(value):
+    return json.dumps(value)
+
+
+def _url(step):
+    def replace(match):
+        key = match.group(1)
+        default = {"enquiry_id": "enquiryId", "activity_id": "activityId",
+                   "quotation_id": "quotationId", "sor_id": "sorId"}.get(key, key)
+        return "{{" + step.get("path_vars", {}).get(key, default) + "}}"
+    path = re.sub(r"\{([^}]+)\}", replace, step["path"])
+    url = {"raw": "{{baseUrl}}" + path, "host": ["{{baseUrl}}"], "path": path.strip("/").split("/")}
+    if step.get("query"):
+        url["query"] = [{"key": k, "value": v} for k, v in step["query"].items()]
+        url["raw"] += "?" + "&".join(f"{k}={v}" for k, v in step["query"].items())
+    return url
+
+
+def _tests(step):
+    expect = step.get("expect", [200])
+    lines = [f"pm.test('HTTP {' or '.join(map(str, expect))}', () => pm.expect({_js(expect)}).to.include(pm.response.code));"]
+    if expect[0] < 300 and (step.get("capture") or step.get("check") or step.get("check_vars")):
+        lines.append("const data = pm.response.code < 300 ? pm.response.json() : {};")
+        for variable, field in step.get("capture", {}).items():
+            lines.append(f"if (pm.response.code < 300) pm.collectionVariables.set({_js(variable)}, data.{field});")
+        for field, value in step.get("check", {}).items():
+            lines.append(f"pm.test({_js(f'{field} is {value}')}, () => pm.expect(data.{field}).to.eql({_js(value)}));")
+        for field, variable in step.get("check_vars", {}).items():
+            lines.append(f"pm.test({_js(f'{field} is {{{{{variable}}}}}')}, () => "
+                         f"pm.expect(data.{field}).to.eql(pm.collectionVariables.get({_js(variable)})));")
+    return lines
+
+
+def _item(step):
+    request = {"method": step["method"], "header": [{"key": "Accept", "value": "application/json"}], "url": _url(step)}
+    if step.get("as"):
+        request["auth"] = {"type": "bearer", "bearer": [{"key": "token", "value": "{{" + TOKENS[step["as"]] + "}}", "type": "string"}]}
+    else:
+        request["auth"] = {"type": "noauth"}
+    if "body" in step:
+        request["header"].append({"key": "Content-Type", "value": "application/json"})
+        request["body"] = {"mode": "raw", "raw": json.dumps(step["body"], indent=2), "options": {"raw": {"language": "json"}}}
+    as_role = f"As {step['as']}." if step.get("as") else "No token needed."
+    request["description"] = " ".join(part for part in (as_role, step.get("description")) if part)
+    events = [{"listen": "test", "script": {"type": "text/javascript", "exec": _tests(step)}}]
+    if step.get("prerequest"):
+        events.insert(0, {"listen": "prerequest", "script": {"type": "text/javascript", "exec": step["prerequest"]}})
+    return {"name": step["name"], "event": events, "request": request}
+
+
+def demo_folder(spec):
+    """Return the demo folder, after checking each route exists in the OpenAPI spec."""
+    for step in STEPS:
+        if step["method"].lower() not in spec["paths"].get(step["path"], {}):
+            raise SystemExit(f"Demo step {step['name']!r}: {step['method']} {step['path']} is not in the API")
+    return {
+        "name": DEMO_FOLDER,
+        "description": ("Run top to bottom (Collection Runner, or one request at a time) to demo the sales-to-delivery "
+                        "flow. Each request authenticates as the role named in its description. Before the first run: "
+                        "python scripts/migrate.py, then python scripts/create_admin.py, then set the adminEmail and "
+                        "adminPassword collection variables. Re-running is safe: existing demo users give 409 on "
+                        "register, and each run creates a new enquiry. Mirrors tests/test_e2e_enquiry_to_delivery.py."),
+        "item": [_item(step) for step in STEPS],
+    }

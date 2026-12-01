@@ -28,12 +28,14 @@ Run everything from `backend/`, because settings load `.env` from the current di
 ```powershell
 pip install -r requirements.txt
 python scripts/migrate.py                    # apply pending migrations/*.sql in filename order
+python scripts/create_admin.py --name "..." --email ...  # bootstrap the first Admin (/auth/register is Admin-only)
 uvicorn app.main:app --reload                # API at http://127.0.0.1:8000, Swagger at /docs
 python scripts/send_reminders.py             # daily follow-up reminder job (run by a scheduler)
 python scripts/export_postman_collection.py  # regenerate postman/ collection from the running API's /openapi.json
+python scripts/export_postman_collection.py --offline  # same, from app.main, with no server or database
 ```
 
-Tests live in `backend/tests/` and run with `pytest` from `backend/`. They need no database: `tests/conftest.py` replaces the DB session with a recording fake and injects the user's role through dependency overrides. Run a single test with `pytest path/to/test_file.py::test_name`. `test_auth_verification.py` is not a test: it is an interactive diagnostic that checks one user's password hash.
+Tests live in `backend/tests/` and run with `pytest` from `backend/` (`pytest.ini` limits collection to `tests/`). Unit tests need no database: the `client_as` fixture in `tests/conftest.py` replaces the DB session with a recording fake and injects the user's role through dependency overrides. `test_e2e_enquiry_to_delivery.py` (marker `e2e`) needs real PostgreSQL. `tests/pg_server.py` starts a throwaway cluster with `initdb`/`pg_ctl` found via `PG_BIN`, `PATH` or the standard install folders, or it uses `TEST_DATABASE_URL`, which must point at a disposable database. The test is skipped when neither is available. Deselect it with `pytest -m "not e2e"`. Run a single test with `pytest path/to/test_file.py::test_name`. `test_auth_verification.py` is not a test: it is an interactive diagnostic that checks one user's password hash.
 
 Env keys are documented in `.env.example`; do not open `.env`. `DATABASE_URL` (PostgreSQL, psycopg driver) and `JWT_SECRET_KEY` are required. Optional keys are `JWT_ALGORITHM` (default HS256), `ACCESS_TOKEN_EXPIRE_MINUTES` and `ATTACHMENT_STORAGE_PATH` (default `uploads`).
 
@@ -60,4 +62,4 @@ Env keys are documented in `.env.example`; do not open `.env`. `DATABASE_URL` (P
 
 ## After changing endpoints
 
-With the API running, regenerate the Postman collection so `postman/Airtech_ERP_API.postman_collection.json` stays in sync. If you add a new router tag, also add it to the `ORDER` list in `scripts/export_postman_collection.py`.
+Regenerate the Postman collection (with the API running, or with `--offline`) so `postman/Airtech_ERP_API.postman_collection.json` stays in sync. If you add a new router tag, also add it to the `ORDER` list in `scripts/export_postman_collection.py`. The first folder, "Demo: Enquiry to Delivery", is defined in `scripts/postman_demo.py` and mirrors the e2e test. The exporter fails if a demo route no longer exists, so keep the two in step.

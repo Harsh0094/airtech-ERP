@@ -14,7 +14,7 @@ class QuotationItemIn(BaseModel):
     unit: str = Field(default="Nos", max_length=60)
     rate: Decimal = Field(ge=0)
     rate_unit: str | None = Field(default=None, max_length=100)
-    duration: Decimal = Field(default=1, gt=0)
+    duration: Decimal = Field(default=Decimal("1"), gt=0)
     payment_terms: str | None = None
     billing_terms: str | None = None
     position: int = Field(default=1, ge=1)
