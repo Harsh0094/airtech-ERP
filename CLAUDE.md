@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Airtech ERP is a FastAPI + PostgreSQL backend for the sales and order workflow: customers → enquiries → follow-ups/meetings → quotations → PO/WO → SOR → Change Requests → delivery. It also covers notifications, dashboards, reports, admin configuration and attachments. All code lives in `backend/`. This repo has no frontend.
+Airtech ERP is a FastAPI + PostgreSQL backend for the sales and order workflow: customers → enquiries → follow-ups/meetings → quotations → PO/WO → SOR → Change Requests → delivery. It also covers notifications, dashboards, reports, admin configuration and attachments. The API lives in `backend/`. The web UI, in `frontend/` (React + Vite + TypeScript + Tailwind), covers the enquiry-to-delivery flow only.
 
 ## Source of truth: docs/
 
@@ -37,7 +37,7 @@ python scripts/export_postman_collection.py --offline  # same, from app.main, wi
 
 Tests live in `backend/tests/` and run with `pytest` from `backend/` (`pytest.ini` limits collection to `tests/`). Unit tests need no database: the `client_as` fixture in `tests/conftest.py` replaces the DB session with a recording fake and injects the user's role through dependency overrides. `test_e2e_enquiry_to_delivery.py` (marker `e2e`) needs real PostgreSQL. `tests/pg_server.py` starts a throwaway cluster with `initdb`/`pg_ctl` found via `PG_BIN`, `PATH` or the standard install folders, or it uses `TEST_DATABASE_URL`, which must point at a disposable database. The test is skipped when neither is available. Deselect it with `pytest -m "not e2e"`. Run a single test with `pytest path/to/test_file.py::test_name`. `test_auth_verification.py` is not a test: it is an interactive diagnostic that checks one user's password hash.
 
-Env keys are documented in `.env.example`; do not open `.env`. `DATABASE_URL` (PostgreSQL, psycopg driver) and `JWT_SECRET_KEY` are required. Optional keys are `JWT_ALGORITHM` (default HS256), `ACCESS_TOKEN_EXPIRE_MINUTES` and `ATTACHMENT_STORAGE_PATH` (default `uploads`).
+Env keys are documented in `.env.example`; do not open `.env`. `DATABASE_URL` (PostgreSQL, psycopg driver) and `JWT_SECRET_KEY` are required. Optional keys are `JWT_ALGORITHM` (default HS256), `ACCESS_TOKEN_EXPIRE_MINUTES`, `ATTACHMENT_STORAGE_PATH` (default `uploads`) and `CORS_ORIGINS` (a JSON list of allowed browser origins; default is the Vite dev server, `http://localhost:5173` and `http://127.0.0.1:5173`).
 
 ## Architecture
 
@@ -61,6 +61,26 @@ Env keys are documented in `.env.example`; do not open `.env`. `DATABASE_URL` (P
 - Report exports (XLSX via openpyxl, PDF via reportlab) are audited.
 - The attachment size limit is 15 MB.
 
+## Frontend
+
+Run these from `frontend/` (Node 20+). Details are in `frontend/README.md`.
+
+```powershell
+npm install
+npm run dev      # http://localhost:5173, calls the API at VITE_API_BASE_URL (default http://127.0.0.1:8000/api/v1)
+npm run build    # tsc -b type-check + production build; run it after every frontend change
+npm run lint     # oxlint
+```
+
+- **API calls.** All calls go through `apiFetch` in `src/api/client.ts`, with one typed module per feature in `src/api/`. Response and request shapes live in `src/api/types.ts`. When a backend schema or response changes, update the matching type.
+- **Allowed values.** `src/api/constants.ts` copies the backend `Literal`s: roles, enquiry types, categories and statuses, quotation statuses, channels and so on. The backend has no options endpoint, so when you change a `Literal` in a backend schema, change this file in the same commit. Keep the en dash in "Order Rejected – Sales Follow-up".
+- **Permissions.** The UI hides actions with the helpers in `src/lib/role.ts`, which mirror the role tuples in `app/api/v1/endpoints/*.py`. Keep the two in step; the backend remains the authority.
+- **Errors.** Show backend errors with `<ErrorBanner>`. `ApiError` already turns a string `detail`, a 422 array or an object `detail` into readable text.
+- **Session.** The token is kept in `sessionStorage`. A 401 or an expired JWT logs the user out.
+- **Derived values.** The unassigned queue, the SOR delivered and remaining quantities, and the quotation total preview are computed on the client (`src/lib/`). The backend does not return them.
+- **Assignee picker.** It uses `GET /auth/users`, which is restricted to Admin, Sales Manager and SDE.
+
 ## After changing endpoints
 
 Regenerate the Postman collection (with the API running, or with `--offline`) so `postman/Airtech_ERP_API.postman_collection.json` stays in sync. If you add a new router tag, also add it to the `ORDER` list in `scripts/export_postman_collection.py`. The first folder, "Demo: Enquiry to Delivery", is defined in `scripts/postman_demo.py` and mirrors the e2e test. The exporter fails if a demo route no longer exists, so keep the two in step.
+If the change affects a request or response the UI uses, update `frontend/src/api/` as well.

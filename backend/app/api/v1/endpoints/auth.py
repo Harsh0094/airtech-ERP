@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -11,12 +11,14 @@ from app.modules.auth.schemas import (
     RegisterRequest,
     TokenResponse,
     UserResponse,
+    UserRole,
 )
 
 from app.modules.auth.service import (
     get_user_by_email,
     register_user,
     get_user_by_id,
+    list_users,
 )
 
 from app.modules.auth.security import (
@@ -157,4 +159,28 @@ def get_me(
         "email": user["email"],
         "role": user["role"],
     }
-    
+
+
+# -------------------------
+# USER LIST
+# Allowed: roles that assign enquiries (PRD §6), so they can pick an owner.
+# Returns active users only.
+# -------------------------
+@router.get(
+    "/users",
+    response_model=list[UserResponse],
+)
+def get_users(
+    role: UserRole | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("Admin", "Sales Manager", "SDE")),
+):
+    return [
+        {
+            "user_id": str(user["user_id"]),
+            "name": user["name"],
+            "email": user["email"],
+            "role": user["role"],
+        }
+        for user in list_users(db=db, role=role)
+    ]

@@ -115,3 +115,28 @@ def get_user_by_id(
     )
 
     return result.mappings().first()
+
+
+def list_users(
+    db: Session,
+    role: str | None = None,
+):
+    """Active users, optionally filtered by role, for assignment pickers."""
+    query = text("""
+        SELECT
+            user_id,
+            name,
+            email,
+            role
+        FROM users
+        WHERE LOWER(status) = 'active'
+          AND (CAST(:role AS TEXT) IS NULL OR role = :role)
+        ORDER BY name
+    """)
+
+    result = db.execute(
+        query,
+        {"role": role},
+    )
+
+    return [dict(row) for row in result.mappings().all()]

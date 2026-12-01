@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     ATTACHMENT_STORAGE_PATH: str = "uploads"
+    # Browser origins allowed to call the API (the Vite dev server by default).
+    # In .env, give a JSON list: CORS_ORIGINS=["http://localhost:5173"]
+    CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     model_config = SettingsConfigDict(
         env_file=".env",

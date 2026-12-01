@@ -1,0 +1,86 @@
+// Allowed values copied from the backend Pydantic `Literal`s. The backend has no
+// options endpoint, so keep these in sync with:
+//   backend/app/modules/auth/schemas.py           (UserRole)
+//   backend/app/modules/enquiries/schemas.py      (EnquiryType, EnquiryCategory, EnquiryStatus)
+//   backend/app/modules/activities/schemas.py     (activity_type)
+//   backend/app/modules/quotations/schemas.py     (QuotationCategory, QuotationStatus, channel, tax_type)
+//   backend/app/modules/sales_orders/schemas.py   (document_type, SOR review decision)
+
+export const ROLES = [
+  'Admin',
+  'Sales',
+  'Sales Manager',
+  'SDE',
+  'Order / Store',
+  'Store Team',
+  'Accounts',
+] as const
+export type Role = (typeof ROLES)[number]
+
+export const ENQUIRY_TYPES = [
+  'New Client',
+  'Existing Client - Repeat Order',
+  'Maintenance Renewal',
+  'Service Query',
+] as const
+export type EnquiryType = (typeof ENQUIRY_TYPES)[number]
+
+export const ENQUIRY_CATEGORIES = ['Outright Sale', 'Rental', 'Airtime/Frequency', 'CAMC', 'NAMC'] as const
+export type EnquiryCategory = (typeof ENQUIRY_CATEGORIES)[number]
+
+// Note the en dash (U+2013) in "Order Rejected – Sales Follow-up".
+export const ENQUIRY_STATUSES = [
+  'New',
+  'Quotation in Progress',
+  'Quotation Sent',
+  'Follow-up',
+  'Customer Confirmed',
+  'PO Sent',
+  'On Hold',
+  'Lost',
+  'Won',
+  'Order Requested',
+  'Order Rejected – Sales Follow-up',
+  'Expired',
+] as const
+export type EnquiryStatus = (typeof ENQUIRY_STATUSES)[number]
+
+export const ACTIVITY_TYPES = ['Follow-up', 'Meeting', 'Site Visit'] as const
+export type ActivityType = (typeof ACTIVITY_TYPES)[number]
+
+export const QUOTATION_CATEGORIES = ['Outright Sale', 'Airtime/Frequency', 'Rental', 'CAMC', 'NAMC'] as const
+export type QuotationCategory = (typeof QUOTATION_CATEGORIES)[number]
+
+export const QUOTATION_STATUSES = [
+  'Draft',
+  'Pending Approval',
+  'Sent',
+  'Under Negotiation',
+  'Won',
+  'Lost',
+  'Expired',
+  'Superseded',
+  'Cancelled',
+] as const
+export type QuotationStatus = (typeof QUOTATION_STATUSES)[number]
+
+export const TAX_TYPES = ['GST', 'IGST'] as const
+export type TaxType = (typeof TAX_TYPES)[number]
+
+export const SENT_CHANNELS = ['Email', 'WhatsApp', 'Hand Delivery', 'Other'] as const
+export type SentChannel = (typeof SENT_CHANNELS)[number]
+
+export const PURCHASE_DOCUMENT_TYPES = ['PO', 'WO'] as const
+export type PurchaseDocumentType = (typeof PURCHASE_DOCUMENT_TYPES)[number]
+
+export const SOR_STATUSES = ['Pending Review', 'Approved', 'Rejected', 'Partially Delivered', 'Delivered'] as const
+export type SorStatus = (typeof SOR_STATUSES)[number]
+
+// Enquiry statuses from which a PO/WO and SOR may follow (DD-001 auto rules).
+export const ORDER_STAGE_STATUSES: readonly string[] = [
+  'Customer Confirmed',
+  'PO Sent',
+  'Order Requested',
+  'Order Rejected – Sales Follow-up',
+  'Won',
+]
