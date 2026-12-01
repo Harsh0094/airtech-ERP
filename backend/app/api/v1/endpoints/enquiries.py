@@ -75,7 +75,7 @@ def lost_cycles(enquiry_id: str, db: Session = Depends(get_db),
 
 # ==============================
 # CREATE ENQUIRY
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales, Sales Manager, SDE
 # ==============================
 
 @router.post(
@@ -87,7 +87,7 @@ def create_enquiry_endpoint(
     enquiry_data: EnquiryCreate,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales", "Sales Manager", "SDE")
     ),
 ):
     new_enquiry = create_enquiry(
@@ -101,7 +101,7 @@ def create_enquiry_endpoint(
 
 # ==============================
 # GET ALL ENQUIRIES
-# Allowed: Admin, Sales, Order / Store, Accounts, SDE
+# Allowed: Admin, Sales, Sales Manager, Order / Store, Accounts, SDE
 # ==============================
 
 @router.get(
@@ -114,6 +114,7 @@ def get_enquiries_endpoint(
         require_roles(
             "Admin",
             "Sales",
+            "Sales Manager",
             "Order / Store",
             "Accounts",
             "SDE",
@@ -125,7 +126,7 @@ def get_enquiries_endpoint(
 
 # ==============================
 # GET ENQUIRY BY ID
-# Allowed: Admin, Sales, Order / Store, Accounts, SDE
+# Allowed: Admin, Sales, Sales Manager, Order / Store, Accounts, SDE
 # ==============================
 
 @router.get(
@@ -139,6 +140,7 @@ def get_enquiry_by_id_endpoint(
         require_roles(
             "Admin",
             "Sales",
+            "Sales Manager",
             "Order / Store",
             "Accounts",
             "SDE",
@@ -162,7 +164,7 @@ def get_enquiry_by_id_endpoint(
 
 # ==============================
 # UPDATE ENQUIRY
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales, Sales Manager, SDE
 # Assignment cannot be changed through this endpoint.
 # ==============================
 
@@ -175,7 +177,7 @@ def update_enquiry_endpoint(
     enquiry_data: EnquiryUpdate,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales", "Sales Manager", "SDE")
     ),
 ):
     existing_enquiry = get_enquiry_by_id(
@@ -256,7 +258,7 @@ def assign_enquiry_endpoint(
 
 # ==============================
 # UPDATE ENQUIRY STATUS
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales, Sales Manager, SDE
 # ==============================
 
 @router.patch(
@@ -268,7 +270,7 @@ def update_enquiry_status_endpoint(
     status_data: EnquiryStatusUpdate,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales", "Sales Manager", "SDE")
     ),
 ):
     if get_enquiry_by_id(db, enquiry_id, current_user) is None:
@@ -296,7 +298,7 @@ def update_enquiry_status_endpoint(
 
 # ==============================
 # MARK ENQUIRY AS LOST
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales, Sales Manager, SDE
 # ==============================
 
 @router.patch(
@@ -308,7 +310,7 @@ def mark_enquiry_lost_endpoint(
     lost_data: EnquiryMarkLost,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales", "Sales Manager", "SDE")
     ),
 ):
     if get_enquiry_by_id(db, enquiry_id, current_user) is None:
@@ -339,7 +341,7 @@ def mark_enquiry_lost_endpoint(
 
 # ==============================
 # REOPEN LOST ENQUIRY
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales Manager
 # ==============================
 
 @router.patch(
@@ -380,7 +382,7 @@ def reopen_enquiry_endpoint(
 
 # ==============================
 # UPDATE ENQUIRY FOLLOW-UP
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales, Sales Manager, SDE
 # ==============================
 
 @router.patch(
@@ -392,7 +394,7 @@ def update_enquiry_follow_up_endpoint(
     follow_up_data: EnquiryFollowUpUpdate,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales", "Sales Manager", "SDE")
     ),
 ):
     if get_enquiry_by_id(db, enquiry_id, current_user) is None:

@@ -7,7 +7,7 @@ from app.modules.notifications import service
 from app.modules.notifications.schemas import NotificationPreferenceUpdate, NotificationReadUpdate
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
-ROLES = ("Admin", "Sales", "Sales Manager", "Order / Store", "Accounts", "SDE")
+ROLES = ("Admin", "Sales", "Sales Manager", "Order / Store", "Store Team", "Accounts", "SDE")
 
 
 @router.get("/")

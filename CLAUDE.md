@@ -33,7 +33,7 @@ python scripts/send_reminders.py             # daily follow-up reminder job (run
 python scripts/export_postman_collection.py  # regenerate postman/ collection from the running API's /openapi.json
 ```
 
-There is no pytest suite yet, and pytest is not in `requirements.txt`. Add it with the first tests. Run a single test with `pytest path/to/test_file.py::test_name`. `test_auth_verification.py` is not a test: it is an interactive diagnostic that checks one user's password hash.
+Tests live in `backend/tests/` and run with `pytest` from `backend/`. They need no database: `tests/conftest.py` replaces the DB session with a recording fake and injects the user's role through dependency overrides. Run a single test with `pytest path/to/test_file.py::test_name`. `test_auth_verification.py` is not a test: it is an interactive diagnostic that checks one user's password hash.
 
 Env keys are documented in `.env.example`; do not open `.env`. `DATABASE_URL` (PostgreSQL, psycopg driver) and `JWT_SECRET_KEY` are required. Optional keys are `JWT_ALGORITHM` (default HS256), `ACCESS_TOKEN_EXPIRE_MINUTES` and `ATTACHMENT_STORAGE_PATH` (default `uploads`).
 

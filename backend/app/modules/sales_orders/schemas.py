@@ -53,6 +53,8 @@ class SorReview(BaseModel):
     def require_rejection_detail(self):
         if self.decision == "Rejected" and (not self.rejection_category or not self.remarks or not self.remarks.strip()):
             raise ValueError("Rejection category and remarks are required")
+        if self.decision == "Rejected" and not any(item and item.strip() for item in self.affected_items):
+            raise ValueError("At least one affected item is required when rejecting an SOR")
         if self.decision == "Approved" and (self.rejection_category or self.affected_items):
             raise ValueError("Approval cannot include rejection details")
         return self

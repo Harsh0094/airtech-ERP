@@ -10,3 +10,5 @@ PyJWT
 python-multipart
 openpyxl
 reportlab
+pytest
+httpx

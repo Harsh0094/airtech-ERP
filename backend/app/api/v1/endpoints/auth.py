@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.modules.auth.dependencies import get_current_user_id
+from app.modules.auth.dependencies import get_current_user_id, require_roles
 
 
 
@@ -34,6 +34,7 @@ router = APIRouter(
 
 # -------------------------
 # REGISTER
+# Allowed: Admin only. Self-registration is not permitted (PRD §4).
 # -------------------------
 @router.post(
     "/register",
@@ -43,6 +44,7 @@ router = APIRouter(
 def register(
     register_data: RegisterRequest,
     db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("Admin")),
 ):
     # Hash the password before saving it
     hashed_password = hash_password(

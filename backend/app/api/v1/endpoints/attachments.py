@@ -7,7 +7,7 @@ from app.modules.auth.dependencies import require_roles
 from app.modules.attachments import service
 
 router = APIRouter(prefix="/attachments", tags=["Attachments"])
-ROLES = ("Admin", "Sales", "Sales Manager", "Order / Store", "Accounts", "SDE")
+ROLES = ("Admin", "Sales", "Sales Manager", "Order / Store", "Store Team", "Accounts", "SDE")
 
 
 @router.post("/{entity_type}/{entity_id}", status_code=201)

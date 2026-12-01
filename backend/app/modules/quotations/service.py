@@ -634,14 +634,21 @@ def update_draft(db, qid, payload, user):
 def confirm_sent(db, qid, payload, user):
     q = get_quotation(db, qid)
 
+    # A Draft must be submitted for approval first (Draft -> Pending Approval),
+    # so sending directly from Draft would skip the approval rules.
     if q["status"] not in (
-        "Draft",
         "Pending Approval",
         "Under Negotiation",
     ):
         raise HTTPException(
             status_code=409,
             detail="Quotation cannot be marked sent from current status",
+        )
+
+    if q["status"] == "Pending Approval" and q.get("approval_status") not in ("Approved", "Not Required"):
+        raise HTTPException(
+            status_code=409,
+            detail="A manager must approve the quotation before it can be sent",
         )
 
     sent = payload.sent_at or datetime.now(timezone.utc)
@@ -694,7 +701,7 @@ def confirm_sent(db, qid, payload, user):
                 updated_at=CURRENT_TIMESTAMP
             WHERE enquiry_id=:eid
               AND status IN (
-                  'Quotation In Progress',
+                  'Quotation in Progress',
                   'Follow-up'
               )
             """
