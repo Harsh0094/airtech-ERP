@@ -1,0 +1,181 @@
+
+from fastapi import APIRouter, Depends, HTTPException, Body
+from fastapi.responses import Response
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.db.session import get_db
+from app.modules.auth.dependencies import require_roles
+from app.modules.quotations.schemas import (
+    QuotationCreate,
+    QuotationDraftUpdate,
+    ApprovalDecision,
+    ApprovalRuleCreate,
+    SentConfirmation,
+    StatusChange,
+)
+from app.modules.quotations import service
+
+router = APIRouter(prefix='/quotations', tags=['Sales Quotations'])
+
+READ_ROLES = ('Admin', 'Sales', 'Sales Manager', 'Order / Store', 'Accounts', 'SDE')
+WRITE_ROLES = ('Admin', 'Sales', 'Sales Manager', 'SDE')
+APPROVER_ROLES = ('Admin', 'Sales Manager')
+
+
+def _assert_quote_access(db, quotation_id, user):
+    if user.get('role') != 'Sales':
+        return
+    visible = db.execute(text("""SELECT 1 FROM quotations q JOIN sales_enquiries e USING (enquiry_id)
+        WHERE q.quotation_id=:qid AND (e.created_by_user_id=:uid OR e.assigned_to_user_id=:uid)"""),
+        {'qid': str(quotation_id), 'uid': str(user['user_id'])}).scalar_one_or_none()
+    if not visible:
+        raise HTTPException(404, 'Quotation not found')
+
+
+@router.post('/', status_code=201)
+def create(
+    payload: QuotationCreate,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    return service.create_quotation(db, payload, user)
+
+
+@router.get('/approval-rules')
+def list_approval_rules(db: Session = Depends(get_db), user: dict = Depends(require_roles('Admin'))):
+    return service.list_approval_rules(db)
+
+
+@router.post('/approval-rules', status_code=201)
+def create_approval_rule(payload: ApprovalRuleCreate, db: Session = Depends(get_db), user: dict = Depends(require_roles('Admin'))):
+    return service.save_approval_rule(db, payload, actor=user)
+
+
+@router.put('/approval-rules/{rule_id}')
+def update_approval_rule(rule_id: str, payload: ApprovalRuleCreate, db: Session = Depends(get_db), user: dict = Depends(require_roles('Admin'))):
+    return service.save_approval_rule(db, payload, rule_id, user)
+
+
+@router.delete('/approval-rules/{rule_id}')
+def disable_approval_rule(rule_id: str, db: Session = Depends(get_db), user: dict = Depends(require_roles('Admin'))):
+    result = service.disable_approval_rule(db, rule_id, user)
+    if not result:
+        raise HTTPException(404, 'Approval rule not found')
+    return result
+
+
+@router.get('/')
+def list_quotes(
+    enquiry_id: str | None = None,
+    status: str | None = None,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*READ_ROLES)),
+):
+    return service.list_quotations(db, enquiry_id, status, user)
+
+
+@router.get('/{quotation_id}')
+def get_quote(
+    quotation_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*READ_ROLES)),
+):
+    _assert_quote_access(db, quotation_id, user)
+    return service.get_quotation(db, quotation_id)
+
+
+@router.patch('/{quotation_id}')
+def edit_draft(
+    quotation_id: str,
+    payload: QuotationDraftUpdate,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    _assert_quote_access(db, quotation_id, user)
+    return service.update_draft(db, quotation_id, payload, user)
+
+
+@router.post('/{quotation_id}/sent')
+def sent(
+    quotation_id: str,
+    payload: SentConfirmation,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    _assert_quote_access(db, quotation_id, user)
+    return service.confirm_sent(db, quotation_id, payload, user)
+
+
+@router.post('/{quotation_id}/status')
+def status_change(
+    quotation_id: str,
+    payload: StatusChange,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    _assert_quote_access(db, quotation_id, user)
+    return service.change_status(db, quotation_id, payload, user)
+
+
+@router.post('/{quotation_id}/approval')
+def approval_decision(
+    quotation_id: str,
+    payload: ApprovalDecision,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*APPROVER_ROLES)),
+):
+    return service.decide_approval(db, quotation_id, payload, user)
+
+
+@router.post('/{quotation_id}/revision')
+def revision(
+    quotation_id: str,
+    revision_reason: str | None = Body(default=None),
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    _assert_quote_access(db, quotation_id, user)
+    return service.create_revision(
+        db,
+        quotation_id,
+        user,
+        revision_reason,
+    )
+
+
+@router.get('/{quotation_id}/history')
+def history(
+    quotation_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*READ_ROLES)),
+):
+    _assert_quote_access(db, quotation_id, user)
+    return service.history(db, quotation_id)
+
+
+@router.get('/{quotation_id}/pdf')
+def pdf(
+    quotation_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*READ_ROLES)),
+):
+    _assert_quote_access(db, quotation_id, user)
+    try:
+        from app.modules.quotations.pdf_service import generate_quotation_pdf
+
+        data = generate_quotation_pdf(quotation_id)
+
+        return Response(
+            data.getvalue(),
+            media_type='application/pdf',
+            headers={
+                'Content-Disposition': f'inline; filename="{quotation_id}.pdf"'
+            },
+        )
+
+    except ImportError as exc:
+        raise HTTPException(
+            503,
+            detail=f'PDF dependencies are not installed: {exc}',
+        )

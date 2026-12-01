@@ -240,22 +240,10 @@ class EnquiryMarkLost(BaseModel):
 
         return value
 
-    @field_validator("remarks")
-    @classmethod
-    def validate_minimum_150_words(cls, value):
-        word_count = len(value.split())
-
-        if word_count < 150:
-            raise ValueError(
-                f"Lost remark must contain at least 150 words. "
-                f"Current word count: {word_count}"
-            )
-
-        return value
-
-
 class EnquiryReopen(BaseModel):
     reopen_note: str
+    assignment: Literal["Restore Previous Owner", "Assign New", "Leave Unassigned"] = "Restore Previous Owner"
+    assigned_to_user_id: UUID | None = None
 
     @field_validator("reopen_note")
     @classmethod
@@ -266,6 +254,14 @@ class EnquiryReopen(BaseModel):
             raise ValueError("Reopening note is mandatory")
 
         return value
+
+    @model_validator(mode="after")
+    def validate_reopen_assignment(self):
+        if self.assignment == "Assign New" and self.assigned_to_user_id is None:
+            raise ValueError("assigned_to_user_id is required when assigning a new owner")
+        if self.assignment != "Assign New" and self.assigned_to_user_id is not None:
+            raise ValueError("assigned_to_user_id is only allowed when assignment is Assign New")
+        return self
 
 
 # ==============================

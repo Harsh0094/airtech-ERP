@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.enquiries.utils import generate_enquiry_number
+from app.modules.notifications.service import notify
 
 
 def create_enquiry(db: Session, enquiry_data: dict, current_user: dict):
@@ -78,40 +79,55 @@ def create_enquiry(db: Session, enquiry_data: dict, current_user: dict):
         "enquiry_id": enquiry_id,
         "enquiry_number": enquiry_number,
         "created_by_user_id": current_user["user_id"],
-        "created_by_name": current_user.get("full_name"),
+        "created_by_name": current_user.get("full_name") or current_user.get("name"),
     }
 
     result = db.execute(query, values)
     new_enquiry = result.mappings().first()
+
+    recipients = db.execute(text("""SELECT user_id FROM users WHERE role IN ('Admin','Sales Manager')
+        AND lower(status)='active'""")).scalars()
+    for user_id in recipients:
+        notify(db, user_id, "assignment", "New enquiry in assignment queue",
+               f"Enquiry {enquiry_number} is waiting for assignment.", "enquiry", enquiry_id)
 
     db.commit()
 
     return new_enquiry
 
 
-def get_enquiries(db: Session):
-    query = text("""
+def get_enquiries(db: Session, current_user=None):
+    scope = ""
+    params = {}
+    if current_user and current_user.get("role") == "Sales":
+        scope = "WHERE created_by_user_id=:user_id OR assigned_to_user_id=:user_id"
+        params["user_id"] = str(current_user["user_id"])
+    query = text(f"""
         SELECT *
         FROM sales_enquiries
+        {scope}
         ORDER BY created_at DESC
     """)
 
-    result = db.execute(query)
+    result = db.execute(query, params)
 
     return result.mappings().all()
 
 
-def get_enquiry_by_id(db: Session, enquiry_id: str):
-    query = text("""
+def get_enquiry_by_id(db: Session, enquiry_id: str, current_user=None):
+    scope = ""
+    params = {"enquiry_id": enquiry_id}
+    if current_user and current_user.get("role") == "Sales":
+        scope = "AND (created_by_user_id=:user_id OR assigned_to_user_id=:user_id)"
+        params["user_id"] = str(current_user["user_id"])
+    query = text(f"""
         SELECT *
         FROM sales_enquiries
         WHERE enquiry_id = :enquiry_id
+        {scope}
     """)
 
-    result = db.execute(
-        query,
-        {"enquiry_id": enquiry_id},
-    )
+    result = db.execute(query, params)
 
     return result.mappings().first()
 
@@ -187,7 +203,7 @@ def update_enquiry(db: Session, enquiry_id: str, enquiry_data: dict):
     return updated_enquiry
 
 
-def assign_enquiry(db, enquiry_id, assigned_to_user_id):
+def assign_enquiry(db, enquiry_id, assigned_to_user_id, current_user=None):
     # Check if enquiry exists
     enquiry = get_enquiry_by_id(db, enquiry_id)
 
@@ -230,6 +246,18 @@ def assign_enquiry(db, enquiry_id, assigned_to_user_id):
             "enquiry_id": enquiry_id,
         },
     ).fetchone()
+
+    db.execute(text("""INSERT INTO sales_enquiry_assignment_history
+        (assignment_event_id,enquiry_id,previous_owner_id,new_owner_id,assigned_by_user_id,assigned_at)
+        VALUES (:event,:enquiry,:previous,:new,:actor,CURRENT_TIMESTAMP)"""), {
+        "event": str(uuid4()), "enquiry": str(enquiry_id),
+        "previous": str(enquiry.assigned_to_user_id) if enquiry.assigned_to_user_id else None,
+        "new": str(assigned_to_user_id),
+        "actor": str(current_user["user_id"]) if current_user else str(assigned_to_user_id),
+    })
+
+    notify(db, assigned_to_user_id, "assignment", "Enquiry assigned to you",
+           f"Enquiry {enquiry.enquiry_number} has been assigned to you.", "enquiry", enquiry_id)
 
     db.commit()
 
@@ -385,15 +413,8 @@ def mark_enquiry_lost(
     if not lost_reason_details or not lost_reason_details.strip():
         return None, "Lost reason details are mandatory"
 
-    # Validate minimum 150 words
-    word_count = len(remarks.split())
-
-    if word_count < 150:
-        return (
-            None,
-            f"Lost remark must contain at least 150 words. "
-            f"Current word count: {word_count}",
-        )
+    if not remarks or not remarks.strip():
+        return None, "Lost remarks are mandatory"
 
     query = text("""
         UPDATE sales_enquiries
@@ -421,6 +442,14 @@ def mark_enquiry_lost(
 
     updated_enquiry = result.mappings().first()
 
+    db.execute(text("""INSERT INTO sales_enquiry_lost_cycles
+        (lost_cycle_id,enquiry_id,lost_reason,lost_reason_details,lost_remarks,lost_at,lost_by_user_id)
+        VALUES (:id,:enquiry_id,:reason,:details,:remarks,:lost_at,:actor)"""), {
+        "id": str(uuid4()), "enquiry_id": enquiry_id, "reason": lost_reason,
+        "details": lost_reason_details.strip(), "remarks": remarks.strip(),
+        "lost_at": updated_enquiry["lost_at"], "actor": str(current_user["user_id"]),
+    })
+
     db.commit()
 
     return updated_enquiry, None
@@ -431,6 +460,8 @@ def reopen_enquiry(
     enquiry_id,
     reopen_note,
     current_user,
+    assignment="Restore Previous Owner",
+    assigned_to_user_id=None,
 ):
     enquiry = get_enquiry_by_id(db, enquiry_id)
 
@@ -443,12 +474,25 @@ def reopen_enquiry(
     if not reopen_note or not reopen_note.strip():
         return None, "Reopening note is mandatory"
 
+    owner_id = enquiry.assigned_to_user_id
+    owner_name = enquiry.assigned_to_name
+    if assignment == "Leave Unassigned":
+        owner_id, owner_name = None, None
+    elif assignment == "Assign New":
+        assignee = db.execute(text("SELECT user_id,name,status FROM users WHERE user_id=:id"),
+                              {"id": str(assigned_to_user_id)}).mappings().first()
+        if not assignee or str(assignee["status"]).lower() != "active":
+            return None, "Assigned user not found or inactive"
+        owner_id, owner_name = assignee["user_id"], assignee["name"]
+
     query = text("""
         UPDATE sales_enquiries
         SET status = 'New',
             reopen_note = :reopen_note,
             reopened_at = CURRENT_TIMESTAMP,
             reopened_by_user_id = :reopened_by_user_id,
+            assigned_to_user_id = :assigned_to_user_id,
+            assigned_to_name = :assigned_to_name,
             updated_at = CURRENT_TIMESTAMP
         WHERE enquiry_id = :enquiry_id
         RETURNING *
@@ -460,14 +504,81 @@ def reopen_enquiry(
             "enquiry_id": enquiry_id,
             "reopen_note": reopen_note.strip(),
             "reopened_by_user_id": current_user["user_id"],
+            "assigned_to_user_id": owner_id,
+            "assigned_to_name": owner_name,
         },
     )
 
     reopened_enquiry = result.mappings().first()
 
+    if str(enquiry.assigned_to_user_id or "") != str(owner_id or ""):
+        db.execute(text("""INSERT INTO sales_enquiry_assignment_history
+            (assignment_event_id,enquiry_id,previous_owner_id,new_owner_id,assigned_by_user_id,assigned_at)
+            VALUES (:event,:enquiry,:previous,:new,:actor,CURRENT_TIMESTAMP)"""), {
+            "event": str(uuid4()), "enquiry": str(enquiry_id),
+            "previous": str(enquiry.assigned_to_user_id) if enquiry.assigned_to_user_id else None,
+            "new": str(owner_id) if owner_id else None,
+            "actor": str(current_user["user_id"]),
+        })
+    if owner_id:
+        notify(db, owner_id, "assignment", "Lost enquiry reopened",
+               f"Enquiry {enquiry.enquiry_number} was reopened and assigned to you.", "enquiry", enquiry_id)
+
+    db.execute(text("""UPDATE sales_enquiry_lost_cycles
+        SET reopened_at=CURRENT_TIMESTAMP,reopened_by_user_id=:actor,reopen_reason=:reason
+        WHERE lost_cycle_id=(SELECT lost_cycle_id FROM sales_enquiry_lost_cycles
+            WHERE enquiry_id=:enquiry_id AND reopened_at IS NULL
+            ORDER BY lost_at DESC LIMIT 1)"""), {
+        "actor": str(current_user["user_id"]), "reason": reopen_note.strip(), "enquiry_id": enquiry_id,
+    })
+
     db.commit()
 
     return reopened_enquiry, None
+
+
+def get_lost_enquiries(db, lost_from=None, lost_to=None, reason=None, employee_id=None, customer=None,
+                       current_user=None, amount_min=None, amount_max=None):
+    clauses = ["e.status='Lost'"]
+    params = {}
+    if lost_from:
+        clauses.append("e.lost_at >= :lost_from"); params["lost_from"] = lost_from
+    if lost_to:
+        clauses.append("e.lost_at < :lost_to"); params["lost_to"] = lost_to
+    if reason:
+        clauses.append("e.lost_reason=:reason"); params["reason"] = reason
+    if employee_id:
+        clauses.append("e.assigned_to_user_id=:employee_id"); params["employee_id"] = str(employee_id)
+    if customer:
+        clauses.append("(e.customer_name ILIKE :customer OR e.company_name ILIKE :customer)")
+        params["customer"] = f"%{customer}%"
+    if amount_min is not None:
+        clauses.append("COALESCE(q.amount,0)>=:amount_min"); params["amount_min"] = amount_min
+    if amount_max is not None:
+        clauses.append("COALESCE(q.amount,0)<=:amount_max"); params["amount_max"] = amount_max
+    if current_user and current_user.get("role") == "Sales":
+        clauses.append("(e.created_by_user_id=:access_user OR e.assigned_to_user_id=:access_user)")
+        params["access_user"] = str(current_user["user_id"])
+    return [dict(row) for row in db.execute(text("""SELECT e.enquiry_id,e.enquiry_number,e.customer_name,
+        e.company_name,e.lost_reason,e.lost_at,e.assigned_to_user_id,e.assigned_to_name,e.remarks AS lost_remarks,
+        COALESCE(q.amount,0) AS quotation_amount,a.last_activity
+        FROM sales_enquiries e
+        LEFT JOIN LATERAL (SELECT MAX(total_amount) AS amount FROM quotations WHERE enquiry_id=e.enquiry_id) q ON TRUE
+        LEFT JOIN LATERAL (SELECT MAX(created_at) AS last_activity FROM sales_activities WHERE enquiry_id=e.enquiry_id) a ON TRUE
+        WHERE """ + " AND ".join(clauses) + " ORDER BY e.lost_at DESC"), params).mappings()]
+
+
+def enquiry_assignment_history(db, enquiry_id):
+    return [dict(row) for row in db.execute(text("""SELECT previous_owner_id,new_owner_id,assigned_by_user_id,assigned_at
+        FROM sales_enquiry_assignment_history WHERE enquiry_id=:id ORDER BY assigned_at"""),
+        {"id": str(enquiry_id)}).mappings()]
+
+
+def enquiry_lost_cycles(db, enquiry_id):
+    return [dict(row) for row in db.execute(text("""SELECT lost_reason,lost_reason_details,lost_remarks,lost_at,
+        lost_by_user_id,reopened_at,reopened_by_user_id,reopen_reason
+        FROM sales_enquiry_lost_cycles WHERE enquiry_id=:id ORDER BY lost_at"""),
+        {"id": str(enquiry_id)}).mappings()]
 
 
 def update_enquiry_follow_up(

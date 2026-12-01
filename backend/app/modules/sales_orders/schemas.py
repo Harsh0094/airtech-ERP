@@ -1,0 +1,100 @@
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field, model_validator
+
+
+class PurchaseDocumentCreate(BaseModel):
+    enquiry_id: UUID
+    customer_id: UUID | None = None
+    quotation_id: UUID | None = None
+    document_type: Literal["PO", "WO"]
+    document_number: str = Field(min_length=1, max_length=120)
+    document_date: date | None = None
+    amount: Decimal | None = Field(default=None, ge=0)
+    notes: str | None = None
+
+
+class PurchaseDocumentAmendment(BaseModel):
+    amendment_number: str = Field(min_length=1, max_length=120)
+    amendment_date: date
+    details: str = Field(min_length=1, max_length=5000)
+    impact_notes: str | None = None
+
+
+class SorItem(BaseModel):
+    description: str = Field(min_length=1, max_length=1000)
+    product_code: str | None = None
+    quantity: Decimal = Field(gt=0)
+    unit: str = "Nos"
+    rate: Decimal = Field(ge=0)
+
+
+class SorCreate(BaseModel):
+    enquiry_id: UUID
+    customer_id: UUID | None = None
+    purchase_document_id: UUID
+    quotation_id: UUID
+    previous_sor_id: UUID | None = None
+    change_request_id: UUID | None = None
+    items: list[SorItem] = Field(min_length=1)
+    notes: str | None = None
+
+
+class SorReview(BaseModel):
+    decision: Literal["Approved", "Rejected"]
+    rejection_category: str | None = Field(default=None, max_length=120)
+    remarks: str | None = None
+    affected_items: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def require_rejection_detail(self):
+        if self.decision == "Rejected" and (not self.rejection_category or not self.remarks or not self.remarks.strip()):
+            raise ValueError("Rejection category and remarks are required")
+        if self.decision == "Approved" and (self.rejection_category or self.affected_items):
+            raise ValueError("Approval cannot include rejection details")
+        return self
+
+
+class ChangeRequestCreate(BaseModel):
+    enquiry_id: UUID
+    previous_sor_id: UUID
+    category: Literal["Operational", "Commercial"]
+    details: str = Field(min_length=1, max_length=5000)
+    attachment_refs: list[str] = Field(default_factory=list)
+
+
+class ChangeRequestDecision(BaseModel):
+    decision: Literal["Approved", "Rejected", "Clarification"]
+    remarks: str | None = None
+
+    @model_validator(mode="after")
+    def require_reason(self):
+        if self.decision == "Rejected" and (not self.remarks or not self.remarks.strip()):
+            raise ValueError("A rejection reason is required")
+        return self
+
+
+class ChangeRequestResponse(BaseModel):
+    response: str = Field(min_length=1, max_length=5000)
+
+
+class DeliveryCreate(BaseModel):
+    delivered_at: date
+    quantities: dict[str, Decimal]
+    remarks: str | None = None
+    attachment_refs: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def positive_quantities(self):
+        if not self.quantities or any(q <= 0 for q in self.quantities.values()):
+            raise ValueError("Delivery quantities must be positive")
+        return self
+
+
+class OrderProgressUpdate(BaseModel):
+    milestone: str = Field(min_length=1, max_length=160)
+    status: str = Field(min_length=1, max_length=100)
+    details: str | None = Field(default=None, max_length=5000)

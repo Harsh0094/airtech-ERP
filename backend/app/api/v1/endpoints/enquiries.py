@@ -1,4 +1,7 @@
 
+from datetime import datetime
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -19,6 +22,9 @@ from app.modules.enquiries.schemas import (
 from app.modules.enquiries.service import (
     create_enquiry,
     get_enquiries,
+    get_lost_enquiries,
+    enquiry_assignment_history,
+    enquiry_lost_cycles,
     get_enquiry_by_id,
     update_enquiry,
     assign_enquiry,
@@ -33,6 +39,38 @@ router = APIRouter(
     prefix="/enquiries",
     tags=["Sales Enquiries"],
 )
+
+
+@router.get("/lost")
+def list_lost_enquiries(
+    lost_from: datetime | None = None,
+    lost_to: datetime | None = None,
+    reason: str | None = None,
+    employee_id: str | None = None,
+    customer: str | None = None,
+    amount_min: Decimal | None = None,
+    amount_max: Decimal | None = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("Admin", "Sales", "Sales Manager", "SDE")),
+):
+    return get_lost_enquiries(db, lost_from, lost_to, reason, employee_id, customer,
+                              current_user, amount_min, amount_max)
+
+
+@router.get("/{enquiry_id}/assignment-history")
+def assignment_history(enquiry_id: str, db: Session = Depends(get_db),
+                       current_user: dict = Depends(require_roles("Admin", "Sales", "Sales Manager", "SDE"))):
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    return enquiry_assignment_history(db, enquiry_id)
+
+
+@router.get("/{enquiry_id}/lost-cycles")
+def lost_cycles(enquiry_id: str, db: Session = Depends(get_db),
+                current_user: dict = Depends(require_roles("Admin", "Sales", "Sales Manager", "SDE"))):
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    return enquiry_lost_cycles(db, enquiry_id)
 
 
 # ==============================
@@ -82,7 +120,7 @@ def get_enquiries_endpoint(
         )
     ),
 ):
-    return get_enquiries(db=db)
+    return get_enquiries(db=db, current_user=current_user)
 
 
 # ==============================
@@ -110,6 +148,7 @@ def get_enquiry_by_id_endpoint(
     enquiry = get_enquiry_by_id(
         db=db,
         enquiry_id=enquiry_id,
+        current_user=current_user,
     )
 
     if enquiry is None:
@@ -142,6 +181,7 @@ def update_enquiry_endpoint(
     existing_enquiry = get_enquiry_by_id(
         db=db,
         enquiry_id=enquiry_id,
+        current_user=current_user,
     )
 
     if existing_enquiry is None:
@@ -182,6 +222,7 @@ def assign_enquiry_endpoint(
         db=db,
         enquiry_id=enquiry_id,
         assigned_to_user_id=assignment_data.assigned_to_user_id,
+        current_user=current_user,
     )
 
     if error:
@@ -230,6 +271,8 @@ def update_enquiry_status_endpoint(
         require_roles("Admin", "Sales", "SDE")
     ),
 ):
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Enquiry not found")
     result, error = update_enquiry_status(
         db=db,
         enquiry_id=enquiry_id,
@@ -268,6 +311,8 @@ def mark_enquiry_lost_endpoint(
         require_roles("Admin", "Sales", "SDE")
     ),
 ):
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Enquiry not found")
     result, error = mark_enquiry_lost(
         db=db,
         enquiry_id=enquiry_id,
@@ -306,13 +351,15 @@ def reopen_enquiry_endpoint(
     reopen_data: EnquiryReopen,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales Manager")
     ),
 ):
     result, error = reopen_enquiry(
         db=db,
         enquiry_id=enquiry_id,
         reopen_note=reopen_data.reopen_note,
+        assignment=reopen_data.assignment,
+        assigned_to_user_id=reopen_data.assigned_to_user_id,
         current_user=current_user,
     )
 
@@ -348,6 +395,8 @@ def update_enquiry_follow_up_endpoint(
         require_roles("Admin", "Sales", "SDE")
     ),
 ):
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Enquiry not found")
     result, error = update_enquiry_follow_up(
         db=db,
         enquiry_id=enquiry_id,
