@@ -458,3 +458,80 @@ export interface OrderHistoryRow {
   after_data: unknown
   reason: string | null
 }
+
+// ---- Product master (DD-010) ---------------------------------------------------
+
+export type RentalPeriodUnit = 'day' | 'week' | 'month' | 'year'
+
+export interface Product {
+  product_id: string
+  category_id: string
+  category: string | null
+  product_code: string
+  brand: string | null
+  model_number: string | null
+  name: string
+  description: string | null
+  unit: string | null
+  sale_price: number | null
+  rental_price: number | null
+  rental_period_unit: RentalPeriodUnit | null
+  gst_rate: number | null
+  active: boolean
+  sale_price_missing: boolean
+  rental_price_missing: boolean
+  created_at: ISODateTime | null
+  updated_at: ISODateTime | null
+}
+
+export interface ProductPage {
+  items: Product[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface ProductCategory {
+  category_id: string
+  name: string
+  active: boolean
+}
+
+export interface ProductInput {
+  category_id: string
+  brand: string
+  model_number: string
+  name: string
+  description: string | null
+  unit: string
+  sale_price: number | null
+  rental_price: number | null
+  rental_period_unit: RentalPeriodUnit
+  gst_rate: number
+}
+
+export interface ProductImportRow {
+  row: number
+  status: 'create' | 'update' | 'error'
+  brand: string | null
+  model_number: string | null
+  name: string | null
+  errors: string[]
+}
+
+export interface ProductImportResult {
+  dry_run: boolean
+  saved: boolean
+  summary: { create: number; update: number; error: number }
+  rows: ProductImportRow[]
+}
+
+export interface ProductHistoryEntry {
+  event_id: string
+  action: string
+  actor_id: string
+  actor_name: string | null
+  occurred_at: ISODateTime
+  before_data: Record<string, unknown> | null
+  after_data: Record<string, unknown>
+}

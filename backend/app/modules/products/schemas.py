@@ -1,0 +1,90 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+RentalPeriodUnit = Literal["day", "week", "month", "year"]
+RENTAL_PERIOD_UNITS = ("day", "week", "month", "year")
+
+
+class ProductCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    category_id: str = Field(min_length=1)
+    brand: str = Field(min_length=1, max_length=100)
+    model_number: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=255)
+    description: str | None = None
+    product_code: str | None = Field(default=None, max_length=100)
+    unit: str = Field(default="Nos", min_length=1, max_length=30)
+    # Prices may be blank: the product is saved as "price missing" (DD-010).
+    sale_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    rental_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    rental_period_unit: RentalPeriodUnit = "month"
+    gst_rate: Decimal = Field(default=Decimal("18"), ge=0, le=28)
+
+
+class ProductUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    category_id: str | None = Field(default=None, min_length=1)
+    brand: str | None = Field(default=None, min_length=1, max_length=100)
+    model_number: str | None = Field(default=None, min_length=1, max_length=100)
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
+    unit: str | None = Field(default=None, min_length=1, max_length=30)
+    sale_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    rental_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    rental_period_unit: RentalPeriodUnit | None = None
+    gst_rate: Decimal | None = Field(default=None, ge=0, le=28)
+
+
+class ProductResponse(BaseModel):
+    product_id: str
+    category_id: str
+    category: str | None = None
+    product_code: str
+    brand: str | None = None
+    model_number: str | None = None
+    name: str
+    description: str | None = None
+    unit: str | None = None
+    sale_price: float | None = None
+    rental_price: float | None = None
+    rental_period_unit: str | None = None
+    gst_rate: float | None = None
+    active: bool
+    sale_price_missing: bool
+    rental_price_missing: bool
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class ProductPage(BaseModel):
+    items: list[ProductResponse]
+    total: int
+    page: int
+    page_size: int
+
+
+class CategoryResponse(BaseModel):
+    category_id: str
+    name: str
+    active: bool
+
+
+class ImportRowResult(BaseModel):
+    row: int
+    status: Literal["create", "update", "error"]
+    brand: str | None = None
+    model_number: str | None = None
+    name: str | None = None
+    errors: list[str] = []
+
+
+class ImportResult(BaseModel):
+    dry_run: bool
+    saved: bool
+    summary: dict[str, int]
+    rows: list[ImportRowResult]

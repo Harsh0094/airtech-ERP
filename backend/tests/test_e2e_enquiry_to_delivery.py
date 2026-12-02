@@ -58,7 +58,8 @@ def _audit_rows(database_url, record_id):
 
 
 def _setup_users(client, database_url, run):
-    """Create the first Admin out of band, then a Sales Manager, a Sales and a Store Team user."""
+    """Create the first Admin out of band, then a Sales Manager, a Sales, a Store Team and a
+    Store Manager user."""
     admin_email = f"admin-{run}@example.com"
     assert create_admin(database_url, "Demo Admin", admin_email, PASSWORD)
 
@@ -68,7 +69,8 @@ def _setup_users(client, database_url, run):
 
     admin = login(admin_email)
     users = {"admin": {"id": _ok(client.get(f"{API}/auth/me", headers=admin))["user_id"], "headers": admin}}
-    for key, role in (("manager", "Sales Manager"), ("sales", "Sales"), ("store", "Store Team")):
+    for key, role in (("manager", "Sales Manager"), ("sales", "Sales"), ("store", "Store Team"),
+                      ("store_manager", "Store Manager")):
         email = f"{key}-{run}@example.com"
         created = _ok(client.post(f"{API}/auth/register", headers=admin, json={
             "name": f"Demo {role}", "email": email, "password": PASSWORD, "role": role}), 201)
@@ -583,3 +585,56 @@ def test_user_created_by_old_backend_can_log_in(e2e_client, e2e_database_url):
     token = _ok(e2e_client.post(f"{API}/auth/login", json={"email": email, "password": OLD_PASSWORD}))
     assert token["access_token"]
     assert e2e_client.post(f"{API}/auth/login", json={"email": email, "password": "wrong"}).status_code == 401
+
+
+def test_store_manager_manages_products(e2e_client, e2e_database_url):
+    """DD-010: Store Manager creates, edits, deactivates and imports products, and every
+    change is audited. Sales gets 403 on product routes."""
+    import io
+    from openpyxl import Workbook
+    from app.modules.products.service import COLUMNS
+
+    client, run = e2e_client, uuid4().hex[:8]
+    users = _setup_users(client, e2e_database_url, run)
+    store_manager, sales = users["store_manager"]["headers"], users["sales"]["headers"]
+
+    categories = _ok(client.get(f"{API}/products/categories", headers=store_manager))
+    handset = next(c["category_id"] for c in categories if c["name"] == "Handset")
+    body = {"category_id": handset, "brand": "Kenwood", "model_number": f"K90T-{run}", "name": "Kenwood K90T"}
+    assert client.post(f"{API}/products", headers=sales, json=body).status_code == 403
+    assert client.get(f"{API}/products", headers=sales).status_code == 403
+
+    product = _ok(client.post(f"{API}/products", headers=store_manager, json=body), 201)
+    assert product["sale_price_missing"] and product["gst_rate"] == 18
+    assert client.post(f"{API}/products", headers=store_manager, json=body).status_code == 409
+    pid = product["product_id"]
+    assert _ok(client.patch(f"{API}/products/{pid}", headers=store_manager, json={"sale_price": 12500}))["sale_price"] == 12500
+    assert _ok(client.post(f"{API}/products/{pid}/deactivate", headers=store_manager))["active"] is False
+    found = _ok(client.get(f"{API}/products", headers=store_manager, params={"q": run, "active": False}))
+    assert [p["product_id"] for p in found["items"]] == [pid]
+
+    # Import: upsert the existing product by brand + model (case-insensitive) and create a new one.
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(COLUMNS)
+    sheet.append(["Handset", "KENWOOD", f"k90t-{run}", "Kenwood K90T", None, None, None, 900, None, None, "Yes"])
+    sheet.append(["Handset", "Motorola", f"R7-{run}", "Motorola R7", None, None, None, None, None, None, None])
+    data = io.BytesIO()
+    workbook.save(data)
+
+    def upload(dry_run):
+        return _ok(client.post(f"{API}/products/import", headers=store_manager, params={"dry_run": dry_run},
+                               files={"file": ("p.xlsx", data.getvalue(), "application/octet-stream")}))
+
+    assert upload(True)["summary"] == {"create": 1, "update": 1, "error": 0}
+    assert _ok(client.get(f"{API}/products/{pid}", headers=store_manager))["rental_price"] is None  # dry run
+    result = upload(False)
+    assert result["saved"]
+    updated = _ok(client.get(f"{API}/products/{pid}", headers=store_manager))
+    assert (updated["brand"], updated["sale_price"], updated["rental_price"], updated["active"]) == (
+        "Kenwood", 12500, 900, True)  # blank sale_price kept, stored casing kept
+    history = _ok(client.get(f"{API}/products/{pid}/history", headers=store_manager))
+    assert [h["action"] for h in history] == ["imported_update", "deactivated", "updated", "created"]
+    assert history[2]["before_data"] == {"sale_price": None} and history[2]["actor_name"] == "Demo Store Manager"
+    # Idempotent: a second import changes nothing and creates no duplicate.
+    assert upload(True)["summary"] == {"create": 0, "update": 2, "error": 0}

@@ -12,6 +12,7 @@ from app.api.v1.endpoints.dashboard import router as dashboard_router
 from app.api.v1.endpoints.configuration import router as configuration_router
 from app.api.v1.endpoints.reports import router as reports_router
 from app.api.v1.endpoints.attachments import router as attachments_router
+from app.api.v1.endpoints.products import router as products_router
 
 
 api_router = APIRouter()
@@ -28,3 +29,4 @@ api_router.include_router(dashboard_router)
 api_router.include_router(configuration_router)
 api_router.include_router(reports_router)
 api_router.include_router(attachments_router)
+api_router.include_router(products_router)

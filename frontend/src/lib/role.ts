@@ -13,7 +13,10 @@ export const canWriteQuotation = has(['Admin', 'Sales', 'Sales Manager', 'SDE'])
 export const canApproveQuotation = has(['Admin', 'Sales Manager'])
 export const canCreateOrders = has(['Admin', 'Sales', 'Sales Manager'])
 export const canReviewSor = has(['Admin', 'Order / Store', 'Store Team'])
+// Product master: Store Manager and Admin only (DD-010, endpoints/products.py MANAGERS).
+export const canManageProducts = has(['Admin', 'Store Manager'])
 
 export function homePath(role: Role | undefined) {
+  if (role === 'Store Manager') return '/products'
   return isStore(role) ? '/store/sor' : '/enquiries'
 }

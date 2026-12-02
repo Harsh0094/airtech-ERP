@@ -19,12 +19,15 @@ DEMO_VARIABLES = {
     "demoManagerEmail": "demo.manager@example.com",
     "demoSalesEmail": "demo.sales@example.com",
     "demoStoreEmail": "demo.store@example.com",
-    "adminToken": "", "managerToken": "", "salesToken": "", "storeToken": "",
+    "demoStoreManagerEmail": "demo.storemanager@example.com",
+    "adminToken": "", "managerToken": "", "salesToken": "", "storeToken": "", "storeManagerToken": "",
+    "handsetCategoryId": "", "productId": "",
     "salesUserId": "", "sorItemId": "",
     "today": "", "followUpAt": "", "nextFollowUpAt": "", "deliveryDate": "",
 }
 
-TOKENS = {"Admin": "adminToken", "Sales Manager": "managerToken", "Sales": "salesToken", "Store Team": "storeToken"}
+TOKENS = {"Admin": "adminToken", "Sales Manager": "managerToken", "Sales": "salesToken", "Store Team": "storeToken",
+          "Store Manager": "storeManagerToken"}
 
 SET_DATES = [
     "const now = new Date();",
@@ -66,9 +69,11 @@ STEPS = [
     _register("Sales Manager", "demoManagerEmail"),
     _register("Sales", "demoSalesEmail"),
     _register("Store Team", "demoStoreEmail"),
+    _register("Store Manager", "demoStoreManagerEmail"),
     _login("Sales Manager", "demoManagerEmail"),
     _login("Sales", "demoSalesEmail"),
     _login("Store Team", "demoStoreEmail"),
+    _login("Store Manager", "demoStoreManagerEmail"),
     {"name": "Who am I (Sales) - store salesUserId", "as": "Sales", "method": "GET", "path": "/api/v1/auth/me",
      "capture": {"salesUserId": "user_id"}, "check": {"role": "Sales"}},
 
@@ -193,6 +198,23 @@ STEPS = [
      "path": "/api/v1/enquiries/{enquiry_id}/status-history",
      "description": "Every status change from New to Won, with previous/new status, actor, time, reason and "
                     "source (DD-003). View the enquiry to see its won_at date."},
+
+    # -- 7. Product master (DD-010): Store Manager and Admin only.
+    {"name": "18. Product categories (Store Manager)", "as": "Store Manager", "method": "GET",
+     "path": "/api/v1/products/categories",
+     "capture": {"handsetCategoryId": "find(c => c.name === 'Handset').category_id"}},
+    {"name": "18a. Sales cannot create products (403)", "as": "Sales", "method": "POST", "path": "/api/v1/products",
+     "body": {"category_id": "{{handsetCategoryId}}", "brand": "Kenwood", "model_number": "DEMO-K90T",
+              "name": "Kenwood K90T (demo)"}, "expect": [403],
+     "description": "Products are managed only by Store Manager and Admin (DD-010)."},
+    {"name": "19. Store Manager creates a product", "as": "Store Manager", "method": "POST", "path": "/api/v1/products",
+     "body": {"category_id": "{{handsetCategoryId}}", "brand": "Kenwood", "model_number": "DEMO-K90T",
+              "name": "Kenwood K90T (demo)", "sale_price": 12500, "rental_price": 900},
+     "expect": [201, 409], "capture": {"productId": "product_id"},
+     "description": "409 means the demo product exists from an earlier run (unique brand + model number)."},
+    {"name": "20. Search products", "as": "Store Manager", "method": "GET", "path": "/api/v1/products",
+     "query": {"q": "DEMO-K90T"},
+     "description": "Search on brand / model / name / code, with category, active and price_missing filters."},
 ]
 
 

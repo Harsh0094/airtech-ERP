@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-009 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-010 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -244,3 +244,28 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 **Other rules.**
 - Any other source status gets 409. A Lost or Revision Requested response without its required details gets 422.
 - `POST /quotations/{id}/status` still accepts Won and Lost for compatibility. Lost through that route changes only the quotation. The UI uses `/customer-response`.
+
+---
+
+## DD-010: Product master and the Store Manager role
+
+- **Status:** Decided, 2026-12-02 (owner decision, `docs/FAST_QUOTATION_BUILDER.md` Phase 1)
+- **PRD:** §4 (roles), §23 (audit). Extends OLD_VS_NEW §9/§11 ("read-only product master needs a DD first").
+- **Implemented in:** `backend/migrations/016_product_master.sql`, `backend/app/modules/products/`, `backend/app/api/v1/endpoints/products.py`, `backend/scripts/seed_products.py`. Frontend: `frontend/src/pages/products/`, `canManageProducts` in `frontend/src/lib/role.ts`. Tests: `backend/tests/test_products.py` and `test_store_manager_manages_products` in the e2e test.
+
+**Decision.** A new role **Store Manager** manages the product master together with Admin. No other role may read or change products through `/products`. Phase 2 adds a separate search endpoint for the quotation roles.
+
+**Rules.**
+1. **Role.** `Store Manager` is added to `UserRole` and to `ck_users_role` (migration 016, NOT VALID). It is separate from `Order / Store` and `Store Team`. In this phase it gets only the Products area, with no SOR, enquiry or quotation access. Its home page is `/products`.
+2. **Tables.** The legacy `products` and `product_categories` tables are reused. Migration 016 creates them only when missing and only adds columns: `sale_price`, `rental_price`, `rental_period_unit` (default `month`), `gst_rate` (default 18), `created_by`, `updated_by`. Nothing is dropped or renamed.
+3. **Active state** uses the legacy `status` column (`Active`/`Inactive`). The API exposes it as `active`. Products are never hard-deleted. `POST /products/{id}/deactivate` and `/activate` are used instead.
+4. **Identity.** `brand + model_number` (case-insensitive) is the business key and must be unique among products. The legacy `product_code` (NOT NULL UNIQUE) is generated as `UPPER(brand-model)` with non-alphanumerics replaced by `-`. The key is enforced in code with a plain index, because legacy rows may already repeat it.
+5. **Category** must be an existing active `product_categories` row. Migration 016 seeds Handset, Base Station, Amplifier, Repeater, Accessory and Other.
+6. **Prices may be blank.** The product is stored with a null price, and the API returns `sale_price_missing` / `rental_price_missing`. The UI shows "Price missing". **A quotation must never auto-fill a missing price**: the user types it (applies from Phase 2).
+7. **Audit.** Every create, update, activate, deactivate and import change appends a `product_audit` row with the actor and the old and new values of the changed fields only. `GET /products/{id}/history` lists them.
+8. **Excel import** (`POST /products/import?dry_run=true|false`, .xlsx, max 15 MB). Columns: category, brand, model_number, name, description, unit, sale_price, rental_price, rental_period_unit, gst_rate, active.
+   - Each row is validated: required fields, numeric non-negative prices, GST 0–28, known category, known period unit, Yes/No for active, and no duplicate key within the file.
+   - **All-or-nothing:** if any row has an error, nothing is saved. A dry run returns the same per-row result without saving.
+   - Rows are upserted by brand + model_number. On update, a blank cell keeps the stored value, and brand/model casing is kept.
+   - `GET /products/export` writes the same columns, so an export can be re-imported.
+9. **Seed.** `scripts/seed_products.py` loads the 60 radio models from the `Models` sheet of `docs/Airtech_Product_Catalogue_Clean.xlsx`, without prices, through the import service. If the same brand + model appears in several bands, the band is appended to model_number (e.g. `XIR P8600i UHF`). Models without a brand are saved as `Unbranded` and listed for the Store Manager to fix. The `Products` sheet (spares, accessories) belongs to the later accessory work.

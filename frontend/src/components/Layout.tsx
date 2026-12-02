@@ -5,7 +5,7 @@ import { enquiriesApi } from '../api/enquiries'
 import { useAuth } from '../auth/AuthContext'
 import { isUnassigned } from '../lib/enquiry'
 import { onEnquiriesChanged } from '../lib/events'
-import { canApproveQuotation, canAssign, canReadEnquiries, canReviewSor, isStore } from '../lib/role'
+import { canApproveQuotation, canAssign, canManageProducts, canReadEnquiries, canReviewSor, isStore } from '../lib/role'
 
 interface NavItem {
   to: string
@@ -31,6 +31,10 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { to: '/store/sor', label: 'SOR review', icon: '🗂️', show: canReviewSor },
       { to: '/store/deliveries', label: 'Deliveries', icon: '🚚', show: canReviewSor },
     ],
+  },
+  {
+    section: 'Master data',
+    items: [{ to: '/products', label: 'Products', icon: '📦', show: canManageProducts }],
   },
 ]
 

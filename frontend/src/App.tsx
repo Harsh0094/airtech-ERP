@@ -5,6 +5,7 @@ import { Layout } from './components/Layout'
 import {
   canApproveQuotation,
   canAssign,
+  canManageProducts,
   canReadEnquiries,
   canReviewSor,
   canWriteEnquiry,
@@ -17,6 +18,9 @@ import { EnquiryCreatePage } from './pages/enquiries/EnquiryCreatePage'
 import { EnquiryDetailPage } from './pages/enquiries/EnquiryDetailPage'
 import { EnquiryListPage } from './pages/enquiries/EnquiryListPage'
 import { OrdersPage } from './pages/orders/OrdersPage'
+import { ProductFormPage } from './pages/products/ProductFormPage'
+import { ProductImportPage } from './pages/products/ProductImportPage'
+import { ProductListPage } from './pages/products/ProductListPage'
 import { ApprovalsPage } from './pages/quotations/ApprovalsPage'
 import { QuotationCreatePage } from './pages/quotations/QuotationCreatePage'
 import { QuotationDetailPage } from './pages/quotations/QuotationDetailPage'
@@ -59,6 +63,11 @@ export default function App() {
         <Route path="store/sor" element={<RequireRole allow={canReviewSor}><SorQueuePage /></RequireRole>} />
         <Route path="store/sor/:id" element={<RequireRole allow={canReviewSor}><SorDetailPage /></RequireRole>} />
         <Route path="store/deliveries" element={<RequireRole allow={canReviewSor}><DeliveriesPage /></RequireRole>} />
+
+        <Route path="products" element={<RequireRole allow={canManageProducts}><ProductListPage /></RequireRole>} />
+        <Route path="products/new" element={<RequireRole allow={canManageProducts}><ProductFormPage /></RequireRole>} />
+        <Route path="products/import" element={<RequireRole allow={canManageProducts}><ProductImportPage /></RequireRole>} />
+        <Route path="products/:id/edit" element={<RequireRole allow={canManageProducts}><ProductFormPage /></RequireRole>} />
 
         <Route path="*" element={<Home />} />
       </Route>

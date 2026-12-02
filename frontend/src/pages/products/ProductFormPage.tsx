@@ -1,0 +1,283 @@
+import { useState, type FormEvent } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { productsApi } from "../../api/products";
+import type { Product, ProductInput, RentalPeriodUnit } from "../../api/types";
+import {
+  Button,
+  Card,
+  ErrorBanner,
+  Field,
+  Input,
+  Loading,
+  PageHeader,
+  Select,
+  Textarea,
+} from "../../components/ui";
+import { formatDateTime } from "../../lib/format";
+import { useAction, useAsync } from "../../lib/useAsync";
+
+const PERIODS: RentalPeriodUnit[] = ["day", "week", "month", "year"];
+
+interface FormState {
+  category_id: string;
+  brand: string;
+  model_number: string;
+  name: string;
+  description: string;
+  unit: string;
+  sale_price: string;
+  rental_price: string;
+  rental_period_unit: RentalPeriodUnit;
+  gst_rate: string;
+}
+
+const EMPTY: FormState = {
+  category_id: "",
+  brand: "",
+  model_number: "",
+  name: "",
+  description: "",
+  unit: "Nos",
+  sale_price: "",
+  rental_price: "",
+  rental_period_unit: "month",
+  gst_rate: "18",
+};
+
+/** Blank means "price missing" (DD-010). */
+const price = (v: string) => (v.trim() === "" ? null : Number(v));
+
+function toForm(p: Product): FormState {
+  return {
+    category_id: p.category_id,
+    brand: p.brand ?? "",
+    model_number: p.model_number ?? "",
+    name: p.name,
+    description: p.description ?? "",
+    unit: p.unit ?? "Nos",
+    sale_price: p.sale_price === null ? "" : String(p.sale_price),
+    rental_price: p.rental_price === null ? "" : String(p.rental_price),
+    rental_period_unit: p.rental_period_unit ?? "month",
+    gst_rate: p.gst_rate === null ? "18" : String(p.gst_rate),
+  };
+}
+
+export function ProductFormPage() {
+  const { id } = useParams();
+  const existing = useAsync(
+    () => (id ? productsApi.get(id) : Promise.resolve(null)),
+    [id],
+  );
+  if (id && !existing.data) {
+    return existing.error ? (
+      <ErrorBanner error={existing.error} />
+    ) : (
+      <Loading />
+    );
+  }
+  return <ProductForm key={id ?? "new"} id={id} product={existing.data} />;
+}
+
+function ProductForm({
+  id,
+  product,
+}: {
+  id: string | undefined;
+  product: Product | null;
+}) {
+  const navigate = useNavigate();
+  const [form, setForm] = useState<FormState>(
+    product ? toForm(product) : EMPTY,
+  );
+  const [errors, setErrors] = useState<
+    Partial<Record<keyof FormState, string>>
+  >({});
+  const categories = useAsync(() => productsApi.categories(), []);
+  const history = useAsync(
+    () => (id ? productsApi.history(id) : Promise.resolve([])),
+    [id],
+  );
+  const save = useAction();
+
+  const set = (key: keyof FormState) => (e: { target: { value: string } }) =>
+    setForm({ ...form, [key]: e.target.value });
+
+  const validate = () => {
+    const next: typeof errors = {};
+    for (const key of [
+      "category_id",
+      "brand",
+      "model_number",
+      "name",
+    ] as const) {
+      if (!form[key].trim()) next[key] = "Required";
+    }
+    for (const key of ["sale_price", "rental_price"] as const) {
+      const v = price(form[key]);
+      if (v !== null && (Number.isNaN(v) || v < 0))
+        next[key] = "Enter a number of 0 or more, or leave blank";
+    }
+    const gst = Number(form.gst_rate);
+    if (form.gst_rate.trim() === "" || Number.isNaN(gst) || gst < 0 || gst > 28)
+      next.gst_rate = "GST must be between 0 and 28";
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!validate()) return;
+    const body: ProductInput = {
+      category_id: form.category_id,
+      brand: form.brand.trim(),
+      model_number: form.model_number.trim(),
+      name: form.name.trim(),
+      description: form.description.trim() || null,
+      unit: form.unit.trim() || "Nos",
+      sale_price: price(form.sale_price),
+      rental_price: price(form.rental_price),
+      rental_period_unit: form.rental_period_unit,
+      gst_rate: Number(form.gst_rate),
+    };
+    const saved = await save.run(() =>
+      id ? productsApi.update(id, body) : productsApi.create(body),
+    );
+    if (saved) navigate("/products");
+  };
+
+  return (
+    <>
+      <PageHeader
+        title={
+          product
+            ? `Edit ${product.brand ?? ""} ${product.model_number ?? ""}`
+            : "Add product"
+        }
+        subtitle={
+          product
+            ? `Code ${product.product_code}${product.active ? "" : " · Inactive"}`
+            : undefined
+        }
+      />
+      <ErrorBanner error={categories.error ?? save.error} className="mb-4" />
+      <form onSubmit={submit} className="space-y-6">
+        <Card title="Product">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Category" required error={errors.category_id}>
+              <Select
+                value={form.category_id}
+                onChange={set("category_id")}
+                placeholder="Select…"
+                options={(categories.data ?? [])
+                  .filter((c) => c.active || c.category_id === form.category_id)
+                  .map((c) => ({ value: c.category_id, label: c.name }))}
+              />
+            </Field>
+            <Field label="Brand" required error={errors.brand}>
+              <Input
+                value={form.brand}
+                onChange={set("brand")}
+                maxLength={100}
+              />
+            </Field>
+            <Field label="Model number" required error={errors.model_number}>
+              <Input
+                value={form.model_number}
+                onChange={set("model_number")}
+                maxLength={100}
+              />
+            </Field>
+            <Field label="Name" required error={errors.name}>
+              <Input value={form.name} onChange={set("name")} maxLength={255} />
+            </Field>
+            <Field label="Description" className="sm:col-span-2">
+              <Textarea
+                value={form.description}
+                onChange={set("description")}
+              />
+            </Field>
+            <Field label="Unit">
+              <Input value={form.unit} onChange={set("unit")} maxLength={30} />
+            </Field>
+          </div>
+        </Card>
+        <Card title="Prices">
+          <div className="grid gap-4 sm:grid-cols-4">
+            <Field
+              label="Sale price (₹)"
+              error={errors.sale_price}
+              hint="Leave blank if not known yet (shown as Price missing)."
+            >
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                value={form.sale_price}
+                onChange={set("sale_price")}
+              />
+            </Field>
+            <Field label="Rental price (₹)" error={errors.rental_price}>
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                value={form.rental_price}
+                onChange={set("rental_price")}
+              />
+            </Field>
+            <Field label="Rental period">
+              <Select
+                value={form.rental_period_unit}
+                onChange={set("rental_period_unit")}
+                options={PERIODS}
+              />
+            </Field>
+            <Field label="GST %" required error={errors.gst_rate}>
+              <Input
+                type="number"
+                min={0}
+                max={28}
+                step="0.01"
+                value={form.gst_rate}
+                onChange={set("gst_rate")}
+              />
+            </Field>
+          </div>
+        </Card>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => navigate("/products")}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={save.pending}>
+            {id ? "Save changes" : "Add product"}
+          </Button>
+        </div>
+      </form>
+      {id && history.data && history.data.length > 0 && (
+        <Card title="Change history" className="mt-6">
+          <ul className="space-y-2 text-sm">
+            {history.data.map((h) => (
+              <li key={h.event_id}>
+                <span className="font-medium">
+                  {h.action.replace(/_/g, " ")}
+                </span>{" "}
+                by {h.actor_name ?? "unknown"} · {formatDateTime(h.occurred_at)}
+                {h.before_data && (
+                  <span className="text-slate-500">
+                    {" — "}
+                    {Object.keys(h.after_data)
+                      .map(
+                        (k) =>
+                          `${k}: ${String(h.before_data?.[k] ?? "—")} → ${String(h.after_data[k] ?? "—")}`,
+                      )
+                      .join(", ")}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  );
+}

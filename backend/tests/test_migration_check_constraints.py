@@ -12,10 +12,13 @@ MIGRATION = Path(__file__).resolve().parents[1] / "migrations" / "013_align_chec
 
 
 def _check_values(constraint, column):
-    sql = MIGRATION.read_text(encoding="utf-8")
-    match = re.search(rf"ADD CONSTRAINT {constraint} CHECK \({column} IN \((.*?)\)\)", sql, re.S)
-    assert match, f"{constraint} definition not found in 013 migration"
-    return set(re.findall(r"'([^']*)'", match.group(1)))
+    # The latest migration that (re)defines the constraint is the one in force.
+    for path in sorted(MIGRATION.parent.glob("*.sql"), reverse=True):
+        sql = path.read_text(encoding="utf-8")
+        match = re.search(rf"ADD CONSTRAINT {constraint} CHECK \({column} IN \((.*?)\)\)", sql, re.S)
+        if match:
+            return set(re.findall(r"'([^']*)'", match.group(1)))
+    raise AssertionError(f"{constraint} definition not found in any migration")
 
 
 @pytest.mark.parametrize("constraint,column,literal", [

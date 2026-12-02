@@ -16,6 +16,7 @@ export const ROLES = [
   'Order / Store',
   'Store Team',
   'Accounts',
+  'Store Manager',
 ] as const
 export type Role = (typeof ROLES)[number]
 
