@@ -1,0 +1,839 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { ApiError } from '../../api/client'
+import type { QuotationCategory } from '../../api/constants'
+import { quotationsApi } from '../../api/quotations'
+import { quotationTermsApi } from '../../api/quotationTerms'
+import type { DamageRow, Product, ProductCategory, TermOption } from '../../api/types'
+import { Button, Card, ErrorBanner, Field, Input, Select, Textarea } from '../../components/ui'
+import { formatMoney } from '../../lib/format'
+import {
+  applyProduct,
+  damageClauseIndex,
+  defaultShowTax,
+  effectiveShowTax,
+  emptyItem,
+  equipmentText,
+  fillPreset,
+  itemNumbers,
+  lines,
+  optionValues,
+  orderedIndexes,
+  partGroups,
+  partLetter,
+  priceMissing,
+  productRate,
+  replaceSelectedTerm,
+  repriceRows,
+  scopeFromClauses,
+  scopeKey,
+  scopePreviewItems,
+  SALE_TYPES,
+  unlinkProduct,
+  usesDuration,
+  type ItemRow,
+  type PartValues,
+} from '../../lib/quotationForm'
+import { computePartTotals, lineTotal } from '../../lib/totals'
+import { CategoryPicker, ProductPicker } from './ItemPickers'
+
+export type PartUpdate = (update: (part: PartValues) => PartValues) => void
+
+/**
+ * DD-014: one part (Part A, Part B, …) of the quotation being built: its sale type and
+ * title, grouped items (Phase 2 keyboard entry), money, terms (DD-011), Scope of Work
+ * for Rental (DD-013), note and the "print GST" choice.
+ */
+export function QuotationPartCard({
+  part,
+  index,
+  count,
+  enquiryId,
+  categories,
+  termOptions,
+  notePresets,
+  onChange,
+  onMove,
+  onRemove,
+}: {
+  part: PartValues
+  index: number
+  count: number
+  enquiryId: string
+  categories: ProductCategory[]
+  termOptions: TermOption[] | undefined
+  notePresets: Record<string, string[]>
+  onChange: PartUpdate
+  onMove: (delta: -1 | 1) => void
+  onRemove: () => void
+}) {
+  const multi = count > 1
+  const letter = partLetter(index)
+  const totals = computePartTotals({
+    items: part.items,
+    freight: part.freight,
+    taxPercent: part.taxPercent,
+    securityDeposit: part.deposit,
+  })
+  const set = <K extends keyof PartValues>(key: K, value: PartValues[K]) => onChange((p) => ({ ...p, [key]: value }))
+  const groups = partGroups(part)
+  const numbers = itemNumbers(part.items)
+  const order = orderedIndexes(part.items)
+
+  // ---- Items and groups ------------------------------------------------------------------
+  const replaceRow = (i: number, row: ItemRow) => onChange((p) => ({ ...p, items: p.items.map((r, j) => (j === i ? row : r)) }))
+  const categoryInputs = useRef<Record<number, HTMLInputElement | null>>({})
+  const addButtons = useRef<Record<number, HTMLButtonElement | null>>({})
+  const focusRow = useRef<number | null>(null)
+  useEffect(() => {
+    if (focusRow.current === null) return
+    categoryInputs.current[focusRow.current]?.focus()
+    focusRow.current = null
+  }, [part.items.length])
+
+  // The end of a row tabs to the next row of its group, or to that group's "+ Add item".
+  const nextRow = (i: number) => {
+    const next = order[order.indexOf(i) + 1]
+    const group = part.items[i].group_no
+    if (next !== undefined && part.items[next].group_no === group) categoryInputs.current[next]?.focus()
+    else addButtons.current[group]?.focus()
+  }
+  const addItem = (group: number) => {
+    focusRow.current = part.items.length
+    onChange((p) => ({ ...p, items: [...p.items, emptyItem(group)] }))
+  }
+  const addGroup = () => {
+    const group = Math.max(...groups.map((g) => g.group_no)) + 1
+    focusRow.current = part.items.length
+    onChange((p) => ({ ...p, groups: [...partGroups(p), { group_no: group, title: '' }], items: [...p.items, emptyItem(group)] }))
+  }
+  const removeGroup = (group: number) =>
+    onChange((p) => ({
+      ...p,
+      groups: partGroups(p).filter((g) => g.group_no !== group),
+      items: p.items.filter((i) => i.group_no !== group),
+    }))
+  const setGroupTitle = (group: number, title: string) =>
+    onChange((p) => ({ ...p, groups: partGroups(p).map((g) => (g.group_no === group ? { ...g, title } : g)) }))
+
+  const changeSaleType = (saleType: QuotationCategory) => {
+    onChange((p) => ({ ...p, category: saleType, items: repriceRows(p.items, saleType) }))
+    if (!part.termsEdited) void fillTerms(saleType, part.paymentTerms, part.billingTerms)
+  }
+
+  // ---- Terms (DD-011) ----------------------------------------------------------------
+  const paymentOptions = optionValues(termOptions, 'Payment', part.paymentTerms)
+  const billingOptions = optionValues(termOptions, 'Billing', part.billingTerms)
+  const [termsError, setTermsError] = useState<ApiError | null>(null)
+  const [termsLoading, setTermsLoading] = useState(false)
+  const termsRequest = useRef(0)
+
+  /** Replace the terms box with the engine output: master clauses for the sale type, then Payment, then Billing. */
+  async function fillTerms(category: QuotationCategory | '', payment: string, billing: string) {
+    if (!category) return
+    const request = ++termsRequest.current
+    setTermsLoading(true)
+    try {
+      const generated = await quotationTermsApi.preview(category, payment, billing)
+      if (request !== termsRequest.current) return
+      setTermsError(null)
+      onChange((p) => ({ ...p, terms: generated.map((t) => t.text).join('\n'), termsEdited: false }))
+    } catch (err) {
+      if (request === termsRequest.current) setTermsError(err as ApiError)
+    } finally {
+      if (request === termsRequest.current) setTermsLoading(false)
+    }
+  }
+
+  function changeSelectedTerm(label: 'Payment' | 'Billing', value: string) {
+    const key = label === 'Payment' ? 'paymentTerms' : 'billingTerms'
+    if (part.termsEdited) {
+      // Keep the user's wording and only swap the Payment/Billing line.
+      onChange((p) => ({ ...p, [key]: value, terms: replaceSelectedTerm(p.terms, label, value) }))
+    } else {
+      onChange((p) => ({ ...p, [key]: value }))
+      void fillTerms(
+        part.category,
+        label === 'Payment' ? value : part.paymentTerms,
+        label === 'Billing' ? value : part.billingTerms,
+      )
+    }
+  }
+
+  // A new part opens with its terms already generated.
+  const initialFill = useRef(false)
+  useEffect(() => {
+    if (initialFill.current) return
+    initialFill.current = true
+    if (!part.termsEdited && !part.terms.trim()) void fillTerms(part.category, part.paymentTerms, part.billingTerms)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, [])
+
+  function refillTerms() {
+    if (part.termsEdited && !window.confirm('Replace the edited terms with the current master terms?')) return
+    void fillTerms(part.category, part.paymentTerms, part.billingTerms)
+  }
+
+  // ---- Scope of Work (DD-013) ---------------------------------------------------------
+  const [scopeError, setScopeError] = useState<ApiError | null>(null)
+  const [scopeLoading, setScopeLoading] = useState(false)
+  const scopeRequest = useRef(0)
+
+  /**
+   * Fetch the default scope for this part. Until the user edits the scope (or with
+   * replaceText, the Refill button) the clauses are replaced; after an edit only the
+   * damage-table rows follow the items, and the wording is left alone.
+   */
+  async function fillScope(values: PartValues, replaceText: boolean) {
+    if (!values.category || !enquiryId) return
+    const request = ++scopeRequest.current
+    setScopeLoading(true)
+    try {
+      const preview = await quotationsApi.scopePreview({
+        enquiry_id: enquiryId,
+        category: values.category,
+        security_deposit: Number(values.deposit || 0),
+        items: scopePreviewItems(values.items),
+      })
+      if (request !== scopeRequest.current) return
+      setScopeError(null)
+      const generated = scopeFromClauses(preview.clauses)
+      onChange((current) =>
+        replaceText || !current.scopeEdited
+          ? { ...current, ...generated, scopeSubtitle: preview.subtitle, scopeEdited: false }
+          : {
+              ...current,
+              scopeTable:
+                current.scopeTable && generated.scopeTable
+                  ? { ...current.scopeTable, rows: generated.scopeTable.rows }
+                  : current.scopeTable,
+            },
+      )
+    } catch (err) {
+      if (request === scopeRequest.current) setScopeError(err as ApiError)
+    } finally {
+      if (request === scopeRequest.current) setScopeLoading(false)
+    }
+  }
+
+  // Refresh when the sale type, the equipment or "has a deposit" changes. A saved part
+  // opens with its snapshot, so nothing is fetched until the user changes one.
+  const currentScopeKey = scopeKey(part)
+  const lastScopeKey = useRef(part.scopeEdited ? scopeKey(part) : '')
+  useEffect(() => {
+    if (currentScopeKey === lastScopeKey.current) return
+    lastScopeKey.current = currentScopeKey
+    if (!part.category) return
+    const values = part
+    const timer = setTimeout(() => void fillScope(values, false), 400)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the inputs that decide the scope
+  }, [currentScopeKey])
+
+  function refillScope() {
+    if (part.scopeEdited && part.scope.trim() && !window.confirm('Replace the edited scope of work with the standard clauses?'))
+      return
+    void fillScope(part, true)
+  }
+
+  const tableAt = damageClauseIndex(part.scope, part.scopeTable)
+  const [scopeOpen, setScopeOpen] = useState(false)
+  const showScope = scopeOpen || part.category === 'Rental' || part.scope.trim() !== ''
+
+  // ---- Note (DD-014) ------------------------------------------------------------------
+  const presets = (part.category && notePresets[part.category]) || []
+  const categoryNames = part.items
+    .map((i) => categories.find((c) => c.category_id === i.category_id)?.name ?? '')
+    .filter(Boolean)
+  const equipment = equipmentText(part.items, categoryNames)
+  const showTax = effectiveShowTax(part, multi)
+
+  return (
+    <Card
+      title={
+        <span>
+          {multi ? `Part ${letter}` : 'Offer'}
+          {part.title.trim() && <span className="ml-2 font-normal text-slate-500">{part.title}</span>}
+        </span>
+      }
+      actions={
+        multi && (
+          <div className="flex gap-1">
+            <Button size="sm" variant="secondary" onClick={() => onMove(-1)} disabled={index === 0} aria-label="Move part up">
+              ↑
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => onMove(1)} disabled={index === count - 1} aria-label="Move part down">
+              ↓
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => window.confirm(`Remove Part ${letter} and its items?`) && onRemove()}
+            >
+              Remove part
+            </Button>
+          </div>
+        )
+      }
+    >
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-6">
+          <Field label="Sale type" required className="md:col-span-2" hint="Sets the product price used: sale price or rental price.">
+            <Select
+              value={part.category}
+              onChange={(ev) => changeSaleType(ev.target.value as QuotationCategory)}
+              options={SALE_TYPES}
+              placeholder="Select…"
+              required
+            />
+          </Field>
+          <Field
+            label="Title"
+            className="md:col-span-3"
+            hint={multi ? `Printed as "Part ${letter}: …" and in the list of parts.` : 'Optional for a single offer.'}
+          >
+            <Input
+              value={part.title}
+              onChange={(ev) => set('title', ev.target.value)}
+              maxLength={500}
+              placeholder="e.g. Outright offer for accessories of Public Mobile Radio Trunking System"
+            />
+          </Field>
+          <Field label="Tax %" required>
+            <Input
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              value={part.taxPercent}
+              onChange={(ev) => set('taxPercent', ev.target.value)}
+              required
+            />
+          </Field>
+        </div>
+
+        <section className="space-y-3">
+          <div className="grid grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <span className="col-span-2">Category</span>
+            <span className="col-span-3">Product</span>
+            <span className="col-span-1">Qty</span>
+            <span className="col-span-2">Rate (₹)</span>
+            <span className="col-span-1">Unit</span>
+            <span className="col-span-1">{usesDuration(part.category) ? 'Duration' : ''}</span>
+            <span className="col-span-2 text-right">Line total</span>
+          </div>
+          {groups.map((group, g) => (
+            <div key={group.group_no} className={groups.length > 1 ? 'space-y-2 rounded-md bg-slate-50/60 p-2' : 'space-y-2'}>
+              {groups.length > 1 && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-600">Group {g + 1}</span>
+                  <Input
+                    className="max-w-sm py-1 text-sm"
+                    value={group.title}
+                    onChange={(ev) => setGroupTitle(group.group_no, ev.target.value)}
+                    placeholder="e.g. Base Station items (form only)"
+                    aria-label={`Group ${g + 1} title`}
+                    maxLength={200}
+                  />
+                  <button
+                    type="button"
+                    className="ml-auto text-xs text-slate-400 hover:text-rose-600"
+                    onClick={() => window.confirm(`Remove group ${g + 1} and its items?`) && removeGroup(group.group_no)}
+                  >
+                    Remove group
+                  </button>
+                </div>
+              )}
+              {order
+                .filter((i) => (part.items[i].group_no || 1) === group.group_no)
+                .map((i) => (
+                  <ItemEditor
+                    key={i}
+                    row={part.items[i]}
+                    sr={numbers[i]}
+                    saleType={part.category}
+                    categories={categories}
+                    canRemove={part.items.length > 1}
+                    onChange={(next) => replaceRow(i, next)}
+                    onRemove={() => onChange((p) => ({ ...p, items: p.items.filter((_, j) => j !== i) }))}
+                    categoryRef={(el) => {
+                      categoryInputs.current[i] = el
+                    }}
+                    onNextRow={() => nextRow(i)}
+                  />
+                ))}
+              <Button
+                ref={(el) => {
+                  addButtons.current[group.group_no] = el
+                }}
+                size="sm"
+                variant="secondary"
+                onClick={() => addItem(group.group_no)}
+              >
+                + Add item{groups.length > 1 ? ` to group ${g + 1}` : ''}
+              </Button>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-xs text-slate-500">
+              Pick a category and product with the keyboard (type, ↑/↓, Enter), or leave Product empty and type a
+              free-text description. After a product, Tab goes Qty → {usesDuration(part.category) ? 'Duration → ' : ''}next
+              row (Rate first when the price is missing). Several groups number lines 1a, 1b, 2a…
+            </p>
+            <Button size="sm" variant="secondary" onClick={addGroup}>
+              + Add group
+            </Button>
+          </div>
+        </section>
+
+        <div className="flex flex-col gap-6 border-t border-slate-100 pt-4 md:flex-row md:justify-between">
+          <div className="space-y-3 md:w-96">
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Freight (₹)">
+                <Input type="number" min="0" step="0.01" value={part.freight} onChange={(ev) => set('freight', ev.target.value)} />
+              </Field>
+              <Field label="Security deposit (₹)">
+                <Input type="number" min="0" step="0.01" value={part.deposit} onChange={(ev) => set('deposit', ev.target.value)} />
+              </Field>
+            </div>
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={showTax}
+                onChange={(ev) => set('showTax', ev.target.checked === defaultShowTax(part.category, multi) ? null : ev.target.checked)}
+              />
+              <span>
+                Print GST and Grand Total under this part
+                <span className="block text-xs text-slate-500">
+                  Off: only "Total Basic Amount{multi ? ` of part ${letter}` : ''}" is printed (state GST in the terms). GST
+                  is still counted in the quotation total.
+                </span>
+              </span>
+            </label>
+          </div>
+          <dl className="w-full space-y-1 text-sm md:w-72">
+            <MoneyRow label="Subtotal" value={totals.subtotal} />
+            <MoneyRow label="+ Freight" value={totals.freight} />
+            <MoneyRow label="+ Security deposit" value={totals.deposit} />
+            <MoneyRow label={`Total Basic Amount${multi ? ` of part ${letter}` : ''}`} value={totals.basic} strong />
+            <MoneyRow label={`GST @ ${part.taxPercent || 0}%`} value={totals.tax} muted={!showTax} />
+            <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
+              <dt>Grand Total{multi ? ` of part ${letter}` : ''}</dt>
+              <dd className="tabular-nums">{formatMoney(totals.total)}</dd>
+            </div>
+            <p className="text-xs text-slate-500">Preview; the server calculates the saved totals.</p>
+          </dl>
+        </div>
+
+        <section>
+          <div className="mb-2 flex items-center justify-between">
+            <h4 className="text-sm font-semibold text-slate-800">Note under this part</h4>
+            {presets.length > 0 && (
+              <Select
+                className="max-w-xs py-1 text-sm"
+                value=""
+                onChange={(ev) =>
+                  ev.target.value !== '' &&
+                  (!part.note.trim() || window.confirm('Replace the note with this preset?')) &&
+                  set('note', fillPreset(presets[Number(ev.target.value)], equipment))
+                }
+                options={presets.map((p, i) => ({ value: String(i), label: p.length > 60 ? `${p.slice(0, 57)}…` : p }))}
+                placeholder="Use a preset…"
+                aria-label="Note preset"
+              />
+            )}
+          </div>
+          <Textarea
+            value={part.note}
+            onChange={(ev) => set('note', ev.target.value)}
+            rows={part.note ? 3 : 2}
+            maxLength={3000}
+            placeholder="Optional. Printed under the part's totals, e.g. the Airtime offer note for a Rental part."
+            aria-label="Note"
+          />
+        </section>
+
+        <section>
+          <div className="mb-2 flex items-center justify-between">
+            <h4 className="text-sm font-semibold text-slate-800">Terms &amp; Conditions</h4>
+            <Button size="sm" variant="secondary" onClick={refillTerms} disabled={!part.category} loading={termsLoading}>
+              Refill from master
+            </Button>
+          </div>
+          <ErrorBanner error={termsError} className="mb-4" />
+          <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Field label="Payment terms">
+              <Select
+                value={part.paymentTerms}
+                onChange={(ev) => changeSelectedTerm('Payment', ev.target.value)}
+                options={paymentOptions}
+                placeholder="None"
+              />
+            </Field>
+            <Field label="Billing terms">
+              <Select
+                value={part.billingTerms}
+                onChange={(ev) => changeSelectedTerm('Billing', ev.target.value)}
+                options={billingOptions}
+                placeholder="None"
+              />
+            </Field>
+          </div>
+          <Field
+            label="Terms & Conditions"
+            hint={
+              part.termsEdited
+                ? 'One per line. Edited for this part. Saved as a snapshot: later master changes do not affect it.'
+                : 'One per line. Filled from the terms master for the sale type. You can edit them before saving.'
+            }
+          >
+            <Textarea
+              value={part.terms}
+              onChange={(ev) => onChange((p) => ({ ...p, terms: ev.target.value, termsEdited: true }))}
+              rows={Math.min(14, Math.max(4, lines(part.terms).length + 1))}
+            />
+          </Field>
+        </section>
+
+        {showScope && (
+          <section>
+            <div className="mb-2 flex items-center justify-between">
+              <h4 className="text-sm font-semibold text-slate-800">
+                {part.scopeSubtitle ? `Scope of Work (${part.scopeSubtitle})` : 'Scope of Work'}
+              </h4>
+              <Button size="sm" variant="secondary" onClick={refillScope} disabled={!part.category} loading={scopeLoading}>
+                Refill
+              </Button>
+            </div>
+            <ErrorBanner error={scopeError} className="mb-4" />
+            <Field
+              label="Clauses"
+              hint={
+                part.scopeEdited
+                  ? 'One per line. Edited for this part and saved as a snapshot. Printed on its own page.'
+                  : part.category === 'Rental'
+                    ? 'One per line. The standard rental clauses for this customer; you can edit them before saving.'
+                    : 'One per line. Optional: no standard scope for this sale type. Printed on its own page.'
+              }
+            >
+              <Textarea
+                value={part.scope}
+                onChange={(ev) => onChange((p) => ({ ...p, scope: ev.target.value, scopeEdited: true }))}
+                rows={Math.min(16, Math.max(4, lines(part.scope).length + 1))}
+              />
+            </Field>
+            {part.scopeTable && part.scopeTable.rows.length > 0 && (
+              <div className="mt-4">
+                {tableAt >= 0 ? (
+                  <p className="mb-2 text-xs text-slate-500">
+                    Damage charges, printed under clause {tableAt + 1}. The rows follow the equipment in the items.
+                  </p>
+                ) : (
+                  <p className="mb-2 text-xs font-medium text-amber-700">
+                    No clause mentions the “below table”, so this damage table will not be saved. Use Refill to restore it.
+                  </p>
+                )}
+                <DamageTable rows={part.scopeTable.rows} note={part.scopeTable.note} />
+              </div>
+            )}
+          </section>
+        )}
+        {!showScope && (
+          <button
+            type="button"
+            className="text-xs text-indigo-600 hover:underline"
+            onClick={() => setScopeOpen(true)}
+          >
+            + Add a Scope of Work to this part
+          </button>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+/** DD-013: read-only view of the damage-charge rows (Sr. No., description, basic rate). */
+export function DamageTable({ rows, note }: { rows: DamageRow[]; note?: string }) {
+  return (
+    <div>
+      <div className="max-h-64 overflow-y-auto rounded-md border border-slate-200">
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 bg-slate-50 text-left text-slate-500">
+            <tr>
+              <th className="w-14 px-2 py-1 text-center">Sr. No.</th>
+              <th className="px-2 py-1">Description</th>
+              <th className="w-24 px-2 py-1 text-right">Basic Rate</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r, i) => (
+              <tr key={`${r.sr ?? i}-${r.description}`}>
+                <td className="px-2 py-1 text-center tabular-nums">{r.sr ?? i + 1}</td>
+                <td className="px-2 py-1">{r.description}</td>
+                <td className="px-2 py-1 text-right tabular-nums">{r.rate}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {note && <p className="mt-1 text-xs text-slate-500">{note}</p>}
+    </div>
+  )
+}
+
+export function MoneyRow({ label, value, strong, muted }: { label: string; value: number; strong?: boolean; muted?: boolean }) {
+  return (
+    <div className={`flex justify-between ${strong ? 'font-medium text-slate-800' : 'text-slate-600'} ${muted ? 'opacity-60' : ''}`}>
+      <dt>{label}</dt>
+      <dd className="tabular-nums text-slate-900">{formatMoney(value)}</dd>
+    </div>
+  )
+}
+
+/** One quotation line: category → product → qty → rate, then description, codes, remark and locations. */
+function ItemEditor({
+  row,
+  sr,
+  saleType,
+  categories,
+  canRemove,
+  onChange,
+  onRemove,
+  categoryRef,
+  onNextRow,
+}: {
+  row: ItemRow
+  sr: string
+  saleType: QuotationCategory | ''
+  categories: ProductCategory[]
+  canRemove: boolean
+  onChange: (row: ItemRow) => void
+  onRemove: () => void
+  categoryRef: (el: HTMLInputElement | null) => void
+  onNextRow: () => void
+}) {
+  const productRef = useRef<HTMLInputElement>(null)
+  const qtyRef = useRef<HTMLInputElement>(null)
+  const rateRef = useRef<HTMLInputElement>(null)
+  const durationRef = useRef<HTMLInputElement>(null)
+  const descriptionRef = useRef<HTMLInputElement>(null)
+  // True while the row is in the "price missing" flow: Rate first, then Qty.
+  const rateFirst = useRef(false)
+  const field = (key: keyof ItemRow) => (ev: { target: { value: string } }) => onChange({ ...row, [key]: ev.target.value })
+  const hasDuration = usesDuration(saleType)
+
+  function pickProduct(product: Product) {
+    const next = applyProduct(row, product, saleType)
+    onChange(next)
+    // DD-010: a missing price is never filled in, so send the user to the rate.
+    rateFirst.current = next.rate === ''
+    const target = rateFirst.current ? rateRef : qtyRef
+    requestAnimationFrame(() => target.current?.focus())
+  }
+
+  // Phase 4b Tab order: [Rate →] Qty → Duration (not for Outright Sale) → next row.
+  // A free-text line also visits an empty Rate and the Description. Unit is click-only.
+  const afterRow = () => {
+    if (!row.description.trim()) descriptionRef.current?.focus()
+    else onNextRow()
+  }
+  const afterQty = () => {
+    if (hasDuration) durationRef.current?.focus()
+    else afterRow()
+  }
+  function tabFrom(ev: KeyboardEvent<HTMLInputElement>, from: 'quantity' | 'rate' | 'duration') {
+    // Phase 4c: Enter in Qty or Duration moves on like Tab (it never submits the form).
+    const enterAsTab = ev.key === 'Enter' && (from === 'quantity' || from === 'duration')
+    if ((ev.key !== 'Tab' && !enterAsTab) || ev.shiftKey) return
+    ev.preventDefault()
+    if (from === 'duration') afterRow()
+    else if (from === 'quantity' && row.rate === '' && !rateFirst.current) rateRef.current?.focus()
+    else if (from === 'rate' && rateFirst.current) {
+      rateFirst.current = false
+      qtyRef.current?.focus()
+    } else afterQty()
+  }
+
+  const master = row.product ? productRate(row.product, saleType) : null
+  const missing = row.product ? priceMissing(row.product, saleType) : false
+  const overridden = row.product !== null && row.rateOverridden && master !== null && Number(row.rate) !== master
+  const hasExtras = !!(row.remark.trim() || row.locations.trim() || row.locations_title.trim())
+
+  return (
+    <div className="space-y-1.5 rounded-md border border-slate-100 bg-white p-2">
+      <div className="grid grid-cols-12 items-start gap-2">
+        <div className="col-span-2">
+          <CategoryPicker
+            categories={categories}
+            inputRef={categoryRef}
+            value={row.category_id}
+            onSelect={(c) => {
+              onChange({ ...row, category_id: c.category_id })
+              requestAnimationFrame(() => productRef.current?.focus())
+            }}
+          />
+        </div>
+        <div className="col-span-3 flex items-center gap-1">
+          <div className="flex-1">
+            <ProductPicker
+              categoryId={row.category_id}
+              label={row.productLabel}
+              saleType={saleType}
+              onSelect={pickProduct}
+              inputRef={productRef}
+            />
+          </div>
+          {row.product_id && (
+            <button
+              type="button"
+              tabIndex={-1}
+              title="Unlink product (keep the text as a free-text line)"
+              onClick={() => onChange(unlinkProduct(row))}
+              className="rounded px-1 text-xs text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              unlink
+            </button>
+          )}
+        </div>
+        <Input
+          ref={qtyRef}
+          className="col-span-1 px-2"
+          type="number"
+          min="0"
+          step="any"
+          value={row.quantity}
+          onChange={field('quantity')}
+          onKeyDown={(ev) => tabFrom(ev, 'quantity')}
+          aria-label="Quantity"
+          required
+        />
+        <div className="col-span-2">
+          <Input
+            ref={rateRef}
+            type="number"
+            min="0"
+            step="0.01"
+            value={row.rate}
+            onChange={(ev) => onChange({ ...row, rate: ev.target.value, rateOverridden: row.product !== null })}
+            onKeyDown={(ev) => tabFrom(ev, 'rate')}
+            aria-label="Rate"
+            required
+          />
+          {missing && row.rate === '' && (
+            <span className="mt-0.5 block text-xs font-medium text-amber-700">Price missing — enter manually</span>
+          )}
+          {overridden && <span className="mt-0.5 block text-xs text-slate-500">Master price {formatMoney(master)}</span>}
+          {row.rate_unit && <span className="mt-0.5 block text-xs text-slate-500">{row.rate_unit}</span>}
+        </div>
+        <Input
+          className="col-span-1 px-2"
+          value={row.unit}
+          onChange={field('unit')}
+          aria-label="Unit"
+          tabIndex={-1}
+          list="quotation-units"
+        />
+        {hasDuration ? (
+          <Input
+            ref={durationRef}
+            className="col-span-1 px-2"
+            type="number"
+            min="0"
+            step="any"
+            value={row.duration}
+            onChange={field('duration')}
+            onKeyDown={(ev) => tabFrom(ev, 'duration')}
+            aria-label="Duration"
+            title="Months/periods for rental or AMC"
+          />
+        ) : (
+          <span className="col-span-1" />
+        )}
+        <div className="col-span-2 flex items-center justify-end gap-2 pt-2">
+          <span className="text-sm tabular-nums text-slate-900">{formatMoney(lineTotal(row))}</span>
+          <button
+            type="button"
+            aria-label="Remove item"
+            disabled={!canRemove}
+            onClick={onRemove}
+            className="rounded px-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 disabled:opacity-30"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+      <div className="grid grid-cols-12 items-center gap-2">
+        <span className="col-span-1 text-center text-xs font-semibold tabular-nums text-slate-500" title="Printed Sr. No.">
+          {sr}
+        </span>
+        <Input
+          className="col-span-5"
+          value={row.description}
+          ref={descriptionRef}
+          onChange={field('description')}
+          placeholder="Description"
+          aria-label="Description"
+          required
+        />
+        <Input
+          className="col-span-2 px-2"
+          value={row.hsn_code}
+          onChange={field('hsn_code')}
+          placeholder="HSN code"
+          aria-label="HSN code"
+          maxLength={20}
+          tabIndex={-1}
+        />
+        <Input
+          className="col-span-2 px-2"
+          value={row.sac_code}
+          onChange={field('sac_code')}
+          placeholder="SAC code"
+          aria-label="SAC code"
+          maxLength={20}
+          tabIndex={-1}
+        />
+        <Input
+          className="col-span-2 px-2"
+          value={row.product_code}
+          onChange={field('product_code')}
+          placeholder="Code"
+          aria-label="Product code"
+          tabIndex={-1}
+        />
+      </div>
+      <details open={hasExtras} className="text-sm">
+        <summary className="cursor-pointer select-none text-xs text-slate-500 hover:text-slate-700">
+          Remark and locations{hasExtras ? '' : ' (optional)'}
+        </summary>
+        <div className="mt-2 grid grid-cols-12 gap-2">
+          <Textarea
+            className="col-span-5"
+            value={row.remark}
+            onChange={field('remark')}
+            rows={2}
+            maxLength={1000}
+            placeholder="Remark (Remark column; the same remark on consecutive lines prints as one merged cell)"
+            aria-label="Remark"
+          />
+          <Input
+            className="col-span-3"
+            value={row.locations_title}
+            onChange={field('locations_title')}
+            maxLength={200}
+            placeholder="Locations title, e.g. Locations of Amplifier:"
+            aria-label="Locations title"
+          />
+          <Textarea
+            className="col-span-4"
+            value={row.locations}
+            onChange={field('locations')}
+            rows={2}
+            placeholder={'One location per line, e.g.\nBasement 1 = 01 No.'}
+            aria-label="Locations"
+          />
+        </div>
+      </details>
+    </div>
+  )
+}

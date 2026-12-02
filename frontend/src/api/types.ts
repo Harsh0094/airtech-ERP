@@ -198,6 +198,13 @@ export interface QuotationItemIn {
   rate_unit?: string | null
   duration?: Num
   position?: number
+  /** DD-014: group within the part (1a, 1b, 2a … numbering when a part has several groups). */
+  group_no?: number
+  hsn_code?: string | null
+  sac_code?: string | null
+  remark?: string | null
+  locations_title?: string | null
+  locations?: string[]
 }
 
 export interface QuotationItem extends QuotationItemIn {
@@ -207,6 +214,64 @@ export interface QuotationItem extends QuotationItemIn {
   duration: Num
   line_total: Num
   position: number
+  part_id?: string | null
+  /** DD-014: the part's letter and the printed Sr. No. ("1a.", "01."). */
+  part_letter?: string
+  sr?: string
+}
+
+/** DD-014: a group of items within a part. The title is shown in the form only. */
+export interface QuotationGroup {
+  group_no: number
+  title: string | null
+}
+
+/** DD-014: one part (Part A, Part B, …) of a saved quotation. */
+export interface QuotationPart {
+  part_id: string
+  position: number
+  letter: string
+  category: QuotationCategory
+  title: string | null
+  /** Print GST rows and Grand Total under the part. */
+  show_tax: boolean
+  note: string | null
+  groups: QuotationGroup[]
+  tax_percent: Num
+  freight: Num
+  security_deposit: Num
+  subtotal: Num
+  taxable_amount: Num
+  tax_amount: Num
+  total_basic_amount: Num
+  total_amount: Num
+  terms: string[]
+  payment_terms: string | null
+  billing_terms: string | null
+  master_terms_snapshot: TermsSnapshot | null
+  scope_clauses: ScopeClause[]
+  scope_subtitle: string | null
+  items: QuotationItem[]
+  item_numbers: string[]
+}
+
+/** DD-014: a part sent on create / draft edit (backend QuotationPartIn). */
+export interface QuotationPartIn {
+  /** A stored part's id keeps its terms / scope snapshot when those are omitted. */
+  part_id?: string | null
+  category: QuotationCategory
+  title?: string | null
+  show_tax?: boolean | null
+  note?: string | null
+  groups?: QuotationGroup[]
+  tax_percent: number
+  freight: number
+  security_deposit: number
+  terms?: string[]
+  payment_terms?: string | null
+  billing_terms?: string | null
+  scope_clauses?: ScopeClause[]
+  items: QuotationItemIn[]
 }
 
 export interface ApprovalHistoryEntry {
@@ -271,6 +336,13 @@ export interface Quotation {
   attendee_names: string[]
   /** DD-012: the letter body printed above the items. Null on quotations made before Phase 4. */
   body_text: string | null
+  /** DD-014: Part A, Part B, … The header mirrors Part A and sums the totals. */
+  parts?: QuotationPart[]
+  total_basic_amount?: Num
+  /** DD-014: closing-block signature snapshot. */
+  sender_name?: string | null
+  sender_mobile?: string | null
+  sender_tel?: string | null
 }
 
 /** DD-013: one row of the rental damage-charge table. */
@@ -308,16 +380,20 @@ export interface TermsSnapshot {
   terms: { sequence: number; text: string; source: TermSource | 'custom' }[]
 }
 
+/**
+ * POST /quotations. Send either `parts` (DD-014) or the flat single-part fields
+ * (category, items, terms, freight, …), never both.
+ */
 export interface QuotationCreate {
   enquiry_id: string
-  category: QuotationCategory
+  category?: QuotationCategory
   subject: string
   requirement?: string
   validity_days: number
-  tax_percent: number
+  tax_percent?: number
   tax_type: TaxType
-  freight: number
-  security_deposit: number
+  freight?: number
+  security_deposit?: number
   /** Omit to have the server generate them from the master (DD-011). */
   terms?: string[]
   payment_terms?: string | null
@@ -327,7 +403,8 @@ export interface QuotationCreate {
   attendees?: string[]
   /** Omit to have the server generate it from the attendees (DD-012). */
   body_text?: string | null
-  items: QuotationItemIn[]
+  items?: QuotationItemIn[]
+  parts?: QuotationPartIn[]
 }
 
 /**
@@ -350,6 +427,8 @@ export interface QuotationDraftUpdate {
   attendees?: string[]
   body_text?: string | null
   items?: QuotationItemIn[]
+  /** DD-014: replaces every part and its items. Not together with the flat part fields. */
+  parts?: QuotationPartIn[]
 }
 
 export interface QuotationHistoryRow {
@@ -517,6 +596,8 @@ export interface SorItemIn {
   quantity: Num
   unit?: string
   rate: Num
+  /** DD-014: the quotation part the line came from, e.g. "Part B". */
+  part?: string | null
 }
 
 export interface SorItem extends SorItemIn {

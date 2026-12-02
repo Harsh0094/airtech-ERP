@@ -180,6 +180,7 @@ export function SorDetailPage() {
                   return (
                     <tr key={item.item_id}>
                       <Td>
+                        {item.part && <div className="text-xs font-semibold text-slate-500">{item.part}</div>}
                         <div className="text-slate-900">{item.description}</div>
                         {item.product_code && <div className="text-xs text-slate-500">{item.product_code}</div>}
                       </Td>

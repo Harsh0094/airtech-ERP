@@ -100,7 +100,9 @@ test('a saved quotation opens with its scope snapshot, marked edited', () => {
     scope_clauses: clauses,
     scope_subtitle: 'RENTAL EQUIPMENT',
   } as never)
-  assert.equal(v.scopeEdited, true)
-  assert.equal(v.scopeSubtitle, 'RENTAL EQUIPMENT')
-  assert.deepEqual(v.scopeTable?.rows, rows)
+  // DD-014: a quotation read without parts opens as one part built from its header.
+  assert.equal(v.parts.length, 1)
+  assert.equal(v.parts[0].scopeEdited, true)
+  assert.equal(v.parts[0].scopeSubtitle, 'RENTAL EQUIPMENT')
+  assert.deepEqual(v.parts[0].scopeTable?.rows, rows)
 })

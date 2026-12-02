@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { LOST_REASONS, SENT_CHANNELS, type CustomerOutcome, type LostReason, type SentChannel } from '../../api/constants'
 import { quotationsApi } from '../../api/quotations'
-import type { CustomerResponseResult, EmailDraftDefaults, Quotation, QuotationFieldChange } from '../../api/types'
+import type { CustomerResponseResult, EmailDraftDefaults, Quotation, QuotationFieldChange, QuotationPart } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { Timeline } from '../../components/Timeline'
 import {
@@ -202,81 +202,7 @@ export function QuotationDetailPage() {
             </Card>
           )}
 
-          <Card title="Items" bodyClassName="p-0">
-            <Table>
-              <thead>
-                <tr>
-                  <Th>#</Th>
-                  <Th>Description</Th>
-                  <Th align="right">Qty</Th>
-                  <Th align="right">Rate</Th>
-                  <Th align="right">Duration</Th>
-                  <Th align="right">Line total</Th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {q.items.map((i) => (
-                  <tr key={i.item_id}>
-                    <Td>{i.position}</Td>
-                    <Td>
-                      {i.description}
-                      {i.product_code && <div className="text-xs text-slate-500">{i.product_code}</div>}
-                    </Td>
-                    <Td align="right">
-                      {formatQty(i.quantity)} {i.unit}
-                    </Td>
-                    <Td align="right">{formatMoney(i.rate)}</Td>
-                    <Td align="right">{formatQty(i.duration)}</Td>
-                    <Td align="right">{formatMoney(i.line_total)}</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-            <dl className="ml-auto w-72 space-y-1 px-5 py-4 text-sm">
-              <TotalRow label="Subtotal" value={q.subtotal} />
-              <TotalRow label="Freight" value={q.freight} />
-              <TotalRow label="Taxable amount" value={q.taxable_amount} />
-              <TotalRow label={`${q.tax_type} @ ${q.tax_percent}%`} value={q.tax_amount} />
-              <TotalRow label="Security deposit" value={q.security_deposit} />
-              <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
-                <dt>Total</dt>
-                <dd className="tabular-nums">{formatMoney(q.total_amount)}</dd>
-              </div>
-            </dl>
-          </Card>
-
-          {(q.terms.length > 0 || q.payment_terms || q.billing_terms) && (
-            <Card title="Terms & Conditions">
-              {(q.payment_terms || q.billing_terms) && (
-                <p className="mb-3 text-sm text-slate-600">
-                  Payment: <span className="text-slate-900">{q.payment_terms || '—'}</span> · Billing:{' '}
-                  <span className="text-slate-900">{q.billing_terms || '—'}</span>
-                </p>
-              )}
-              <ol className="list-decimal space-y-1 pl-5 text-sm">
-                {q.terms.map((t, i) => (
-                  <li key={i}>{t}</li>
-                ))}
-              </ol>
-            </Card>
-          )}
-
-          {q.scope_clauses.length > 0 && (
-            <Card title={q.scope_subtitle ? `Scope of Work (${q.scope_subtitle})` : 'Scope of Work'}>
-              <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-                {q.scope_clauses.map((c, i) => (
-                  <li key={i}>
-                    {c.text}
-                    {c.damage_table && c.damage_table.length > 0 && (
-                      <div className="mt-2">
-                        <DamageTable rows={c.damage_table} note={c.table_note} />
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            </Card>
-          )}
+          <QuotationParts q={q} />
         </div>
 
         <div className="space-y-6">
@@ -807,6 +733,198 @@ function CustomerResponseDialog({
   )
 }
 
+// ---- DD-014: parts -----------------------------------------------------------------------
+
+/** The saved parts, or the header as one part for a quotation read before Phase 5. */
+function partsOf(q: Quotation): QuotationPart[] {
+  if (q.parts?.length) return q.parts
+  return [
+    {
+      part_id: q.quotation_id,
+      position: 1,
+      letter: 'A',
+      category: q.category,
+      title: null,
+      show_tax: true,
+      note: null,
+      groups: [],
+      tax_percent: q.tax_percent,
+      freight: q.freight,
+      security_deposit: q.security_deposit,
+      subtotal: q.subtotal,
+      taxable_amount: q.taxable_amount,
+      tax_amount: q.tax_amount,
+      total_basic_amount: q.total_basic_amount ?? Number(q.taxable_amount) + Number(q.security_deposit),
+      total_amount: q.total_amount,
+      terms: q.terms,
+      payment_terms: q.payment_terms,
+      billing_terms: q.billing_terms,
+      master_terms_snapshot: q.master_terms_snapshot,
+      scope_clauses: q.scope_clauses,
+      scope_subtitle: q.scope_subtitle,
+      items: q.items,
+      item_numbers: [],
+    },
+  ]
+}
+
+function QuotationParts({ q }: { q: Quotation }) {
+  const parts = partsOf(q)
+  const multi = parts.length > 1
+  return (
+    <>
+      {parts.map((p) => (
+        <PartView key={p.part_id} part={p} multi={multi} taxType={q.tax_type} />
+      ))}
+      {multi && (
+        <Card title="Summary">
+          <dl className="ml-auto w-full space-y-1 text-sm md:w-96">
+            {parts.map((p) => (
+              <div key={p.part_id} className="flex justify-between text-slate-600">
+                <dt>
+                  Part {p.letter}
+                  {p.title ? ` · ${p.title}` : ` · ${p.category}`}
+                </dt>
+                <dd className="tabular-nums text-slate-900">{formatMoney(p.total_amount)}</dd>
+              </div>
+            ))}
+            <div className="border-t border-slate-200 pt-2" />
+            <TotalRow label="Total Basic Amount" value={q.total_basic_amount ?? q.taxable_amount} />
+            <TotalRow label={q.tax_type} value={q.tax_amount} />
+            <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
+              <dt>Quotation total</dt>
+              <dd className="tabular-nums">{formatMoney(q.total_amount)}</dd>
+            </div>
+          </dl>
+        </Card>
+      )}
+    </>
+  )
+}
+
+function PartView({ part: p, multi, taxType }: { part: QuotationPart; multi: boolean; taxType: string }) {
+  const of = multi ? ` of part ${p.letter}` : ''
+  const groupTitle = (n: number) => p.groups.find((g) => g.group_no === n)?.title
+  const items = [...p.items].sort((a, b) => a.position - b.position)
+  return (
+    <>
+      <Card
+        title={
+          <span>
+            {multi ? `Part ${p.letter}` : 'Items'}
+            {(multi || p.title) && (
+              <span className="ml-2 font-normal text-slate-500">
+                {p.title || p.category}
+                {multi && p.title ? ` · ${p.category}` : ''}
+              </span>
+            )}
+          </span>
+        }
+        bodyClassName="p-0"
+      >
+        <Table>
+          <thead>
+            <tr>
+              <Th>Sr.</Th>
+              <Th>Description</Th>
+              <Th align="right">Qty</Th>
+              <Th align="right">Rate</Th>
+              <Th align="right">Duration</Th>
+              <Th align="right">Line total</Th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {items.map((i, n) => {
+              const title = groupTitle(i.group_no ?? 1)
+              const firstOfGroup = n === 0 || (items[n - 1].group_no ?? 1) !== (i.group_no ?? 1)
+              return [
+                p.groups.length > 1 && firstOfGroup && title ? (
+                  <tr key={`${i.item_id}-group`}>
+                    <td colSpan={6} className="bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-600">
+                      {title}
+                    </td>
+                  </tr>
+                ) : null,
+                <tr key={i.item_id}>
+                  <Td>{i.sr ?? i.position}</Td>
+                  <Td>
+                    {i.description}
+                    {(i.hsn_code || i.sac_code) && (
+                      <div className="text-xs font-medium text-slate-700">
+                        {[i.hsn_code && `HSN ${i.hsn_code}`, i.sac_code && `SAC ${i.sac_code}`].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                    {i.product_code && <div className="text-xs text-slate-500">{i.product_code}</div>}
+                    {i.locations && i.locations.length > 0 && (
+                      <div className="text-xs text-slate-600">
+                        <span className="bg-yellow-100">{i.locations_title || 'Locations:'}</span> {i.locations.join(' · ')}
+                      </div>
+                    )}
+                    {i.remark && <div className="text-xs italic text-slate-500">Remark: {i.remark}</div>}
+                  </Td>
+                  <Td align="right">
+                    {formatQty(i.quantity)} {i.unit}
+                  </Td>
+                  <Td align="right">{formatMoney(i.rate)}</Td>
+                  <Td align="right">{formatQty(i.duration)}</Td>
+                  <Td align="right">{formatMoney(i.line_total)}</Td>
+                </tr>,
+              ]
+            })}
+          </tbody>
+        </Table>
+        <dl className="ml-auto w-80 space-y-1 px-5 py-4 text-sm">
+          <TotalRow label="Subtotal" value={p.subtotal} />
+          {Number(p.freight) > 0 && <TotalRow label="Freight" value={p.freight} />}
+          {Number(p.security_deposit) > 0 && <TotalRow label="Security deposit" value={p.security_deposit} />}
+          <TotalRow label={`Total Basic Amount${of}`} value={p.total_basic_amount} />
+          <TotalRow label={`${taxType} @ ${p.tax_percent}%${p.show_tax ? '' : ' (not printed)'}`} value={p.tax_amount} />
+          <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
+            <dt>Grand Total{of}</dt>
+            <dd className="tabular-nums">{formatMoney(p.total_amount)}</dd>
+          </div>
+        </dl>
+        {p.note && <p className="border-t border-slate-100 px-5 py-3 text-sm text-slate-700">Note: {p.note}</p>}
+      </Card>
+
+      {(p.terms.length > 0 || p.payment_terms || p.billing_terms) && (
+        <Card title={`Terms & Conditions${multi ? ` · Part ${p.letter}` : ''}`}>
+          {(p.payment_terms || p.billing_terms) && (
+            <p className="mb-3 text-sm text-slate-600">
+              Payment: <span className="text-slate-900">{p.payment_terms || '—'}</span> · Billing:{' '}
+              <span className="text-slate-900">{p.billing_terms || '—'}</span>
+            </p>
+          )}
+          <ol className="list-decimal space-y-1 pl-5 text-sm">
+            {p.terms.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ol>
+        </Card>
+      )}
+
+      {p.scope_clauses.length > 0 && (
+        <Card
+          title={`${p.scope_subtitle ? `Scope of Work (${p.scope_subtitle})` : 'Scope of Work'}${multi ? ` · Part ${p.letter}` : ''}`}
+        >
+          <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+            {p.scope_clauses.map((c, i) => (
+              <li key={i}>
+                {c.text}
+                {c.damage_table && c.damage_table.length > 0 && (
+                  <div className="mt-2">
+                    <DamageTable rows={c.damage_table} note={c.table_note} />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
+    </>
+  )
+}
+
 // ---- F23: draft edit details ----------------------------------------------------------
 
 const FIELD_LABELS: Record<string, string> = {
@@ -822,14 +940,45 @@ const FIELD_LABELS: Record<string, string> = {
   terms: 'Terms',
   scope_clauses: 'Scope',
   items: 'Items',
+  // DD-014: part fields ("part_B.note" is shown as "Part B note").
+  category: 'Sale type',
+  title: 'Title',
+  show_tax: 'Print GST',
+  note: 'Note',
+  groups: 'Groups',
+  attendees: 'Attendees',
+  body_text: 'Letter body',
   subtotal: 'Subtotal',
   taxable_amount: 'Taxable amount',
   tax_amount: 'Tax',
   total_amount: 'Total',
 }
 
-function describeValue(field: string, value: unknown): string {
-  if (value === null || value === undefined || value === '') return '—'
+/** "part_B.note" -> ["Part B", "note"]; "part_C" -> ["Part C", ""]; "terms" -> ["", "terms"]. */
+function splitField(field: string): [string, string] {
+  const m = /^part_([A-H])(?:\.(.+))?$/.exec(field)
+  return m ? [`Part ${m[1]}`, m[2] ?? ''] : ['', field]
+}
+
+function fieldLabel(field: string) {
+  const [part, key] = splitField(field)
+  if (!key) return part
+  const label = FIELD_LABELS[key] ?? key
+  return part ? `${part} ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label
+}
+
+function describeValue(rawField: string, value: unknown): string {
+  const [part, field] = splitField(rawField)
+  if (value === null || value === undefined || value === '') return part && !field ? '(none)' : '—'
+  if (part && !field && typeof value === 'object') {
+    // An added or removed part: its sale type and title.
+    const v = value as { category?: unknown; title?: unknown }
+    return [v.category, v.title].filter(Boolean).map(String).join(' · ') || '—'
+  }
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (field === 'groups' && Array.isArray(value)) {
+    return value.map((g: { group_no?: unknown; title?: unknown }) => `${String(g.group_no)}: ${String(g.title ?? '—')}`).join('; ')
+  }
   if (field === 'items' && Array.isArray(value)) {
     return value
       .map((i: Record<string, unknown>) => `${String(i.quantity)} × ${String(i.description)} @ ${String(i.rate)}`)
@@ -850,7 +999,7 @@ function DraftChanges({ changes }: { changes: QuotationFieldChange[] }) {
     <ul className="mt-1 space-y-0.5 text-xs">
       {changes.map((c) => (
         <li key={c.field}>
-          <span className="font-medium text-slate-700">{FIELD_LABELS[c.field] ?? c.field}:</span>{' '}
+          <span className="font-medium text-slate-700">{fieldLabel(c.field)}:</span>{' '}
           <span className="text-slate-500 line-through">{describeValue(c.field, c.old)}</span> →{' '}
           <span className="text-slate-800">{describeValue(c.field, c.new)}</span>
         </li>

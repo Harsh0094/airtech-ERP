@@ -87,7 +87,7 @@ automatically. Typing is needed only for quantity, remarks and small edits.
 - Scope-of-work template per sale type ({{company_name}}, {{product_table}}), snapshot.
 - New block-based PDF matching the company sample quotations; DRAFT watermark;
   PDF stored per revision; Indian number format.
-- Multi-part quotations (Part A / Part B) if needed.
+- ~~Multi-part quotations (Part A / Part B) if needed.~~ Done in Phase 5 (DESIGN_DECISIONS.md DD-014).
 
 ## Tests (each phase)
 Product permissions (Sales 403), Excel import validation, product search, auto-fill of sale vs

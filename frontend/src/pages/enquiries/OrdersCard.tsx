@@ -23,6 +23,7 @@ import {
   Th,
 } from '../../components/ui'
 import { describeLocalInput, formatDate, formatDateTime, formatMoney, toNumber, todayIso } from '../../lib/format'
+import { sorItemsFromQuotation } from '../../lib/quotation'
 import { canCreateOrders } from '../../lib/role'
 import { useAction, useAsync } from '../../lib/useAsync'
 import {
@@ -315,7 +316,10 @@ interface ItemRow {
   quantity: string
   unit: string
   rate: string
+  /** DD-014: the quotation part the line came from ("Part B"), '' for a single-part quotation. */
+  part: string
 }
+
 
 function CreateSorModal({
   enquiry,
@@ -334,7 +338,7 @@ function CreateSorModal({
 }) {
   const [documentId, setDocumentId] = useState(documents[0]?.record_id ?? '')
   // A corrected SOR starts from the rejected SOR's items; a first SOR from the won quotation.
-  const source: SorItemIn[] = previous ? previous.payload.items : quotation.items
+  const source: SorItemIn[] = previous ? previous.payload.items : sorItemsFromQuotation(quotation)
   const [items, setItems] = useState<ItemRow[]>(() =>
     source.map((i) => ({
       description: i.description,
@@ -342,6 +346,7 @@ function CreateSorModal({
       quantity: String(i.quantity),
       unit: i.unit ?? 'Nos',
       rate: String(i.rate),
+      part: i.part ?? '',
     })),
   )
   const [notes, setNotes] = useState(previous?.payload.notes ?? '')
@@ -402,6 +407,7 @@ function CreateSorModal({
           quantity: r.quantity,
           unit: r.unit.trim() || 'Nos',
           rate: r.rate,
+          part: r.part || null,
         })),
       }),
     )
@@ -443,7 +449,9 @@ function CreateSorModal({
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => setItems((rows) => [...rows, { description: '', product_code: '', quantity: '1', unit: 'Nos', rate: '0' }])}
+            onClick={() =>
+              setItems((rows) => [...rows, { description: '', product_code: '', quantity: '1', unit: 'Nos', rate: '0', part: '' }])
+            }
           >
             + Add item
           </Button>
@@ -451,12 +459,14 @@ function CreateSorModal({
         <div className="space-y-2">
           {items.map((row, i) => (
             <div key={i} className="grid grid-cols-12 gap-2">
-              <Input
-                className="col-span-5"
-                placeholder="Description"
-                value={row.description}
-                onChange={(e) => update(i, 'description', e.target.value)}
-              />
+              <div className="col-span-5">
+                {row.part && <span className="mb-0.5 block text-xs font-semibold text-slate-500">{row.part}</span>}
+                <Input
+                  placeholder="Description"
+                  value={row.description}
+                  onChange={(e) => update(i, 'description', e.target.value)}
+                />
+              </div>
               <Input
                 className="col-span-2"
                 type="number"

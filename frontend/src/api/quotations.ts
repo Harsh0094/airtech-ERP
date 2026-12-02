@@ -23,6 +23,8 @@ export const quotationsApi = {
   /** DD-013: the default Scope of Work for the form (rental clauses, damage table filtered by the items). */
   scopePreview: (body: ScopePreviewRequest) =>
     apiFetch<ScopePreview>('/quotations/scope-preview', { method: 'POST', body }),
+  /** DD-014: preset notes printed under a part, by sale type. */
+  partNotePresets: () => apiFetch<Record<string, string[]>>('/quotations/part-note-presets'),
   /** Edit a Draft quotation (latest revision only). */
   update: (id: string, body: QuotationDraftUpdate) => apiFetch<Quotation>(`/quotations/${id}`, { method: 'PATCH', body }),
   /** Submit for approval ("Pending Approval"). Customer outcomes go through customerResponse. */

@@ -3,7 +3,7 @@ import { quotationsApi } from '../../api/quotations'
 import { ErrorBanner, Loading, Notice, PageHeader } from '../../components/ui'
 import { useAction, useAsync } from '../../lib/useAsync'
 import { isEditable } from '../../lib/quotation'
-import { itemsPayload, lines, scopePayload, valuesFromQuotation, type QuotationFormValues } from '../../lib/quotationForm'
+import { partsPayload, valuesFromQuotation, type QuotationFormValues } from '../../lib/quotationForm'
 import { QuotationForm } from './QuotationForm'
 
 /** F19: edit a Draft quotation, including a revision created after "Revision requested". */
@@ -18,17 +18,11 @@ export function QuotationEditPage() {
       quotationsApi.update(id, {
         subject: v.subject.trim(),
         validity_days: Number(v.validity),
-        tax_percent: Number(v.taxPercent),
         tax_type: v.taxType,
-        freight: Number(v.freight || 0),
-        security_deposit: Number(v.deposit || 0),
-        terms: lines(v.terms),
-        payment_terms: v.paymentTerms || null,
-        billing_terms: v.billingTerms || null,
-        scope_clauses: scopePayload(v.scope, v.scopeTable),
         attendees: v.attendees,
         body_text: v.bodyText.trim() || null,
-        items: itemsPayload(v.items),
+        // DD-014: every part, with its stored id so its terms / scope snapshot are kept.
+        parts: partsPayload(v.parts, 'edit'),
       }),
     )
     if (saved) navigate(`/quotations/${id}`, { replace: true })
@@ -64,7 +58,6 @@ export function QuotationEditPage() {
             enquiryId={q.enquiry_id}
             requirement={q.requirement}
             initial={valuesFromQuotation(q)}
-            categoryLocked
             submitLabel="Save changes"
             pending={pending}
             error={error}

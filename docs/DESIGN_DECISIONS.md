@@ -434,6 +434,12 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
   - The parts loop and Scope of Work section in `templates/quotation.html`, and the styles at the end of `quotation.css`.
   - `pdf_service_original.py` is unchanged.
   - Tests: `backend/tests/test_quotation_pdf_parts.py`.
+- **Implemented in (5d):**
+  - The quotation form in `frontend/src/pages/quotations/QuotationForm.tsx`: the header, the letter, one `QuotationPartCard.tsx` per part, "+ Add part" and the summary. Each card has a sale type and title, groups ("+ Add group"), keyboard item entry with HSN/SAC/code, remark and locations, freight/deposit, the "Print GST" switch, a note with presets, terms (Payment/Billing per part) and the Rental scope. Parts can be moved up or down and removed.
+  - Form logic: `frontend/src/lib/quotationForm.ts` (`PartValues`, `partsPayload`, `itemNumbers`, `valuesFromQuotation`) and `frontend/src/lib/totals.ts` (`computePartTotals`, `computeOverall`).
+  - The detail page shows each part and the summary. The history labels read `part_B.note` as "Part B note".
+  - The SOR form pre-fills items from every part, labelled "Part A" / "Part B" (`sorItemsFromQuotation` in `frontend/src/lib/quotation.ts`). The SOR detail page shows the label.
+  - Tests: `frontend/tests/quotationParts.test.ts`.
 - **PDF layout (5c).**
   - Columns:
     - Outright and other non-rental parts: Sr. No. | Description | Unit / Rate | Qty | Basic Amount | [Remark].

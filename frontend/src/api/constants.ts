@@ -81,6 +81,9 @@ export const QUOTATION_STATUSES = [
 export type QuotationStatus = (typeof QUOTATION_STATUSES)[number]
 
 export const TAX_TYPES = ['GST', 'IGST'] as const
+
+/** Units offered on a quotation line (free text is still allowed). Printed as "01 No.", "300 Mtrs." (DD-014). */
+export const UNITS = ['Nos', 'Mtrs', 'Sets', 'Lot'] as const
 export type TaxType = (typeof TAX_TYPES)[number]
 
 // Customer responses to a sent quotation (POST /quotations/{id}/customer-response, DD-009).

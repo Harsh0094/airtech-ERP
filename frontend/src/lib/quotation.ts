@@ -1,4 +1,4 @@
-import type { Quotation } from '../api/types'
+import type { Quotation, SorItemIn } from '../api/types'
 
 /**
  * F7: the status shown for a quotation. Approval does not change `status` (it stays
@@ -19,3 +19,12 @@ export function isOwnSubmission(q: Pick<Quotation, 'submitted_by_user_id'>, user
 /** Only a Draft that is the latest revision can be edited (DD-004, F19). Anything else needs a revision. */
 export const isEditable = (q: Pick<Quotation, 'status' | 'is_latest_revision'>) =>
   q.status === 'Draft' && q.is_latest_revision !== false
+
+/** DD-014: SOR lines from the won quotation: every part's items, labelled with their part when there are several. */
+export function sorItemsFromQuotation(quotation: Pick<Quotation, 'items' | 'parts'>): SorItemIn[] {
+  const parts = quotation.parts ?? []
+  if (parts.length <= 1) return quotation.items.map((i) => ({ ...i, part: null }))
+  return parts.flatMap((p) =>
+    [...p.items].sort((a, b) => a.position - b.position).map((i) => ({ ...i, part: `Part ${p.letter}` })),
+  )
+}
