@@ -8,6 +8,9 @@ from pathlib import Path
 
 from app.modules.quotations.service import get_quotation as _get_quote
 from app.modules.quotations.letter import clean_requirement, paragraphs
+from app.modules.quotations import scope as scope_of_work
+import html
+from markupsafe import Markup
 from app.db.session import SessionLocal
 
 # Compatible helpers expected by the preserved original PDF renderer.
@@ -36,8 +39,22 @@ def get_quotation(quotation_id):
     finally: db.close()
 
 def _prepare_scope(payload, category):
-    clauses=payload.get('scope_clauses') or []
-    return clauses, payload.get('scope_subtitle') or category
+    """DD-013: the saved scope snapshot, never the code defaults. Clause text is escaped
+    (the template prints it with |safe), then the customer and "The User" are bolded in
+    the first clause, as in the old renderer. The damage table rows print as stored."""
+    clauses=scope_of_work.normalize_clauses(payload.get('scope_clauses'))
+    customer=str(payload.get('company_name') or payload.get('customer_company') or payload.get('customer_name') or '').strip()
+    rendered=[]
+    for index, clause in enumerate(clauses):
+        body=html.escape(clause['text'], quote=False)
+        if index==0:
+            if customer:
+                quoted=f'“{html.escape(customer, quote=False)}”'
+                body=body.replace(quoted, f'<strong>{quoted}</strong>', 1)
+            body=body.replace('“The User”', '<strong>“The User”</strong>', 1)
+        rendered.append({**clause, 'text': Markup(body)})
+    subtitle=payload.get('scope_subtitle') or (scope_of_work.scope_subtitle(category) if rendered else '')
+    return rendered, subtitle
 
 def build_offer_wording(quotation):
     subject=str(quotation.get('subject') or 'Quotation for '+str(quotation.get('category') or 'products/services'))

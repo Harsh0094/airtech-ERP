@@ -369,3 +369,32 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
    - Addresses are validated as emails (422).
 7. **Other channels.** "Mark sent" (`POST /quotations/{id}/sent`) is unchanged and is used for WhatsApp, Hand Delivery and Other (phone is recorded as Other). The UI offers Email only through "Send quotation".
 8. **Permissions.** Admin, Sales, Sales Manager and SDE, with the same row scoping as the other quotation endpoints. Sales see only their own enquiries' quotations, and a hidden quotation returns 404.
+
+## DD-013: Rental Scope of Work and damage-charge table
+
+- **Status:** Decided, 2026-12-02 (owner decision, Phase 4c: port the old backend's Scope of Work)
+- **PRD:** §10 (quotations), §23 (audit). Source: the old backend `app/services/quotation_service.py` (`_default_rental_scope`, `DAMAGE_TABLE_ROWS`, `_scope_equipment_from_items`, `_without_unused_deposit_clause`, `_prepare_scope`) and the `damage_table` macro and scope section of `templates/quotation.html`.
+- **Implemented in:**
+  - Backend: `backend/app/modules/quotations/scope.py`, `create_quotation` / `update_draft` / `create_revision` / `scope_preview` in `backend/app/modules/quotations/service.py`, and `POST /quotations/scope-preview` in `backend/app/api/v1/endpoints/quotations.py`. No migration: the existing `quotations.scope_json` and `quotations.scope_subtitle` columns are used.
+  - PDF: the `_prepare_scope` adapter in `pdf_service.py`. The template and CSS already match the old ones; `pdf_service_original.py` is unchanged.
+  - Frontend: the Scope of Work card in `frontend/src/pages/quotations/QuotationForm.tsx` and the scope helpers in `frontend/src/lib/quotationForm.ts`.
+  - Tests: `backend/tests/test_quotation_scope.py`, `frontend/tests/scopeAndKeys.test.ts`.
+
+**Decision.** A Rental quotation gets the old backend's 25 standard rental clauses as its Scope of Work, with the damage-charge table under the damage clause. Other sale types have no default scope. The scope is editable per quotation and stored as a snapshot.
+
+**Rules.**
+1. **Wording.** The clauses, the 26 damage rows and the table note are copied exactly from the old backend (`scope.RENTAL_SCOPE_TEXT`, `DAMAGE_TABLE_ROWS`, `TABLE_NOTE`). `{customer}` becomes the enquiry's company name, else the customer name, else "The User".
+2. **Damage table.** It is attached to clause 13 ("… the charges mentioned below table …"). Rows are kept by equipment found in the items:
+   - walkie-talkie rows (Sr. 1–15) when any handset is quoted;
+   - the Base Station row (25) when a base station is quoted, the Amplifier row (26) when an amplifier is quoted;
+   - the shared Base Station/Amplifier rows (16–24) when either is quoted.
+
+   A line linked to the product master uses its category (Handset, Base Station, Amplifier; any other category adds nothing). A free-text line, or an unknown product, uses the old keyword matching on description and product code. Rows keep their original Sr. No.
+3. **Security deposit.** On Rental, the clause "The Owner shall refund the Security Deposit …" is removed whenever the security deposit is 0: on create, on a Draft scope edit, and when a Draft's deposit is set to 0.
+4. **Subtitle.** `scope_subtitle` is "RENTAL EQUIPMENT" for Rental and the category name otherwise. The PDF prints it in brackets under "Scope of work".
+5. **Snapshot.**
+   - `scope_json` stores `[{text, damage_table?, table_note?}]`. Older plain-string clauses are read as `{text}`.
+   - On create, an omitted `scope_clauses` generates the default; a list (even empty) is stored as sent.
+   - It is never regenerated on read, PDF, send or revision. A Draft edit of `scope_clauses` is recorded in the F23 history (DD-011 rule 9). A revision copies `scope_json` and `scope_subtitle` as stored.
+6. **Form.** The Scope of Work card fills from `POST /quotations/scope-preview` (same roles and enquiry scoping as create) when the sale type, the equipment or "has a deposit" changes, until the user edits the clauses. After an edit only the damage-table rows follow the items. "Refill" asks for confirmation before replacing edited clauses. The damage table is read-only in the form.
+7. **PDF.** The scope prints on its own page (`.scope-section`) as numbered clauses, with the two-column damage table and its note. Clause text is HTML-escaped; in clause 1 the customer name and "The User" are bold, as in the old renderer.

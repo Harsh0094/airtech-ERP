@@ -10,6 +10,8 @@ import type {
   QuotationCreate,
   QuotationDraftUpdate,
   QuotationHistoryRow,
+  ScopePreview,
+  ScopePreviewRequest,
   SentConfirmation,
 } from './types'
 
@@ -18,6 +20,9 @@ export const quotationsApi = {
     apiFetch<Quotation[]>('/quotations/', { query }),
   get: (id: string) => apiFetch<Quotation>(`/quotations/${id}`),
   create: (body: QuotationCreate) => apiFetch<Quotation>('/quotations/', { method: 'POST', body }),
+  /** DD-013: the default Scope of Work for the form (rental clauses, damage table filtered by the items). */
+  scopePreview: (body: ScopePreviewRequest) =>
+    apiFetch<ScopePreview>('/quotations/scope-preview', { method: 'POST', body }),
   /** Edit a Draft quotation (latest revision only). */
   update: (id: string, body: QuotationDraftUpdate) => apiFetch<Quotation>(`/quotations/${id}`, { method: 'PATCH', body }),
   /** Submit for approval ("Pending Approval"). Customer outcomes go through customerResponse. */

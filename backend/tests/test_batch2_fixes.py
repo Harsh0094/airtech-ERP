@@ -876,7 +876,8 @@ def test_edit_page_full_payload_is_accepted(fake_db, monkeypatch):
     assert "terms_json=CAST(:v_terms_json AS jsonb)" in sql
     assert "scope_json=CAST(:v_scope_json AS jsonb)" in sql
     assert params["v_terms_json"] == '["Delivery within 2 weeks", "Payment 100% advance"]'
-    assert params["v_scope_json"] == '["Installation at site"]'
+    # DD-013: plain-string clauses are stored as {text} objects.
+    assert params["v_scope_json"] == '[{"text": "Installation at site"}]'
     assert any("DELETE FROM quotation_items" in s for s, _ in fake_db.statements)
     inserts = [p for s, p in fake_db.statements if "INSERT INTO quotation_items" in s]
     assert len(inserts) == 1 and str(inserts[0]["quantity"]) == "10"

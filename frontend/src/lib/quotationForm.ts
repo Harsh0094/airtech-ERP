@@ -1,5 +1,13 @@
 import type { QuotationCategory, TaxType } from '../api/constants'
-import type { Product, ProductCategory, Quotation, QuotationItemIn } from '../api/types'
+import type {
+  DamageRow,
+  Product,
+  ProductCategory,
+  Quotation,
+  QuotationItemIn,
+  ScopeClause,
+  ScopePreviewRequest,
+} from '../api/types'
 
 // Form values and conversions for the quotation create and edit pages (F19).
 
@@ -43,7 +51,13 @@ export interface QuotationFormValues {
   termsEdited: boolean
   paymentTerms: string
   billingTerms: string
+  /** DD-013: Scope of Work clauses, one per line. Auto-filled for Rental until the user edits it. */
   scope: string
+  /** DD-013: the damage-charge table printed under its clause. Follows the items; not typed by hand. */
+  scopeTable: ScopeTable | null
+  scopeSubtitle: string
+  /** True once the user typed in the scope box (or opened a saved quotation): auto-fill stops. */
+  scopeEdited: boolean
   /** DD-012: user ids of the Airtech people who met the customer. */
   attendees: string[]
   /** DD-012: the letter body. Generated until the user edits it. */
@@ -80,6 +94,9 @@ export const EMPTY_QUOTATION: QuotationFormValues = {
   paymentTerms: '',
   billingTerms: '',
   scope: '',
+  scopeTable: null,
+  scopeSubtitle: '',
+  scopeEdited: false,
   attendees: [],
   bodyText: '',
   bodyEdited: false,
@@ -112,6 +129,62 @@ export function replaceSelectedTerm(terms: string, label: 'Payment' | 'Billing',
   }
   return rows.join('\n')
 }
+
+// ---- Scope of Work (DD-013) ---------------------------------------------------------
+
+export interface ScopeTable {
+  rows: DamageRow[]
+  note: string
+  /** The clause text the table was attached to. */
+  anchor: string
+}
+
+/** The standard damage clause says "... the charges mentioned below table shall be paid ...". */
+const DAMAGE_CLAUSE = /below table/i
+
+/** Form fields from saved or generated clauses. */
+export function scopeFromClauses(clauses: ScopeClause[]): Pick<QuotationFormValues, 'scope' | 'scopeTable'> {
+  // An empty table still marks its clause, so rows can appear later when equipment is added.
+  const withTable = clauses.find((c) => Array.isArray(c.damage_table))
+  return {
+    scope: clauses.map((c) => c.text).join('\n'),
+    scopeTable: withTable
+      ? { rows: withTable.damage_table ?? [], note: withTable.table_note ?? '', anchor: withTable.text }
+      : null,
+  }
+}
+
+/** Line that carries the damage table: its original clause, else the "below table" clause, else -1. */
+export function damageClauseIndex(scope: string, table: ScopeTable | null) {
+  if (!table) return -1
+  const rows = lines(scope)
+  const exact = rows.indexOf(table.anchor.trim())
+  return exact >= 0 ? exact : rows.findIndex((r) => DAMAGE_CLAUSE.test(r))
+}
+
+/** The scope_clauses sent to the API: one clause per line, the table on its clause. */
+export function scopePayload(scope: string, table: ScopeTable | null): ScopeClause[] {
+  const at = damageClauseIndex(scope, table)
+  return lines(scope).map((text, i) =>
+    i === at && table
+      ? { text, damage_table: table.rows, ...(table.note ? { table_note: table.note } : {}) }
+      : { text },
+  )
+}
+
+/** Inputs of the scope preview: only the fields that decide the equipment. */
+export const scopePreviewItems = (items: ItemRow[]): ScopePreviewRequest['items'] =>
+  items
+    .filter((r) => r.product_id || r.description.trim() || r.product_code.trim())
+    .map((r) => ({
+      description: r.description.trim() || null,
+      product_id: r.product_id || null,
+      product_code: r.product_code.trim() || null,
+    }))
+
+/** Changes when the default scope could change: sale type, equipment, or whether there is a deposit. */
+export const scopeKey = (v: Pick<QuotationFormValues, 'category' | 'items' | 'deposit'>) =>
+  JSON.stringify([v.category, scopePreviewItems(v.items), Number(v.deposit || 0) > 0])
 
 // ---- Product auto-fill (Phase 2) --------------------------------------------------
 
@@ -246,7 +319,10 @@ export function valuesFromQuotation(q: Quotation): QuotationFormValues {
     termsEdited: true,
     paymentTerms: q.payment_terms ?? '',
     billingTerms: q.billing_terms ?? '',
-    scope: q.scope_clauses.join('\n'),
+    ...scopeFromClauses(q.scope_clauses ?? []),
+    scopeSubtitle: q.scope_subtitle ?? '',
+    // A saved scope is a snapshot: never regenerate its wording silently.
+    scopeEdited: true,
     attendees: q.attendees ?? [],
     bodyText: q.body_text ?? '',
     // A saved body is a snapshot: never regenerate it silently.

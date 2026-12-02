@@ -23,6 +23,35 @@ class QuotationItemIn(BaseModel):
     billing_terms: str | None = None
     position: int = Field(default=1, ge=1)
 
+class DamageRow(BaseModel):
+    """DD-013: one row of the rental damage-charge table."""
+    sr: int | None = None
+    description: str = Field(min_length=1, max_length=500)
+    rate: str = Field(max_length=60)
+    equipment: str | None = Field(default=None, max_length=40)
+
+
+class ScopeClause(BaseModel):
+    """DD-013: one Scope of Work clause, optionally carrying the damage-charge table."""
+    text: str = Field(max_length=5000)
+    damage_table: list[DamageRow] | None = None
+    table_note: str | None = Field(default=None, max_length=1000)
+
+
+class ScopePreviewItem(BaseModel):
+    description: str | None = Field(default=None, max_length=2000)
+    product_id: UUID | None = None
+    product_code: str | None = Field(default=None, max_length=120)
+
+
+class ScopePreviewIn(BaseModel):
+    """DD-013: inputs for the default Scope of Work of a new quotation."""
+    enquiry_id: UUID
+    category: QuotationCategory
+    security_deposit: Decimal = Field(default=0, ge=0)
+    items: list[ScopePreviewItem] = Field(default_factory=list, max_length=500)
+
+
 class QuotationCreate(BaseModel):
     enquiry_id: UUID
     category: QuotationCategory
@@ -38,7 +67,9 @@ class QuotationCreate(BaseModel):
     terms: list[str] | None = None
     payment_terms: str | None = Field(default=None, max_length=120)
     billing_terms: str | None = Field(default=None, max_length=120)
-    scope_clauses: list[str] = Field(default_factory=list)
+    # DD-013: omit to get the default scope (the standard rental clauses for Rental, none
+    # otherwise). A list (even empty) is stored as sent. Plain strings are accepted.
+    scope_clauses: list[ScopeClause | str] | None = None
     # DD-012: Airtech users who met the customer, and the letter body (generated when omitted).
     attendees: list[UUID] = Field(default_factory=list)
     body_text: str | None = Field(default=None, max_length=5000)
@@ -55,7 +86,7 @@ class QuotationDraftUpdate(BaseModel):
     terms: list[str] | None = None
     payment_terms: str | None = Field(default=None, max_length=120)
     billing_terms: str | None = Field(default=None, max_length=120)
-    scope_clauses: list[str] | None = None
+    scope_clauses: list[ScopeClause | str] | None = None
     attendees: list[UUID] | None = None
     body_text: str | None = Field(default=None, max_length=5000)
     items: list[QuotationItemIn] | None = None
@@ -183,7 +214,8 @@ class QuotationResponse(BaseModel):
     payment_terms: str | None = None
     billing_terms: str | None = None
     master_terms_snapshot: dict | list | None = None
-    scope_clauses: list[str] = []
+    scope_clauses: list[dict] = []
+    scope_subtitle: str | None = None
     attendees: list[str] = []
     attendee_names: list[str] = []
     body_text: str | None = None

@@ -4,17 +4,22 @@ import { QUOTATION_CATEGORIES, TAX_TYPES, type QuotationCategory, type TaxType, 
 import { productsApi } from '../../api/products'
 import { quotationsApi } from '../../api/quotations'
 import { quotationTermsApi } from '../../api/quotationTerms'
-import type { AttendeeOption, Product, ProductCategory, TermOption } from '../../api/types'
+import type { AttendeeOption, DamageRow, Product, ProductCategory, TermOption } from '../../api/types'
 import { Button, Card, ErrorBanner, Field, Input, Select, Textarea } from '../../components/ui'
+import { blocksEnterSubmit } from '../../lib/formKeys'
 import { formatMoney } from '../../lib/format'
 import {
   applyProduct,
+  damageClauseIndex,
   emptyItem,
   lines,
   priceMissing,
   replaceSelectedTerm,
   productRate,
   repriceRows,
+  scopeFromClauses,
+  scopeKey,
+  scopePreviewItems,
   unlinkProduct,
   usesDuration,
   type ItemRow,
@@ -185,14 +190,84 @@ export function QuotationForm({
     void fillBody(v.attendees, v.subject)
   }
 
+  // ---- Scope of Work (DD-013) ---------------------------------------------------------
+  const [scopeError, setScopeError] = useState<ApiError | null>(null)
+  const [scopeLoading, setScopeLoading] = useState(false)
+  const scopeRequest = useRef(0)
+
+  /**
+   * Fetch the default scope for these values. Until the user edits the scope (or with
+   * replaceText, the Refill button) the clauses are replaced; after an edit only the
+   * damage-table rows follow the items, and the wording is left alone.
+   */
+  async function fillScope(values: QuotationFormValues, replaceText: boolean) {
+    if (!values.category || !enquiryId) return
+    const request = ++scopeRequest.current
+    setScopeLoading(true)
+    try {
+      const preview = await quotationsApi.scopePreview({
+        enquiry_id: enquiryId,
+        category: values.category,
+        security_deposit: Number(values.deposit || 0),
+        items: scopePreviewItems(values.items),
+      })
+      if (request !== scopeRequest.current) return
+      setScopeError(null)
+      const generated = scopeFromClauses(preview.clauses)
+      setV((current) =>
+        replaceText || !current.scopeEdited
+          ? { ...current, ...generated, scopeSubtitle: preview.subtitle, scopeEdited: false }
+          : {
+              ...current,
+              scopeTable:
+                current.scopeTable && generated.scopeTable
+                  ? { ...current.scopeTable, rows: generated.scopeTable.rows }
+                  : current.scopeTable,
+            },
+      )
+    } catch (err) {
+      if (request === scopeRequest.current) setScopeError(err as ApiError)
+    } finally {
+      if (request === scopeRequest.current) setScopeLoading(false)
+    }
+  }
+
+  // Refresh when the sale type, the equipment or "has a deposit" changes. A saved
+  // quotation opens with its snapshot, so nothing is fetched until the user changes one.
+  const currentScopeKey = scopeKey(v)
+  const lastScopeKey = useRef(initial.scopeEdited ? scopeKey(initial) : '')
+  useEffect(() => {
+    if (currentScopeKey === lastScopeKey.current) return
+    lastScopeKey.current = currentScopeKey
+    if (!v.category) return
+    const values = v
+    const timer = setTimeout(() => void fillScope(values, false), 400)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the inputs that decide the scope
+  }, [currentScopeKey])
+
+  function refillScope() {
+    if (v.scopeEdited && v.scope.trim() && !window.confirm('Replace the edited scope of work with the standard clauses?'))
+      return
+    void fillScope(v, true)
+  }
+
+  const tableAt = damageClauseIndex(v.scope, v.scopeTable)
+
   function submit(ev: FormEvent) {
     ev.preventDefault()
     if (!v.category) return
     onSubmit(v)
   }
 
+  // Phase 4c: Enter never submits from an input; only the Save button does. Comboboxes
+  // handle their own Enter first, textareas keep new lines and buttons keep their click.
+  function blockEnterSubmit(ev: KeyboardEvent<HTMLFormElement>) {
+    if (blocksEnterSubmit(ev.target as HTMLInputElement, ev.key, ev.nativeEvent.isComposing)) ev.preventDefault()
+  }
+
   return (
-    <form onSubmit={submit} className="space-y-6">
+    <form onSubmit={submit} onKeyDown={blockEnterSubmit} className="space-y-6">
       <ErrorBanner error={error} />
       <Card title="Header">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -342,7 +417,7 @@ export function QuotationForm({
       </Card>
 
       <Card
-        title="Terms & scope"
+        title="Terms & Conditions"
         actions={
           <Button size="sm" variant="secondary" onClick={refillTerms} disabled={!v.category} loading={termsLoading}>
             Refill from master
@@ -368,25 +443,61 @@ export function QuotationForm({
             />
           </Field>
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <Field
-            label="Terms & Conditions"
-            hint={
-              v.termsEdited
-                ? 'One per line. Edited for this quotation. Saved as a snapshot: later master changes do not affect it.'
-                : 'One per line. Filled from the terms master for the sale type. You can edit them before saving.'
-            }
-          >
-            <Textarea
-              value={v.terms}
-              onChange={(ev) => setV((current) => ({ ...current, terms: ev.target.value, termsEdited: true }))}
-              rows={Math.min(14, Math.max(4, lines(v.terms).length + 1))}
-            />
-          </Field>
-          <Field label="Scope clauses" hint="One per line">
-            <Textarea value={v.scope} onChange={(ev) => set('scope', ev.target.value)} rows={4} />
-          </Field>
-        </div>
+        <Field
+          label="Terms & Conditions"
+          hint={
+            v.termsEdited
+              ? 'One per line. Edited for this quotation. Saved as a snapshot: later master changes do not affect it.'
+              : 'One per line. Filled from the terms master for the sale type. You can edit them before saving.'
+          }
+        >
+          <Textarea
+            value={v.terms}
+            onChange={(ev) => setV((current) => ({ ...current, terms: ev.target.value, termsEdited: true }))}
+            rows={Math.min(14, Math.max(4, lines(v.terms).length + 1))}
+          />
+        </Field>
+      </Card>
+
+      <Card
+        title={v.scopeSubtitle ? `Scope of Work (${v.scopeSubtitle})` : 'Scope of Work'}
+        actions={
+          <Button size="sm" variant="secondary" onClick={refillScope} disabled={!v.category} loading={scopeLoading}>
+            Refill
+          </Button>
+        }
+      >
+        <ErrorBanner error={scopeError} className="mb-4" />
+        <Field
+          label="Clauses"
+          hint={
+            v.scopeEdited
+              ? 'One per line. Edited for this quotation and saved as a snapshot. Printed on its own page.'
+              : v.category === 'Rental'
+                ? 'One per line. The standard rental clauses for this customer; you can edit them before saving.'
+                : 'One per line. Optional: no standard scope for this sale type. Printed on its own page.'
+          }
+        >
+          <Textarea
+            value={v.scope}
+            onChange={(ev) => setV((current) => ({ ...current, scope: ev.target.value, scopeEdited: true }))}
+            rows={Math.min(16, Math.max(4, lines(v.scope).length + 1))}
+          />
+        </Field>
+        {v.scopeTable && v.scopeTable.rows.length > 0 && (
+          <div className="mt-4">
+            {tableAt >= 0 ? (
+              <p className="mb-2 text-xs text-slate-500">
+                Damage charges, printed under clause {tableAt + 1}. The rows follow the equipment in the items.
+              </p>
+            ) : (
+              <p className="mb-2 text-xs font-medium text-amber-700">
+                No clause mentions the “below table”, so this damage table will not be saved. Use Refill to restore it.
+              </p>
+            )}
+            <DamageTable rows={v.scopeTable.rows} note={v.scopeTable.note} />
+          </div>
+        )}
       </Card>
 
       <div className="flex justify-end gap-2">
@@ -449,6 +560,35 @@ function optionValues(options: TermOption[] | null | undefined, type: TermType, 
   return current && !values.includes(current) ? [...values, current] : values
 }
 
+/** DD-013: read-only view of the damage-charge rows (Sr. No., description, basic rate). */
+export function DamageTable({ rows, note }: { rows: DamageRow[]; note?: string }) {
+  return (
+    <div>
+      <div className="max-h-64 overflow-y-auto rounded-md border border-slate-200">
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 bg-slate-50 text-left text-slate-500">
+            <tr>
+              <th className="w-14 px-2 py-1 text-center">Sr. No.</th>
+              <th className="px-2 py-1">Description</th>
+              <th className="w-24 px-2 py-1 text-right">Basic Rate</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r, i) => (
+              <tr key={`${r.sr ?? i}-${r.description}`}>
+                <td className="px-2 py-1 text-center tabular-nums">{r.sr ?? i + 1}</td>
+                <td className="px-2 py-1">{r.description}</td>
+                <td className="px-2 py-1 text-right tabular-nums">{r.rate}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {note && <p className="mt-1 text-xs text-slate-500">{note}</p>}
+    </div>
+  )
+}
+
 function Row({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex justify-between text-slate-600">
@@ -508,7 +648,9 @@ function ItemEditor({
     else afterRow()
   }
   function tabFrom(ev: KeyboardEvent<HTMLInputElement>, from: 'quantity' | 'rate' | 'duration') {
-    if (ev.key !== 'Tab' || ev.shiftKey) return
+    // Phase 4c: Enter in Qty or Duration moves on like Tab (it never submits the form).
+    const enterAsTab = ev.key === 'Enter' && (from === 'quantity' || from === 'duration')
+    if ((ev.key !== 'Tab' && !enterAsTab) || ev.shiftKey) return
     ev.preventDefault()
     if (from === 'duration') afterRow()
     else if (from === 'quantity' && row.rate === '' && !rateFirst.current) rateRef.current?.focus()

@@ -527,7 +527,7 @@ def test_revision_request_and_lost_outcomes(e2e_client, e2e_database_url):
     assert edited["subject"] == "25 radios" and float(edited["total_amount"]) == 213875.00
     assert [float(i["quantity"]) for i in edited["items"]] == [25.0]
     assert edited["terms"] == ["Delivery within 2 weeks", "Payment 100% advance"]
-    assert edited["scope_clauses"] == ["Programming of all radios"]
+    assert edited["scope_clauses"] == [{"text": "Programming of all radios"}]
     assert edited["validity_days"] == 45
     assert date.fromisoformat(str(edited["valid_until"])[:10]) == (
         date.fromisoformat(str(edited["quotation_date"])[:10]) + timedelta(days=45))

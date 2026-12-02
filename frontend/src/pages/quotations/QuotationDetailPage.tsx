@@ -34,6 +34,7 @@ import {
   toLocalInput,
 } from '../../lib/format'
 import { isEditable, isOwnSubmission, quotationStatusLabel } from '../../lib/quotation'
+import { DamageTable } from './QuotationForm'
 import { canApproveQuotation, canWriteQuotation } from '../../lib/role'
 import { useAction, useAsync } from '../../lib/useAsync'
 import { useUserNames } from '../../lib/useUserNames'
@@ -244,26 +245,36 @@ export function QuotationDetailPage() {
             </dl>
           </Card>
 
-          {(q.terms.length > 0 || q.scope_clauses.length > 0 || q.payment_terms || q.billing_terms) && (
-            <Card title="Terms & scope">
+          {(q.terms.length > 0 || q.payment_terms || q.billing_terms) && (
+            <Card title="Terms & Conditions">
               {(q.payment_terms || q.billing_terms) && (
                 <p className="mb-3 text-sm text-slate-600">
                   Payment: <span className="text-slate-900">{q.payment_terms || '—'}</span> · Billing:{' '}
                   <span className="text-slate-900">{q.billing_terms || '—'}</span>
                 </p>
               )}
-              <div className="grid grid-cols-1 gap-4 text-sm md:grid-cols-2">
-                <ol className="list-decimal space-y-1 pl-5">
-                  {q.terms.map((t, i) => (
-                    <li key={i}>{t}</li>
-                  ))}
-                </ol>
-                <ul className="list-disc space-y-1 pl-5">
-                  {q.scope_clauses.map((t) => (
-                    <li key={t}>{t}</li>
-                  ))}
-                </ul>
-              </div>
+              <ol className="list-decimal space-y-1 pl-5 text-sm">
+                {q.terms.map((t, i) => (
+                  <li key={i}>{t}</li>
+                ))}
+              </ol>
+            </Card>
+          )}
+
+          {q.scope_clauses.length > 0 && (
+            <Card title={q.scope_subtitle ? `Scope of Work (${q.scope_subtitle})` : 'Scope of Work'}>
+              <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+                {q.scope_clauses.map((c, i) => (
+                  <li key={i}>
+                    {c.text}
+                    {c.damage_table && c.damage_table.length > 0 && (
+                      <div className="mt-2">
+                        <DamageTable rows={c.damage_table} note={c.table_note} />
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
             </Card>
           )}
         </div>
@@ -823,6 +834,12 @@ function describeValue(field: string, value: unknown): string {
     return value
       .map((i: Record<string, unknown>) => `${String(i.quantity)} × ${String(i.description)} @ ${String(i.rate)}`)
       .join('; ')
+  }
+  if (field === 'scope_clauses' && Array.isArray(value)) {
+    // DD-013: clauses are {text, damage_table?}; older history rows hold plain strings.
+    return value.length
+      ? value.map((c: unknown) => (typeof c === 'string' ? c : String((c as { text?: unknown })?.text ?? ''))).join(' | ')
+      : '—'
   }
   if (Array.isArray(value)) return value.length ? value.map(String).join(' | ') : '—'
   return String(value)

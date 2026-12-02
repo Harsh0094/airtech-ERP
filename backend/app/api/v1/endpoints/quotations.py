@@ -13,6 +13,7 @@ from app.modules.quotations.schemas import (
     ApprovalDecision,
     ApprovalRuleCreate,
     BodyPreviewIn,
+    ScopePreviewIn,
     OutlookDraftIn,
     CustomerResponse,
     SentConfirmation,
@@ -61,6 +62,16 @@ def body_preview(
 ):
     """DD-012: the generated letter body for an enquiry, attendees and requirement."""
     return service.body_preview(db, payload, user)
+
+
+@router.post('/scope-preview')
+def scope_preview(
+    payload: ScopePreviewIn,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    """DD-013: the default Scope of Work (rental clauses and filtered damage table) for the form."""
+    return service.scope_preview(db, payload, user)
 
 
 @router.get('/attendee-options')

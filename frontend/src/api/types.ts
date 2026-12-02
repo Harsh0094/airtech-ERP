@@ -253,12 +253,43 @@ export interface Quotation {
   billing_terms: string | null
   /** DD-011: the saved terms as numbered lines. Never changes when the master changes. */
   master_terms_snapshot: TermsSnapshot | null
-  scope_clauses: string[]
+  /** DD-013: the saved Scope of Work snapshot. Never regenerated from the defaults. */
+  scope_clauses: ScopeClause[]
+  /** DD-013: "RENTAL EQUIPMENT" for Rental, the category otherwise. Null on older quotations. */
+  scope_subtitle: string | null
   /** DD-012: Airtech users who met the customer (user ids) and their names. */
   attendees: string[]
   attendee_names: string[]
   /** DD-012: the letter body printed above the items. Null on quotations made before Phase 4. */
   body_text: string | null
+}
+
+/** DD-013: one row of the rental damage-charge table. */
+export interface DamageRow {
+  sr?: number | null
+  description: string
+  rate: string
+  equipment?: string | null
+}
+
+/** DD-013: one Scope of Work clause; the damage clause carries the damage-charge table. */
+export interface ScopeClause {
+  text: string
+  damage_table?: DamageRow[]
+  table_note?: string
+}
+
+/** POST /quotations/scope-preview (DD-013). */
+export interface ScopePreviewRequest {
+  enquiry_id: string
+  category: QuotationCategory
+  security_deposit: number
+  items: { description: string | null; product_id: string | null; product_code: string | null }[]
+}
+
+export interface ScopePreview {
+  subtitle: string
+  clauses: ScopeClause[]
 }
 
 export interface TermsSnapshot {
@@ -282,7 +313,8 @@ export interface QuotationCreate {
   terms?: string[]
   payment_terms?: string | null
   billing_terms?: string | null
-  scope_clauses: string[]
+  /** Omit to have the server generate the default scope (DD-013). */
+  scope_clauses?: ScopeClause[]
   attendees?: string[]
   /** Omit to have the server generate it from the attendees (DD-012). */
   body_text?: string | null
@@ -305,7 +337,7 @@ export interface QuotationDraftUpdate {
   terms?: string[]
   payment_terms?: string | null
   billing_terms?: string | null
-  scope_clauses?: string[]
+  scope_clauses?: ScopeClause[]
   attendees?: string[]
   body_text?: string | null
   items?: QuotationItemIn[]

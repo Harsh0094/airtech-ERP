@@ -3,7 +3,7 @@ import { quotationsApi } from '../../api/quotations'
 import { ErrorBanner, Loading, Notice, PageHeader } from '../../components/ui'
 import { useAction, useAsync } from '../../lib/useAsync'
 import { isEditable } from '../../lib/quotation'
-import { itemsPayload, lines, valuesFromQuotation, type QuotationFormValues } from '../../lib/quotationForm'
+import { itemsPayload, lines, scopePayload, valuesFromQuotation, type QuotationFormValues } from '../../lib/quotationForm'
 import { QuotationForm } from './QuotationForm'
 
 /** F19: edit a Draft quotation, including a revision created after "Revision requested". */
@@ -25,7 +25,7 @@ export function QuotationEditPage() {
         terms: lines(v.terms),
         payment_terms: v.paymentTerms || null,
         billing_terms: v.billingTerms || null,
-        scope_clauses: lines(v.scope),
+        scope_clauses: scopePayload(v.scope, v.scopeTable),
         attendees: v.attendees,
         body_text: v.bodyText.trim() || null,
         items: itemsPayload(v.items),

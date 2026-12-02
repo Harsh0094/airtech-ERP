@@ -15,6 +15,7 @@ from app.modules.auth.scoping import is_store, store_quotation_clause
 from app.modules.enquiries.service import mark_enquiry_lost, sync_enquiry_status
 from app.modules.quotation_terms.engine import build_quotation_terms, snapshot_for
 from app.modules.quotations import letter
+from app.modules.quotations import scope as scope_of_work
 
 
 Q = Decimal("0.01")
@@ -141,7 +142,8 @@ def _fetch(db, qid):
 
     h["terms"] = _decode_json_value(h.get("terms_json"), [])
     h["master_terms_snapshot"] = _decode_json_value(h.get("master_terms_snapshot"), {}) or None
-    h["scope_clauses"] = _decode_json_value(h.get("scope_json"), [])
+    # DD-013: older quotations stored plain strings, newer ones {text, damage_table?, table_note?}.
+    h["scope_clauses"] = scope_of_work.normalize_clauses(_decode_json_value(h.get("scope_json"), []))
     h["attendees"] = [str(a) for a in (_decode_json_value(h.get("attendees"), []) or [])]
 
     return h
@@ -395,6 +397,17 @@ def create_quotation(db, payload, user):
     terms = _clean_terms(payload.terms if payload.terms is not None else [t["text"] for t in generated])
     snapshot = snapshot_for(terms, payload.category, payment_terms, billing_terms, generated)
 
+    # DD-013: the Scope of Work defaults to the standard rental clauses (customer inserted,
+    # damage table filtered by the equipment quoted) unless the user sent their own list.
+    # Either way it is stored as a snapshot and never regenerated from the defaults.
+    if payload.scope_clauses is None:
+        scope_clauses = scope_of_work.build_scope(db, payload.category, scope_of_work.customer_for(enquiry),
+                                                  items, payload.security_deposit)
+    else:
+        scope_clauses = scope_of_work.normalize_clauses(payload.scope_clauses)
+        if payload.category == "Rental":
+            scope_clauses = scope_of_work.without_unused_deposit_clause(scope_clauses, payload.security_deposit)
+
     # DD-012: the letter body is generated from the attendees unless the user sent their own text.
     attendees = letter.check_attendees(db, payload.attendees)
     body_text = (payload.body_text or "").strip() or generate_body_text(
@@ -442,6 +455,7 @@ def create_quotation(db, payload, user):
                 billing_terms,
                 master_terms_snapshot,
                 scope_json,
+                scope_subtitle,
                 attendees,
                 body_text,
                 created_by_user_id,
@@ -487,7 +501,8 @@ def create_quotation(db, payload, user):
                 :payment_terms,
                 :billing_terms,
                 CAST(:snapshot AS jsonb),
-                :scope,
+                CAST(:scope AS jsonb),
+                :scope_subtitle,
                 CAST(:attendees AS jsonb),
                 :body_text,
                 :uid,
@@ -535,7 +550,8 @@ def create_quotation(db, payload, user):
             "payment_terms": payment_terms,
             "billing_terms": billing_terms,
             "snapshot": json.dumps(snapshot),
-            "scope": _json(payload.scope_clauses),
+            "scope": _json(scope_clauses),
+            "scope_subtitle": scope_of_work.scope_subtitle(payload.category),
             "attendees": json.dumps(attendees),
             "body_text": body_text,
             "uid": user["user_id"],
@@ -656,6 +672,8 @@ def _plain_value(value):
         return str(d.quantize(Decimal(1))) if d == d.to_integral_value() else str(d.normalize())
     if isinstance(value, list):
         return [_plain_value(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _plain_value(v) for k, v in value.items()}
     return value if isinstance(value, str) else str(value)
 
 
@@ -723,6 +741,15 @@ def update_draft(db, qid, payload, user):
         data["attendees"] = letter.check_attendees(db, data["attendees"])
     if "body_text" in data:
         data["body_text"] = (data["body_text"] or "").strip() or None
+    if "scope_clauses" in data:
+        data["scope_clauses"] = scope_of_work.normalize_clauses(payload.scope_clauses)
+    if old.get("category") == "Rental" and ("scope_clauses" in data or "security_deposit" in data):
+        # DD-013: no refund clause without a security deposit (same rule as create).
+        deposit = data.get("security_deposit", old.get("security_deposit"))
+        current = data.get("scope_clauses", old.get("scope_clauses") or [])
+        kept = scope_of_work.without_unused_deposit_clause(current, deposit)
+        if "scope_clauses" in data or kept != current:
+            data["scope_clauses"] = kept
 
     # New totals from the merged draft (same rule as create).
     merged = {**old, **data}
@@ -1102,6 +1129,7 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
                 billing_terms,
                 master_terms_snapshot,
                 scope_json,
+                scope_subtitle,
                 attendees,
                 body_text,
                 created_by_user_id,
@@ -1149,7 +1177,8 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
                 :payment_terms,
                 :billing_terms,
                 CAST(:snapshot AS jsonb),
-                :scope,
+                CAST(:scope AS jsonb),
+                :scope_subtitle,
                 CAST(:attendees AS jsonb),
                 :body_text,
                 :uid,
@@ -1206,7 +1235,9 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
             "payment_terms": q.get("payment_terms"),
             "billing_terms": q.get("billing_terms"),
             "snapshot": json.dumps(q["master_terms_snapshot"]) if q.get("master_terms_snapshot") else None,
+            # DD-013: the scope snapshot (clauses, damage table, subtitle) is copied as stored.
             "scope": _json(q["scope_clauses"]),
+            "scope_subtitle": q.get("scope_subtitle"),
             # DD-012: the letter body and attendees are copied as stored.
             "attendees": json.dumps(q.get("attendees") or []),
             "body_text": q.get("body_text"),
@@ -1300,6 +1331,22 @@ def body_preview(db, payload, user):
         raise HTTPException(status_code=404, detail="Enquiry not found")
     attendees = letter.check_attendees(db, payload.attendees)
     return {"body_text": generate_body_text(db, enquiry, attendees, payload.requirement, payload.subject)}
+
+
+def scope_preview(db, payload, user):
+    """POST /quotations/scope-preview (DD-013): the default Scope of Work for the quotation
+    form. Same enquiry access rule as create. Nothing is saved."""
+    enquiry = _enquiry_row(db, payload.enquiry_id)
+    if not enquiry:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    if user.get("role") == "Sales" and str(user["user_id"]) not in (
+        str(enquiry.get("created_by_user_id")), str(enquiry.get("assigned_to_user_id"))
+    ):
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    items = [i.model_dump() for i in payload.items]
+    clauses = scope_of_work.build_scope(db, payload.category, scope_of_work.customer_for(enquiry),
+                                        items, payload.security_deposit)
+    return {"subtitle": scope_of_work.scope_subtitle(payload.category), "clauses": clauses}
 
 
 def attendee_options(db):
