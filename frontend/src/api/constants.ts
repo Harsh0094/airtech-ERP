@@ -54,6 +54,19 @@ export type ActivityType = (typeof ACTIVITY_TYPES)[number]
 export const QUOTATION_CATEGORIES = ['Outright Sale', 'Airtime/Frequency', 'Rental', 'CAMC', 'NAMC'] as const
 export type QuotationCategory = (typeof QUOTATION_CATEGORIES)[number]
 
+// DD-011: quotation_term_options.term_type (backend quotation_terms/schemas.py TermType).
+export const TERM_TYPES = ['Payment', 'Billing'] as const
+export type TermType = (typeof TERM_TYPES)[number]
+
+/** Sale type -> master clause applicability flag (backend quotation_terms/engine.py CATEGORY_FIELDS). */
+export const TERM_APPLICABILITY = [
+  { category: 'Outright Sale', field: 'applicable_outright_sale' },
+  { category: 'Airtime/Frequency', field: 'applicable_airtime_frequency' },
+  { category: 'Rental', field: 'applicable_rental' },
+  { category: 'CAMC', field: 'applicable_camc' },
+  { category: 'NAMC', field: 'applicable_namc' },
+] as const
+
 export const QUOTATION_STATUSES = [
   'Draft',
   'Pending Approval',

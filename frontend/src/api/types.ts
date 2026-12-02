@@ -14,6 +14,7 @@ import type {
   Role,
   SentChannel,
   TaxType,
+  TermType,
 } from './constants'
 
 export type Num = number | string
@@ -247,7 +248,19 @@ export interface Quotation {
   created_at: ISODateTime
   items: QuotationItem[]
   terms: string[]
+  /** DD-011: the chosen Payment / Billing presets (quotation header). */
+  payment_terms: string | null
+  billing_terms: string | null
+  /** DD-011: the saved terms as numbered lines. Never changes when the master changes. */
+  master_terms_snapshot: TermsSnapshot | null
   scope_clauses: string[]
+}
+
+export interface TermsSnapshot {
+  category?: string
+  payment_terms?: string | null
+  billing_terms?: string | null
+  terms: { sequence: number; text: string; source: TermSource | 'custom' }[]
 }
 
 export interface QuotationCreate {
@@ -260,7 +273,10 @@ export interface QuotationCreate {
   tax_type: TaxType
   freight: number
   security_deposit: number
-  terms: string[]
+  /** Omit to have the server generate them from the master (DD-011). */
+  terms?: string[]
+  payment_terms?: string | null
+  billing_terms?: string | null
   scope_clauses: string[]
   items: QuotationItemIn[]
 }
@@ -279,6 +295,8 @@ export interface QuotationDraftUpdate {
   freight?: number
   security_deposit?: number
   terms?: string[]
+  payment_terms?: string | null
+  billing_terms?: string | null
   scope_clauses?: string[]
   items?: QuotationItemIn[]
 }
@@ -290,8 +308,53 @@ export interface QuotationHistoryRow {
   changed_by_user_id: string | null
   changed_by_name: string | null
   note: string | null
+  /** F23: field-level old/new values of a draft edit. */
+  changes: QuotationFieldChange[] | null
   changed_at: ISODateTime
 }
+
+export interface QuotationFieldChange {
+  field: string
+  old: unknown
+  new: unknown
+}
+
+// ---- Quotation terms (DD-011) -------------------------------------------------------
+
+export type TermSource = 'master' | 'payment' | 'billing'
+
+export interface GeneratedTerm {
+  name: string
+  text: string
+  source: TermSource
+  sequence: number
+}
+
+export interface MasterTerm {
+  term_id: string
+  term_name: string
+  term_text: string
+  applicable_outright_sale: boolean
+  applicable_airtime_frequency: boolean
+  applicable_rental: boolean
+  applicable_camc: boolean
+  applicable_namc: boolean
+  display_order: number
+  is_active: boolean
+  updated_at: ISODateTime | null
+}
+
+export type MasterTermInput = Omit<MasterTerm, 'term_id' | 'is_active' | 'updated_at'>
+
+export interface TermOption {
+  option_id: string
+  term_type: TermType
+  term_value: string
+  sort_order: number
+  is_active: boolean
+}
+
+export type TermOptionInput = Pick<TermOption, 'term_type' | 'term_value' | 'sort_order'>
 
 export interface SentConfirmation {
   recipient: string

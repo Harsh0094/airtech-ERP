@@ -33,7 +33,11 @@ class QuotationCreate(BaseModel):
     freight: Decimal = Field(default=0, ge=0)
     security_deposit: Decimal = Field(default=0, ge=0)
     tax_type: Literal["GST", "IGST"] = "GST"
-    terms: list[str] = Field(default_factory=list)
+    # DD-011: omit terms to have them generated from the master for this category plus the
+    # chosen Payment/Billing options. A list (even empty) is stored exactly as sent.
+    terms: list[str] | None = None
+    payment_terms: str | None = Field(default=None, max_length=120)
+    billing_terms: str | None = Field(default=None, max_length=120)
     scope_clauses: list[str] = Field(default_factory=list)
     items: list[QuotationItemIn] = Field(min_length=1)
 
@@ -46,6 +50,8 @@ class QuotationDraftUpdate(BaseModel):
     security_deposit: Decimal | None = Field(default=None, ge=0)
     tax_type: Literal["GST", "IGST"] | None = None
     terms: list[str] | None = None
+    payment_terms: str | None = Field(default=None, max_length=120)
+    billing_terms: str | None = Field(default=None, max_length=120)
     scope_clauses: list[str] | None = None
     items: list[QuotationItemIn] | None = None
 
@@ -146,6 +152,9 @@ class QuotationResponse(BaseModel):
     follow_up_at: datetime | None = None
     items: list[dict] = []
     terms: list[str] = []
+    payment_terms: str | None = None
+    billing_terms: str | None = None
+    master_terms_snapshot: dict | list | None = None
     scope_clauses: list[str] = []
     created_at: datetime | None = None
     updated_at: datetime | None = None

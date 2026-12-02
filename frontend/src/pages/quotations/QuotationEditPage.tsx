@@ -23,6 +23,8 @@ export function QuotationEditPage() {
         freight: Number(v.freight || 0),
         security_deposit: Number(v.deposit || 0),
         terms: lines(v.terms),
+        payment_terms: v.paymentTerms || null,
+        billing_terms: v.billingTerms || null,
         scope_clauses: lines(v.scope),
         items: itemsPayload(v.items),
       }),

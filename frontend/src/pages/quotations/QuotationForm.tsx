@@ -1,14 +1,17 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ApiError } from '../../api/client'
-import { QUOTATION_CATEGORIES, TAX_TYPES, type QuotationCategory, type TaxType } from '../../api/constants'
+import { QUOTATION_CATEGORIES, TAX_TYPES, type QuotationCategory, type TaxType, type TermType } from '../../api/constants'
 import { productsApi } from '../../api/products'
-import type { Product, ProductCategory } from '../../api/types'
+import { quotationTermsApi } from '../../api/quotationTerms'
+import type { Product, ProductCategory, TermOption } from '../../api/types'
 import { Button, Card, ErrorBanner, Field, Input, Select, Textarea } from '../../components/ui'
 import { formatMoney } from '../../lib/format'
 import {
   applyProduct,
   emptyItem,
+  lines,
   priceMissing,
+  replaceSelectedTerm,
   productRate,
   repriceRows,
   unlinkProduct,
@@ -56,8 +59,64 @@ export function QuotationForm({
   const replaceRow = (index: number, row: ItemRow) =>
     setV((current) => ({ ...current, items: current.items.map((r, i) => (i === index ? row : r)) }))
 
-  const changeSaleType = (saleType: QuotationCategory) =>
+  const changeSaleType = (saleType: QuotationCategory) => {
     setV((current) => ({ ...current, category: saleType, items: repriceRows(current.items, saleType) }))
+    if (!v.termsEdited) void fillTerms(saleType, v.paymentTerms, v.billingTerms)
+  }
+
+  // ---- Terms (DD-011) ----------------------------------------------------------------
+  const termOptions = useAsync(() => quotationTermsApi.options(), [])
+  const paymentOptions = optionValues(termOptions.data, 'Payment', v.paymentTerms)
+  const billingOptions = optionValues(termOptions.data, 'Billing', v.billingTerms)
+  const [termsError, setTermsError] = useState<ApiError | null>(null)
+  const [termsLoading, setTermsLoading] = useState(false)
+  const termsRequest = useRef(0)
+
+  /** Replace the terms box with the engine output: master clauses for the sale type, then Payment, then Billing. */
+  async function fillTerms(category: QuotationCategory | '', payment: string, billing: string) {
+    if (!category) return
+    const request = ++termsRequest.current
+    setTermsLoading(true)
+    try {
+      const generated = await quotationTermsApi.preview(category, payment, billing)
+      if (request !== termsRequest.current) return
+      setTermsError(null)
+      setV((current) => ({ ...current, terms: generated.map((t) => t.text).join('\n'), termsEdited: false }))
+    } catch (err) {
+      if (request === termsRequest.current) setTermsError(err as ApiError)
+    } finally {
+      if (request === termsRequest.current) setTermsLoading(false)
+    }
+  }
+
+  function changeSelectedTerm(label: 'Payment' | 'Billing', value: string) {
+    const key = label === 'Payment' ? 'paymentTerms' : 'billingTerms'
+    if (v.termsEdited) {
+      // Keep the user's wording and only swap the Payment/Billing line.
+      setV((current) => ({ ...current, [key]: value, terms: replaceSelectedTerm(current.terms, label, value) }))
+    } else {
+      setV((current) => ({ ...current, [key]: value }))
+      void fillTerms(
+        v.category,
+        label === 'Payment' ? value : v.paymentTerms,
+        label === 'Billing' ? value : v.billingTerms,
+      )
+    }
+  }
+
+  // A new quotation opens with its terms already filled from the master.
+  const initialFill = useRef(false)
+  useEffect(() => {
+    if (initialFill.current) return
+    initialFill.current = true
+    if (!initial.termsEdited && !initial.terms.trim()) void fillTerms(initial.category, initial.paymentTerms, initial.billingTerms)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, [])
+
+  function refillTerms() {
+    if (v.termsEdited && !window.confirm('Replace the edited terms with the current master terms?')) return
+    void fillTerms(v.category, v.paymentTerms, v.billingTerms)
+  }
 
   function submit(ev: FormEvent) {
     ev.preventDefault()
@@ -171,10 +230,47 @@ export function QuotationForm({
         </div>
       </Card>
 
-      <Card title="Terms & scope">
+      <Card
+        title="Terms & scope"
+        actions={
+          <Button size="sm" variant="secondary" onClick={refillTerms} disabled={!v.category} loading={termsLoading}>
+            Refill from master
+          </Button>
+        }
+      >
+        <ErrorBanner error={termOptions.error ?? termsError} className="mb-4" />
+        <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Field label="Payment terms">
+            <Select
+              value={v.paymentTerms}
+              onChange={(ev) => changeSelectedTerm('Payment', ev.target.value)}
+              options={paymentOptions}
+              placeholder="None"
+            />
+          </Field>
+          <Field label="Billing terms">
+            <Select
+              value={v.billingTerms}
+              onChange={(ev) => changeSelectedTerm('Billing', ev.target.value)}
+              options={billingOptions}
+              placeholder="None"
+            />
+          </Field>
+        </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <Field label="Terms" hint="One per line">
-            <Textarea value={v.terms} onChange={(ev) => set('terms', ev.target.value)} rows={4} />
+          <Field
+            label="Terms & Conditions"
+            hint={
+              v.termsEdited
+                ? 'One per line. Edited for this quotation. Saved as a snapshot: later master changes do not affect it.'
+                : 'One per line. Filled from the terms master for the sale type. You can edit them before saving.'
+            }
+          >
+            <Textarea
+              value={v.terms}
+              onChange={(ev) => setV((current) => ({ ...current, terms: ev.target.value, termsEdited: true }))}
+              rows={Math.min(14, Math.max(4, lines(v.terms).length + 1))}
+            />
           </Field>
           <Field label="Scope clauses" hint="One per line">
             <Textarea value={v.scope} onChange={(ev) => set('scope', ev.target.value)} rows={4} />
@@ -192,6 +288,12 @@ export function QuotationForm({
       </div>
     </form>
   )
+}
+
+/** Active preset values of one type, plus the saved value if it is no longer an active preset. */
+function optionValues(options: TermOption[] | null | undefined, type: TermType, current: string) {
+  const values = (options ?? []).filter((o) => o.term_type === type).map((o) => o.term_value)
+  return current && !values.includes(current) ? [...values, current] : values
 }
 
 function Row({ label, value }: { label: string; value: number }) {

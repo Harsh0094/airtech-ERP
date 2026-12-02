@@ -18,7 +18,7 @@ SPEC_URL = "http://127.0.0.1:8000/openapi.json"
 OUTPUT = ROOT / "postman" / "Airtech_ERP_API.postman_collection.json"
 ORDER = ["Health", "Authentication", "Customers", "Sales Enquiries", "Sales Quotations",
          "Sales Orders", "Sales Activities", "Notifications", "Dashboards", "Sales Reports",
-         "Sales Configuration", "Attachments", "Products"]
+         "Sales Configuration", "Attachments", "Products", "Quotation Terms"]
 VARS = {
     "customer_id": "customerId", "enquiry_id": "enquiryId", "quotation_id": "quotationId",
     "purchase_document_id": "purchaseDocumentId", "previous_sor_id": "sorId",

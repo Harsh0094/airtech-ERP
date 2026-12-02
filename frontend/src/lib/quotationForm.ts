@@ -37,7 +37,12 @@ export interface QuotationFormValues {
   freight: string
   deposit: string
   items: ItemRow[]
+  /** One term per line. Auto-filled from the terms master until the user edits it (DD-011). */
   terms: string
+  /** True once the user typed in the terms box: auto-fill then only swaps the Payment/Billing lines. */
+  termsEdited: boolean
+  paymentTerms: string
+  billingTerms: string
   scope: string
 }
 
@@ -66,7 +71,38 @@ export const EMPTY_QUOTATION: QuotationFormValues = {
   deposit: '0',
   items: [emptyItem()],
   terms: '',
+  termsEdited: false,
+  paymentTerms: '',
+  billingTerms: '',
   scope: '',
+}
+
+// ---- Terms (DD-011) ------------------------------------------------------------------
+
+/** Same wording as the backend engine's format_selected_term: "Payment: <value>." */
+export function formatSelectedTerm(label: 'Payment' | 'Billing', value: string) {
+  const v = value
+    .trim()
+    .replace(new RegExp(`^${label}\\s*:\\s*`, 'i'), '')
+    .replace(/[\s.;:]+$/, '')
+  return v ? `${label}: ${v}.` : ''
+}
+
+/**
+ * Swap the "Payment: …" (or "Billing: …") line of edited terms for the new choice.
+ * Without such a line the new one is appended. An empty choice removes it.
+ */
+export function replaceSelectedTerm(terms: string, label: 'Payment' | 'Billing', value: string) {
+  const next = formatSelectedTerm(label, value)
+  const rows = lines(terms)
+  const at = rows.findIndex((r) => new RegExp(`^${label}\\s*:`, 'i').test(r))
+  if (at >= 0) {
+    if (next) rows[at] = next
+    else rows.splice(at, 1)
+  } else if (next) {
+    rows.push(next)
+  }
+  return rows.join('\n')
 }
 
 // ---- Product auto-fill (Phase 2) --------------------------------------------------
@@ -180,6 +216,10 @@ export function valuesFromQuotation(q: Quotation): QuotationFormValues {
           }))
       : [emptyItem()],
     terms: q.terms.join('\n'),
+    // Saved terms are a snapshot: never replace them silently with the current master.
+    termsEdited: true,
+    paymentTerms: q.payment_terms ?? '',
+    billingTerms: q.billing_terms ?? '',
     scope: q.scope_clauses.join('\n'),
   }
 }

@@ -21,7 +21,10 @@ def get_quotation(quotation_id):
           'customer_address':enq.get('address') or '', 'contact_person':enq.get('contact_person') or '',
           'site_name':enq.get('site_name') or '', 'site_address':enq.get('site_address') or '',
           'quotation_date':q.get('created_at'), 'revision_number':q.get('revision') or 1,
-          'offer_for':q.get('requirement') or '', 'payment_terms':'', 'billing_terms':'', 'delivery_terms':'',
+          'offer_for':q.get('requirement') or '', 'payment_terms':q.get('payment_terms') or '',
+          'billing_terms':q.get('billing_terms') or '', 'delivery_terms':'',
+          # DD-011: the saved terms list (never the live master) prints as a numbered list.
+          'master_terms_snapshot': list(q.get('terms') or []),
           'total_basic_amount':q.get('taxable_amount'), 'total':q.get('total_amount'),
           'terms': '\n'.join(q.get('terms') or []), 'tax_type':'CGST/SGST' if q.get('tax_type')=='GST' else q.get('tax_type'),
         })

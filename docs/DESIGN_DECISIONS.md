@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-010 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-011 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -269,3 +269,55 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
    - Rows are upserted by brand + model_number. On update, a blank cell keeps the stored value, and brand/model casing is kept.
    - `GET /products/export` writes the same columns, so an export can be re-imported.
 9. **Seed.** `scripts/seed_products.py` loads the 60 radio models from the `Models` sheet of `docs/Airtech_Product_Catalogue_Clean.xlsx`, without prices, through the import service. If the same brand + model appears in several bands, the band is appended to model_number (e.g. `XIR P8600i UHF`). Models without a brand are saved as `Unbranded` and listed for the Store Manager to fix. The `Products` sheet (spares, accessories) belongs to the later accessory work.
+
+---
+
+## DD-011: Quotation terms engine, snapshot and draft edit history
+
+- **Status:** Decided, 2026-12-02 (owner decision, `docs/FAST_QUOTATION_BUILDER.md` Phase 3)
+- **PRD:** §10.1 (quotation terms), §23 (audit), §4 (roles). Resolves OLD_VS_NEW §4 ("Add a DESIGN_DECISIONS entry first") and finding F23.
+- **Implemented in:**
+  - Backend: `backend/migrations/017_quotation_terms.sql`, `backend/app/modules/quotation_terms/` (`engine.py`, `service.py`), `backend/app/api/v1/endpoints/quotation_terms.py`, and `create_quotation` / `update_draft` / `create_revision` in `backend/app/modules/quotations/service.py`.
+  - PDF: the adapter in `backend/app/modules/quotations/pdf_service.py`.
+  - Frontend: `frontend/src/pages/quotations/QuotationForm.tsx`, `frontend/src/pages/admin/`, `canManageTerms` in `frontend/src/lib/role.ts`.
+  - Tests: `backend/tests/test_quotation_terms.py` and `test_terms_engine_snapshot` in the e2e test.
+
+**Decision.** Quotation Terms & Conditions are generated from an Admin-managed master of clauses plus the chosen Payment and Billing presets. Users can edit them per quotation before saving. The saved list is a snapshot that later master changes never alter.
+
+**Rules.**
+1. **Tables reused.** The legacy `master_quotation_terms` and `quotation_term_options` tables and their data are kept. Migration 017 creates them only when missing and only adds columns:
+   - `created_by` and `updated_by` on both tables;
+   - `quotations.billing_terms`, next to the existing `payment_terms` and `master_terms_snapshot` from 014;
+   - `quotation_status_history.changes`.
+
+   It also seeds the old `DEFAULT_TERM_OPTIONS` (6 Payment and 8 Billing values) only where the same type and value are missing. No master clauses are seeded: their wording is the owner's.
+2. **Matching.**
+   - Active clauses are matched to the quotation's sale type (`category`) through the legacy flags: `applicable_outright_sale`, `applicable_airtime_frequency`, `applicable_rental`, `applicable_camc` and `applicable_namc`.
+   - They are ordered by `display_order`, then by name.
+   - The chosen Payment term is appended as "Payment: X.", followed by the Billing term as "Billing: X.".
+   - Duplicates are removed by normalized text (case, spaces and line breaks ignored).
+   - Matching by product brand or category is **deferred**, because the legacy table has no such columns.
+3. **Header level.** Payment and Billing are stored on the quotation (`quotations.payment_terms`, `billing_terms`), not per item. The legacy item-level columns are left unused.
+4. **Form behaviour.**
+   - The form fills the terms from `POST /quotation-terms/preview` when a quotation is opened, and again when the sale type, Payment or Billing changes.
+   - Once the user edits the text, a Payment or Billing change only swaps the "Payment:" or "Billing:" line, and "Refill from master" asks for confirmation before replacing the text.
+   - If `POST /quotations` is sent without `terms`, the server fills them from the engine. A `terms` list is stored as sent.
+5. **Snapshot.** On create and on every draft save that changes terms, Payment or Billing, `master_terms_snapshot` is written as `{category, payment_terms, billing_terms, terms: [{sequence, text, source}]}`. `source` is `master`, `payment`, `billing` or `custom` (an edited line). `terms_json` holds the same lines.
+6. **Immutability.**
+   - Reading a quotation, generating its PDF, sending it and creating a revision never read the master.
+   - A revision copies `terms_json`, `payment_terms`, `billing_terms` and `master_terms_snapshot` as stored.
+   - A Draft can still be edited by the user (PATCH), and the edit is recorded (rule 9).
+7. **Permissions.**
+   - Master clauses (list, create, edit, activate/deactivate, history) and option writes are **Admin only**. SDE is excluded (no configuration authority, OLD_VS_NEW §10).
+   - `GET /quotation-terms/options` (active options only, except for Admin) and `POST /quotation-terms/preview` are open to the quotation roles: Admin, Sales, Sales Manager and SDE.
+8. **No hard delete.**
+   - Clauses and options are deactivated or activated, and the legacy DELETE route is not ported.
+   - Every create, update, activate and deactivate appends a `quotation_terms_audit` row with the actor and the old and new values of the changed fields.
+   - `GET /quotation-terms/master/{id}/history` lists these rows.
+9. **F23: draft edit history.** A draft save that changes anything writes a `quotation_status_history` row:
+   - `Draft → Draft`, with the actor and time;
+   - a note "Draft edited: <fields>";
+   - `changes = [{field, old, new}]`, covering items (description, product, quantity, unit, rate, rate unit, duration), totals (subtotal, taxable, tax, total), validity and the other header fields, terms, Payment and Billing.
+
+   Numbers are compared by value, so 10 and 10.00 count as no change. A save with no change writes no row.
+10. **PDF.** The PDF prints the saved terms as a numbered Terms & Conditions list (`<ol>`) from the quotation's own `terms`. `pdf_service_original.py` is unchanged.

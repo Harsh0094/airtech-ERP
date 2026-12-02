@@ -13,6 +13,7 @@ from app.modules.activities.service import cancel_scheduled_follow_ups, schedule
 from app.modules.auth.names import add_names
 from app.modules.auth.scoping import is_store, store_quotation_clause
 from app.modules.enquiries.service import mark_enquiry_lost, sync_enquiry_status
+from app.modules.quotation_terms.engine import build_quotation_terms, snapshot_for
 
 
 Q = Decimal("0.01")
@@ -138,6 +139,7 @@ def _fetch(db, qid):
     ]
 
     h["terms"] = _decode_json_value(h.get("terms_json"), [])
+    h["master_terms_snapshot"] = _decode_json_value(h.get("master_terms_snapshot"), {}) or None
     h["scope_clauses"] = _decode_json_value(h.get("scope_json"), [])
 
     return h
@@ -381,6 +383,15 @@ def create_quotation(db, payload, user):
         payload.security_deposit,
     )
 
+    # DD-011: terms come from the master for this sale type plus the chosen Payment and
+    # Billing options, unless the user sent an edited list. Either way the final list is
+    # snapshotted, so later master changes never alter this quotation.
+    payment_terms = _clean_option(payload.payment_terms)
+    billing_terms = _clean_option(payload.billing_terms)
+    generated = build_quotation_terms(db, payload.category, payment_terms, billing_terms)
+    terms = _clean_terms(payload.terms if payload.terms is not None else [t["text"] for t in generated])
+    snapshot = snapshot_for(terms, payload.category, payment_terms, billing_terms, generated)
+
     db.execute(
         text(
             """
@@ -419,6 +430,9 @@ def create_quotation(db, payload, user):
                 total,
                 total_amount,
                 terms_json,
+                payment_terms,
+                billing_terms,
+                master_terms_snapshot,
                 scope_json,
                 created_by_user_id,
                 created_by_name,
@@ -460,6 +474,9 @@ def create_quotation(db, payload, user):
                 :total,
                 :total,
                 :terms,
+                :payment_terms,
+                :billing_terms,
+                CAST(:snapshot AS jsonb),
                 :scope,
                 :uid,
                 :uname,
@@ -502,7 +519,10 @@ def create_quotation(db, payload, user):
             "taxable": taxable,
             "tax": tax,
             "total": total,
-            "terms": _json(payload.terms),
+            "terms": _json(terms),
+            "payment_terms": payment_terms,
+            "billing_terms": billing_terms,
+            "snapshot": json.dumps(snapshot),
             "scope": _json(payload.scope_clauses),
             "uid": user["user_id"],
             "uname": (
@@ -531,7 +551,7 @@ def create_quotation(db, payload, user):
     return get_quotation(db, qid)
 
 # FIXED: column names now match the actual PostgreSQL schema
-def _history(db, qid, old, new, user, notes=None):
+def _history(db, qid, old, new, user, notes=None, changes=None):
     db.execute(
         text(
             """
@@ -543,6 +563,7 @@ def _history(db, qid, old, new, user, notes=None):
                 changed_by_user_id,
                 changed_by_name,
                 note,
+                changes,
                 changed_at
             )
             VALUES (
@@ -553,6 +574,7 @@ def _history(db, qid, old, new, user, notes=None):
                 :uid,
                 :uname,
                 :notes,
+                CAST(:changes AS jsonb),
                 CURRENT_TIMESTAMP
             )
             """
@@ -569,6 +591,7 @@ def _history(db, qid, old, new, user, notes=None):
                 or ""
             ),
             "notes": notes,
+            "changes": json.dumps(changes, default=str) if changes else None,
         },
     )
 
@@ -584,8 +607,62 @@ _DRAFT_COLUMNS = {
     "freight": ("freight", False),
     "security_deposit": ("security_deposit", False),
     "terms": ("terms_json", True),
+    "payment_terms": ("payment_terms", False),
+    "billing_terms": ("billing_terms", False),
     "scope_clauses": ("scope_json", True),
 }
+
+# F23: draft fields recorded in the history with old and new values (besides items and totals).
+_TRACKED_FIELDS = ("subject", "requirement", "validity_days", "tax_percent", "tax_type", "freight",
+                   "security_deposit", "payment_terms", "billing_terms", "terms", "scope_clauses")
+_TRACKED_TOTALS = (("subtotal", 0), ("taxable_amount", 1), ("tax_amount", 2), ("total_amount", 3))
+_ITEM_KEYS = ("description", "product_id", "quantity", "unit", "rate", "rate_unit", "duration")
+
+
+def _clean_option(value):
+    value = (value or "").strip()
+    return value or None
+
+
+def _clean_terms(terms):
+    return [str(t).strip() for t in (terms or []) if t and str(t).strip()]
+
+
+def _plain_value(value):
+    """Comparable, JSON-friendly form: 10, 10.0 and Decimal('10.00') all become '10'."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (Decimal, int, float)):
+        d = Decimal(str(value))
+        return str(d.quantize(Decimal(1))) if d == d.to_integral_value() else str(d.normalize())
+    if isinstance(value, list):
+        return [_plain_value(v) for v in value]
+    return value if isinstance(value, str) else str(value)
+
+
+def _item_summary(items):
+    return [{k: _plain_value(i.get(k)) for k in _ITEM_KEYS} for i in items or []]
+
+
+def _draft_changes(old, data, items, new_totals):
+    """F23: [{field, old, new}] for every value a draft edit changes."""
+    changes = []
+    for field in _TRACKED_FIELDS:
+        if field in data:
+            before, after = _plain_value(old.get(field)), _plain_value(data[field])
+            if before != after:
+                changes.append({"field": field, "old": before, "new": after})
+    if items is not None:
+        before, after = _item_summary(old.get("items")), _item_summary(items)
+        if before != after:
+            changes.append({"field": "items", "old": before, "new": after})
+    for field, index in _TRACKED_TOTALS:
+        before, after = _plain_value(old.get(field)), _plain_value(new_totals[index])
+        if before != after:
+            changes.append({"field": field, "old": before, "new": after})
+    return changes
 
 
 def update_draft(db, qid, payload, user):
@@ -620,8 +697,32 @@ def update_draft(db, qid, payload, user):
             detail="Unsupported field: " + ", ".join(unknown),
         )
 
+    for key in ("payment_terms", "billing_terms"):
+        if key in data:
+            data[key] = _clean_option(data[key])
+    if "terms" in data:
+        data["terms"] = _clean_terms(data["terms"])
+
+    # New totals from the merged draft (same rule as create).
+    merged = {**old, **data}
+    new_totals = _totals(
+        items if items is not None else old["items"],
+        merged["freight"],
+        merged["tax_percent"],
+        merged["security_deposit"],
+    )
+    changes = _draft_changes(old, data, items, new_totals)
+
     sets = []
     params = {"id": qid}
+    if {"terms", "payment_terms", "billing_terms"} & data.keys():
+        # DD-011: the snapshot always mirrors the saved terms. Line sources are kept
+        # from the previous snapshot. The master is not read here.
+        previous = (old.get("master_terms_snapshot") or {}).get("terms") or []
+        snapshot = snapshot_for(_clean_terms(merged.get("terms")), old.get("category"),
+                                merged.get("payment_terms"), merged.get("billing_terms"), previous)
+        sets.append("master_terms_snapshot=CAST(:v_snapshot AS jsonb)")
+        params["v_snapshot"] = json.dumps(snapshot)
     for key, value in data.items():
         column, is_json = _DRAFT_COLUMNS[key]
         if is_json:
@@ -656,14 +757,7 @@ def update_draft(db, qid, payload, user):
             params,
         )
 
-    latest = _fetch(db, qid)
-
-    subtotal, taxable, tax, total = _totals(
-        latest["items"],
-        latest["freight"],
-        latest["tax_percent"],
-        latest["security_deposit"],
-    )
+    subtotal, taxable, tax, total = new_totals
 
     db.execute(
         text(
@@ -683,13 +777,17 @@ def update_draft(db, qid, payload, user):
             "id": qid,
             "s": subtotal,
             "basic": money(
-                taxable + money(latest["security_deposit"])
+                taxable + money(merged["security_deposit"])
             ),
             "b": taxable,
             "t": tax,
             "tot": total,
         },
     )
+
+    if changes:
+        _history(db, qid, "Draft", "Draft", user,
+                 "Draft edited: " + ", ".join(c["field"] for c in changes), changes)
 
     db.commit()
 
@@ -975,6 +1073,9 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
                 total,
                 total_amount,
                 terms_json,
+                payment_terms,
+                billing_terms,
+                master_terms_snapshot,
                 scope_json,
                 created_by_user_id,
                 created_by_name,
@@ -1018,6 +1119,9 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
                 :total,
                 :total,
                 :terms,
+                :payment_terms,
+                :billing_terms,
+                CAST(:snapshot AS jsonb),
                 :scope,
                 :uid,
                 :uname,
@@ -1067,7 +1171,12 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
             "taxable": q["taxable_amount"],
             "tax": q["tax_amount"],
             "total": q["total_amount"],
+            # DD-011: the revision keeps the parent's terms snapshot as stored. The master
+            # is not consulted, so later master edits never reach existing quotations.
             "terms": _json(q["terms"]),
+            "payment_terms": q.get("payment_terms"),
+            "billing_terms": q.get("billing_terms"),
+            "snapshot": json.dumps(q["master_terms_snapshot"]) if q.get("master_terms_snapshot") else None,
             "scope": _json(q["scope_clauses"]),
             "uid": user["user_id"],
             "uname": (

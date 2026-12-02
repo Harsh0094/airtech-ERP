@@ -6,6 +6,7 @@ import {
   canApproveQuotation,
   canAssign,
   canManageProducts,
+  canManageTerms,
   canReadEnquiries,
   canReviewSor,
   canWriteEnquiry,
@@ -20,6 +21,8 @@ import { EnquiryListPage } from './pages/enquiries/EnquiryListPage'
 import { OrdersPage } from './pages/orders/OrdersPage'
 import { ProductFormPage } from './pages/products/ProductFormPage'
 import { ProductImportPage } from './pages/products/ProductImportPage'
+import { MasterTermsPage } from './pages/admin/MasterTermsPage'
+import { TermOptionsPage } from './pages/admin/TermOptionsPage'
 import { ProductListPage } from './pages/products/ProductListPage'
 import { ApprovalsPage } from './pages/quotations/ApprovalsPage'
 import { QuotationCreatePage } from './pages/quotations/QuotationCreatePage'
@@ -68,6 +71,8 @@ export default function App() {
         <Route path="products/new" element={<RequireRole allow={canManageProducts}><ProductFormPage /></RequireRole>} />
         <Route path="products/import" element={<RequireRole allow={canManageProducts}><ProductImportPage /></RequireRole>} />
         <Route path="products/:id/edit" element={<RequireRole allow={canManageProducts}><ProductFormPage /></RequireRole>} />
+        <Route path="admin/terms" element={<RequireRole allow={canManageTerms}><MasterTermsPage /></RequireRole>} />
+        <Route path="admin/term-options" element={<RequireRole allow={canManageTerms}><TermOptionsPage /></RequireRole>} />
 
         <Route path="*" element={<Home />} />
       </Route>

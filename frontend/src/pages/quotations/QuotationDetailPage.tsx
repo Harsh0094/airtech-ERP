@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { LOST_REASONS, SENT_CHANNELS, type CustomerOutcome, type LostReason, type SentChannel } from '../../api/constants'
 import { quotationsApi } from '../../api/quotations'
-import type { CustomerResponseResult, Quotation } from '../../api/types'
+import type { CustomerResponseResult, Quotation, QuotationFieldChange } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { Timeline } from '../../components/Timeline'
 import {
@@ -223,14 +223,20 @@ export function QuotationDetailPage() {
             </dl>
           </Card>
 
-          {(q.terms.length > 0 || q.scope_clauses.length > 0) && (
+          {(q.terms.length > 0 || q.scope_clauses.length > 0 || q.payment_terms || q.billing_terms) && (
             <Card title="Terms & scope">
+              {(q.payment_terms || q.billing_terms) && (
+                <p className="mb-3 text-sm text-slate-600">
+                  Payment: <span className="text-slate-900">{q.payment_terms || '—'}</span> · Billing:{' '}
+                  <span className="text-slate-900">{q.billing_terms || '—'}</span>
+                </p>
+              )}
               <div className="grid grid-cols-1 gap-4 text-sm md:grid-cols-2">
-                <ul className="list-disc space-y-1 pl-5">
-                  {q.terms.map((t) => (
-                    <li key={t}>{t}</li>
+                <ol className="list-decimal space-y-1 pl-5">
+                  {q.terms.map((t, i) => (
+                    <li key={i}>{t}</li>
                   ))}
-                </ul>
+                </ol>
                 <ul className="list-disc space-y-1 pl-5">
                   {q.scope_clauses.map((t) => (
                     <li key={t}>{t}</li>
@@ -259,7 +265,14 @@ export function QuotationDetailPage() {
                     </span>
                   ),
                   meta: `${formatDateTime(h.changed_at)} · ${nameOf(h.changed_by_user_id, h.changed_by_name)}`,
-                  body: h.note,
+                  body: h.changes?.length ? (
+                    <>
+                      {h.note}
+                      <DraftChanges changes={h.changes} />
+                    </>
+                  ) : (
+                    h.note
+                  ),
                   tone: h.new_status === 'Won' ? 'success' : h.new_status === 'Lost' ? 'danger' : 'default',
                 }))}
               />
@@ -613,5 +626,51 @@ function CustomerResponseDialog({
         <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={3000} />
       </Field>
     </Modal>
+  )
+}
+
+// ---- F23: draft edit details ----------------------------------------------------------
+
+const FIELD_LABELS: Record<string, string> = {
+  subject: 'Subject',
+  requirement: 'Requirement',
+  validity_days: 'Validity (days)',
+  tax_percent: 'Tax %',
+  tax_type: 'Tax type',
+  freight: 'Freight',
+  security_deposit: 'Security deposit',
+  payment_terms: 'Payment terms',
+  billing_terms: 'Billing terms',
+  terms: 'Terms',
+  scope_clauses: 'Scope',
+  items: 'Items',
+  subtotal: 'Subtotal',
+  taxable_amount: 'Taxable amount',
+  tax_amount: 'Tax',
+  total_amount: 'Total',
+}
+
+function describeValue(field: string, value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—'
+  if (field === 'items' && Array.isArray(value)) {
+    return value
+      .map((i: Record<string, unknown>) => `${String(i.quantity)} × ${String(i.description)} @ ${String(i.rate)}`)
+      .join('; ')
+  }
+  if (Array.isArray(value)) return value.length ? value.map(String).join(' | ') : '—'
+  return String(value)
+}
+
+function DraftChanges({ changes }: { changes: QuotationFieldChange[] }) {
+  return (
+    <ul className="mt-1 space-y-0.5 text-xs">
+      {changes.map((c) => (
+        <li key={c.field}>
+          <span className="font-medium text-slate-700">{FIELD_LABELS[c.field] ?? c.field}:</span>{' '}
+          <span className="text-slate-500 line-through">{describeValue(c.field, c.old)}</span> →{' '}
+          <span className="text-slate-800">{describeValue(c.field, c.new)}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

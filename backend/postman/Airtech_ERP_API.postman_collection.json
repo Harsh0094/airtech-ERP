@@ -3500,7 +3500,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"category\": \"Outright Sale\",\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 30,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"scope_clauses\": [\n    \"Postman test\"\n  ],\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"category\": \"Outright Sale\",\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 30,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    \"Postman test\"\n  ],\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3713,7 +3713,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 1.0,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"scope_clauses\": [\n    \"Postman test\"\n  ],\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 1.0,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    \"Postman test\"\n  ],\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6046,6 +6046,395 @@
                 "{{product_id}}",
                 "history"
               ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Quotation Terms",
+      "item": [
+        {
+          "name": "List Master Terms",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/master?active={{active}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "master"
+              ],
+              "query": [
+                {
+                  "key": "active",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Master Term",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/master",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "master"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"term_name\": \"Postman test\",\n  \"term_text\": \"Postman test\",\n  \"applicable_outright_sale\": false,\n  \"applicable_airtime_frequency\": false,\n  \"applicable_rental\": false,\n  \"applicable_camc\": false,\n  \"applicable_namc\": false,\n  \"display_order\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update Master Term",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/master/{{term_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "master",
+                "{{term_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"term_name\": \"Postman test\",\n  \"term_text\": \"Postman test\",\n  \"applicable_outright_sale\": false,\n  \"applicable_airtime_frequency\": false,\n  \"applicable_rental\": false,\n  \"applicable_camc\": false,\n  \"applicable_namc\": false,\n  \"display_order\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Activate Master Term",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/master/{{term_id}}/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "master",
+                "{{term_id}}",
+                "activate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Deactivate Master Term",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/master/{{term_id}}/deactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "master",
+                "{{term_id}}",
+                "deactivate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Master Term History",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/master/{{term_id}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "master",
+                "{{term_id}}",
+                "history"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Term Options",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/options?term_type={{term_type}}&active_only={{active_only}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "options"
+              ],
+              "query": [
+                {
+                  "key": "term_type",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "active_only",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Term Option",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/options",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "options"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"term_type\": \"Payment\",\n  \"term_value\": \"Postman test\",\n  \"sort_order\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update Term Option",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/options/{{option_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "options",
+                "{{option_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"term_type\": \"Payment\",\n  \"term_value\": \"Postman test\",\n  \"sort_order\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Activate Term Option",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/options/{{option_id}}/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "options",
+                "{{option_id}}",
+                "activate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Deactivate Term Option",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/options/{{option_id}}/deactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "options",
+                "{{option_id}}",
+                "deactivate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Preview Terms",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotation-terms/preview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotation-terms",
+                "preview"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"Outright Sale\",\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         }

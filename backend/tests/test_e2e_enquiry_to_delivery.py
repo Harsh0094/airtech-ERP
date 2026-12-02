@@ -697,3 +697,69 @@ def test_sales_picks_products_into_a_quotation(e2e_client, e2e_database_url):
     revision = _ok(client.post(f"{API}/quotations/{qid}/customer-response", headers=sales, json={
         "outcome": "Revision Requested", "revision_details": "12 radios"}))["revision"]
     assert sorted(i["product_id"] or "" for i in revision["items"]) == sorted(["", priced["product_id"]])
+
+
+def test_terms_engine_snapshot(e2e_client, e2e_database_url):
+    """Phase 3 / DD-011: terms come from the Admin-managed master for the sale type plus the
+    Payment/Billing presets, are snapshotted on the quotation, and later master edits never
+    change it or its revisions. Draft edits are recorded in the history (F23)."""
+    client, run = e2e_client, uuid4().hex[:6]
+    users = _setup_users(client, e2e_database_url, run)
+    admin, manager, sales = (users[k]["headers"] for k in ("admin", "manager", "sales"))
+
+    # Migration 017 seeded the legacy Payment/Billing presets.
+    payment = [o["term_value"] for o in _ok(client.get(f"{API}/quotation-terms/options", headers=sales,
+                                                       params={"term_type": "Payment"}))]
+    billing = [o["term_value"] for o in _ok(client.get(f"{API}/quotation-terms/options", headers=sales,
+                                                       params={"term_type": "Billing"}))]
+    assert "Advance" in payment and "End of Month" in billing
+
+    # Only Admin manages the master.
+    body = {"term_name": f"NAMC visits {run}", "term_text": f"Quarterly visits ({run}).",
+            "applicable_namc": True, "display_order": 1}
+    assert client.post(f"{API}/quotation-terms/master", headers=manager, json=body).status_code == 403
+    term = _ok(client.post(f"{API}/quotation-terms/master", headers=admin, json=body), 201)
+    assert client.post(f"{API}/quotation-terms/master", headers=admin, json=body).status_code == 409
+
+    enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
+        "customer_name": "Terms Test Co", "phone": "+91 98200 33333", "enquiry_type": "New Client",
+        "enquiry_category": "NAMC", "requirement": "NAMC for 50 radios"}), 201)["enquiry_id"]
+    _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,
+                     json={"assigned_to_user_id": users["sales"]["id"]}))
+
+    preview = _ok(client.post(f"{API}/quotation-terms/preview", headers=sales, json={
+        "category": "NAMC", "payment_terms": "Advance", "billing_terms": "End of Month"}))
+    texts = [t["text"] for t in preview]
+    assert f"Quarterly visits ({run})." in texts and texts[-2:] == ["Payment: Advance.", "Billing: End of Month."]
+
+    quote = _ok(client.post(f"{API}/quotations/", headers=sales, json={
+        "enquiry_id": enquiry_id, "category": "NAMC", "subject": "NAMC", "payment_terms": "Advance",
+        "billing_terms": "End of Month", "items": [{"description": "NAMC per radio", "quantity": 50, "rate": 400}]}), 201)
+    qid = quote["quotation_id"]
+    assert quote["terms"] == texts
+    assert quote["master_terms_snapshot"]["terms"][0]["sequence"] == 1
+
+    # F23: a draft edit is recorded with old and new values.
+    _ok(client.patch(f"{API}/quotations/{qid}", headers=sales, json={"validity_days": 45}))
+    edit = _ok(client.get(f"{API}/quotations/{qid}/history", headers=sales))[-1]
+    assert edit["new_status"] == "Draft" and edit["changes"] == [{"field": "validity_days", "old": "30", "new": "45"}]
+
+    # Admin edits the clause: the existing quotation is unchanged.
+    _ok(client.put(f"{API}/quotation-terms/master/{term['term_id']}", headers=admin,
+                   json={**body, "term_text": f"Monthly visits ({run})."}))
+    assert _ok(client.get(f"{API}/quotations/{qid}", headers=sales))["terms"] == texts
+
+    # The revision keeps the snapshot too.
+    _ok(client.post(f"{API}/quotations/{qid}/status", headers=sales, json={"status": "Pending Approval"}))
+    _ok(client.post(f"{API}/quotations/{qid}/approval", headers=manager, json={"decision": "Approved"}))
+    _ok(client.post(f"{API}/quotations/{qid}/sent", headers=sales, json={"recipient": "buyer@terms.example"}))
+    revision = _ok(client.post(f"{API}/quotations/{qid}/customer-response", headers=sales, json={
+        "outcome": "Revision Requested", "revision_details": "60 radios"}))["revision"]
+    assert revision["terms"] == texts and revision["payment_terms"] == "Advance"
+
+    # Deactivated, never deleted. The audit holds every change.
+    _ok(client.post(f"{API}/quotation-terms/master/{term['term_id']}/deactivate", headers=admin))
+    history = _ok(client.get(f"{API}/quotation-terms/master/{term['term_id']}/history", headers=admin))
+    assert [h["action"] for h in history] == ["created", "updated", "deactivated"]
+    assert f"Quarterly visits ({run})." not in [
+        t["text"] for t in _ok(client.post(f"{API}/quotation-terms/preview", headers=sales, json={"category": "NAMC"}))]
