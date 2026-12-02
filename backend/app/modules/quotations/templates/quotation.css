@@ -572,3 +572,26 @@ th p                           { margin: 0; }
 .quotation-commercial-terms strong {
   font-weight: 700;
 }
+
+/* =========================================================
+   DD-014: MULTI-PART QUOTATIONS (10-10-2026 formats)
+   HSN / SAC line, Remark column (merged over a run of lines)
+   and the note printed under a part.
+   ========================================================= */
+.items-table td.desc .item-code {
+  padding-top: 3pt;
+}
+
+.items-table.with-remark .col-desc   { width: 34%; }
+.items-table.with-remark .col-remark { width: 16%; }
+
+.items-table td.remark {
+  vertical-align: middle;
+  text-align: center;
+  font-size: 9.5pt;
+}
+
+.part-note {
+  margin: 6pt 0 0;
+  text-indent: 12mm;
+}

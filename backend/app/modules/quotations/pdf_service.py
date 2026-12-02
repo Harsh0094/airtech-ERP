@@ -39,8 +39,116 @@ def get_quotation(quotation_id):
           'sender_name': q.get('sender_name') or q.get('created_by_name') or '',
           'sender_mobile': q.get('sender_mobile') or '', 'sender_tel': q.get('sender_tel') or '',
         })
+        q['parts'] = prepare_parts(q)
         return q
     finally: db.close()
+
+
+# ---------------------------------------------------------------------------
+# DD-014: the template context of each part, formatted as in the 10-10-2026 formats.
+# The money / items / terms helpers (format_money, _prepare_items, …) come from the
+# preserved renderer, which is exec'd into this module's namespace below.
+# ---------------------------------------------------------------------------
+
+def quantity_display(quantity, unit):
+    """'01 No.', '02 Nos.', '300 Mtrs.', '2.5 Mtrs.' : zero-padded, unit singular for 1."""
+    try:
+        qty = Decimal(str(quantity or 0))
+    except Exception:
+        return f'{quantity} {unit or ""}'.strip()
+    number = f'{int(qty):02d}' if qty == qty.to_integral_value() else format(qty.normalize(), 'f')
+    unit = str(unit or '').strip().rstrip('.')
+    if not unit:
+        return number
+    if qty == 1 and len(unit) > 1 and unit.lower().endswith('s'):
+        unit = unit[:-1]
+    return f'{number} {unit}.'
+
+
+def item_codes(item):
+    """HSN (goods) and SAC (services) lines printed under the description."""
+    codes = []
+    if item.get('hsn_code'):
+        codes.append(f"HSN Code: {item['hsn_code']}")
+    if item.get('sac_code'):
+        codes.append(f"SAC Code: {item['sac_code']}")
+    return codes
+
+
+def remark_spans(items):
+    """Rowspan of the Remark cell per line: consecutive lines with the same remark share
+    one merged cell (n on the first line, 0 on the others). A line without a remark gets
+    its own empty cell (1)."""
+    spans = [1] * len(items)
+    n = 0
+    while n < len(items):
+        remark = (items[n].get('remark') or '').strip()
+        end = n + 1
+        if remark:
+            while end < len(items) and (items[end].get('remark') or '').strip() == remark:
+                spans[end] = 0
+                end += 1
+            spans[n] = end - n
+        n = end
+    return spans
+
+
+def part_tax_rows(tax_type, tax_percent, tax_amount):
+    """GST rows of one part: CGST + SGST (half each, rounding paise on SGST) or IGST."""
+    amount = _money(tax_amount)
+    percent = _decimal(tax_percent)
+    kind = str(tax_type or 'GST').lower().replace(' ', '')
+    if kind in ('gst', 'cgst/sgst') or ('cgst' in kind and 'sgst' in kind):
+        half = _money(amount / Decimal('2'))
+        return [{'label': f'CGST@{format_percent(percent / 2)}%', 'amount': format_money(half)},
+                {'label': f'SGST@{format_percent(percent / 2)}%', 'amount': format_money(amount - half)}]
+    if 'igst' in kind:
+        return [{'label': f'IGST@{format_percent(percent)}%', 'amount': format_money(amount)}]
+    return [{'label': f'{tax_type}@{format_percent(percent)}%', 'amount': format_money(amount)}]
+
+
+def prepare_parts(q):
+    """The parts of a fetched quotation (service.get_quotation) ready for the template."""
+    out = []
+    for n, part in enumerate(q.get('parts') or [], 1):
+        items = _prepare_items(list(part.get('items') or []))
+        spans = remark_spans(items)
+        for item, span in zip(items, spans):
+            item['qty_display'] = quantity_display(item.get('quantity'), item.get('unit'))
+            item['codes'] = item_codes(item)
+            item['locations_list'] = list(item.get('locations') or [])
+            item['remark_rowspan'] = span
+        category = part.get('category') or ''
+        scope_clauses, scope_subtitle = ([], '')
+        if part.get('scope_clauses'):
+            scope_clauses, scope_subtitle = _prepare_scope(
+                {**q, 'scope_clauses': part['scope_clauses'], 'scope_subtitle': part.get('scope_subtitle')}, category)
+        out.append({
+            'letter': part.get('letter') or 'ABCDEFGH'[n - 1],
+            'title': part.get('title') or '',
+            'summary': part.get('title') or f'{category} offer',
+            'category': category,
+            'groups': [{'items': items}],
+            'has_remark': any((i.get('remark') or '').strip() for i in items),
+            'show_tax': part.get('show_tax', True) is not False,
+            'note': part.get('note') or '',
+            'subtotal': format_money(part.get('subtotal')),
+            'freight': format_money(part.get('freight')),
+            'security_deposit': format_money(part.get('security_deposit')),
+            'taxable_amount': format_money(part.get('taxable_amount')),
+            'tax_amount': format_money(part.get('tax_amount')),
+            'total_basic_amount': format_money(part.get('total_basic_amount')),
+            'total': format_money(part.get('total_amount')),
+            'tax_percent': part.get('tax_percent'),
+            'tax_rows': part_tax_rows(q.get('tax_type'), part.get('tax_percent'), part.get('tax_amount')),
+            # DD-011: the part's saved terms (never the live master): master, then Payment, Billing.
+            'terms': list(part.get('terms') or []),
+            'terms_html': Markup(_render_master_terms_snapshot(list(part.get('terms') or []))),
+            'terms_heading': 'Terms & Conditions:',
+            'scope_clauses': scope_clauses,
+            'scope_subtitle': scope_subtitle,
+        })
+    return out
 
 def _prepare_scope(payload, category):
     """DD-013: the saved scope snapshot, never the code defaults. Clause text is escaped

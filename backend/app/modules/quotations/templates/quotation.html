@@ -190,16 +190,16 @@
             {% endif %}
           </section>
 
-          {# Parts, products, totals and terms #}
+          {# Parts, products, totals and terms (DD-014: columns and totals as in the 10-10-2026 formats) #}
           {% for part in parts %}
-          {% set letter = 'ABCDEFGH'[loop.index0] %}
+          {% set letter = part.letter | default('ABCDEFGH'[loop.index0]) %}
           {% set multi = parts | length > 1 %}
 
           <section class="part">
 
             {% if multi %}
               <h3 class="part-title">
-                Part {{ letter }}: {{ part.title }}:
+                Part {{ letter }}: {{ part.title or part.category }}:
               </h3>
             {% endif %}
 
@@ -231,6 +231,9 @@
             {% set show_duration = is_rental_part or (all_items | selectattr('rate_unit') | list | length) > 0 %}
             {% set pre_amount_cols = 4 + (1 if show_duration else 0) %}
             {% set multi_group = part.groups | length > 1 %}
+            {% set has_remark = part.has_remark | default(false) %}
+            {% set show_tax = part.show_tax | default(true) %}
+            {% set part_tax_rows = part.tax_rows if part.tax_rows is defined else tax_rows %}
 
             {% if part.remark %}
               <p class="part-remark">
@@ -239,39 +242,41 @@
             {% endif %}
 
             {# Product table #}
-            <table class="items-table{{ ' rental-items-table' if is_rental_part else ' sale-items-table' }}">
+            <table class="items-table{{ ' rental-items-table' if is_rental_part else ' sale-items-table' }}{{ ' with-remark' if has_remark }}">
               <colgroup>
                 <col class="col-sr">
                 <col class="col-desc">
-                {% if is_rental_part %}
-                  <col class="col-rate">
-                  <col class="col-qty">
-                {% else %}
-                  <col class="col-qty">
-                  <col class="col-rate">
-                {% endif %}
+                <col class="col-rate">
+                <col class="col-qty">
                 {% if show_duration %}
                   <col class="col-dur">
                 {% endif %}
                 <col class="col-amt">
+                {% if has_remark %}
+                  <col class="col-remark">
+                {% endif %}
               </colgroup>
 
               <thead>
                 <tr>
                   <th>Sr. No.</th>
-                  <th>{{ 'Product Description' if is_rental_part else 'Description' }}</th>
                   {% if is_rental_part %}
-                    <th>Basic Rate<br>Per Month /<br>Per Unit</th>
-                    <th>Qty.</th>
+                    <th>Product Description</th>
+                    <th>Basic Rate<br>Per month /<br>Per Unit</th>
+                    <th>Quantity</th>
                     <th>No. of<br>Months</th>
                     <th>Amount</th>
                   {% else %}
-                    <th>Required Quantity</th>
-                    <th>Unit Rate</th>
+                    <th>Description</th>
+                    <th>Unit / Rate</th>
+                    <th>Qty</th>
                     {% if show_duration %}
                       <th>Duration</th>
                     {% endif %}
-                    <th>Total Amount</th>
+                    <th>Basic Amount</th>
+                  {% endif %}
+                  {% if has_remark %}
+                    <th>Remark</th>
                   {% endif %}
                 </tr>
               </thead>
@@ -282,12 +287,18 @@
                   {% for item in group['items'] %}
                     <tr>
                       <td class="center">
-                        {{ item.sr or ((g ~ 'abcdefghijklmnopqrstuvwxyz'[loop.index0]) if multi_group else ('%02d.' % loop.index)) }}
+                        {{ item.sr or ((g ~ 'abcdefghijklmnopqrstuvwxyz'[loop.index0] ~ '.') if multi_group else ('%02d.' % loop.index)) }}
                       </td>
 
                       <td class="desc">
                         {% set d = (item.description or '') | trim %}
-                        {% if is_rental_part and not (d | lower).startswith('rental charges') %}Rental Charges for {% endif %}{{ d }}{{ '.' if d and d[-1] not in '.!?' }}{% if item.sac_code %} <strong>SAC Code: {{ item.sac_code }}.</strong>{% endif %}
+                        {% if is_rental_part and not (d | lower).startswith('rental charges') %}Rental Charges for {% endif %}{{ d }}{{ '.' if d and d[-1] not in '.!?' }}
+
+                        {% for code in item.codes | default([]) %}
+                          <div class="item-code"><strong>{{ code }}.</strong></div>
+                        {% else %}
+                          {% if item.sac_code %}<div class="item-code"><strong>SAC Code: {{ item.sac_code }}.</strong></div>{% endif %}
+                        {% endfor %}
 
                         {% if item.locations_list %}
                           <div class="item-locations">
@@ -314,26 +325,22 @@
 
                       </td>
 
-                      {% if is_rental_part %}
-                        <td class="num">{{ item.rate }}</td>
-                        <td class="center">
+                      <td class="num">{{ item.rate }}</td>
+                      <td class="center">
+                        {% if item.qty_display is defined %}
+                          {{ item.qty_display }}
+                        {% else %}
                           {% set qty = item.quantity | float %}
                           {{ ('%02d' % qty | int) if qty == (qty | int) else qty }}
                           {% if item.unit %} {{ item.unit }}{{ '.' if item.unit | lower == 'nos' }}{% endif %}
-                        </td>
-                      {% else %}
-                        <td class="center">
-                          {% set qty = item.quantity | float %}
-                          {{ ('%02d' % qty | int) if qty == (qty | int) else qty }}
-                          {% if item.unit %} {{ item.unit }}{{ '.' if item.unit | lower == 'nos' }}{% endif %}
-                        </td>
-                        <td class="num">{{ item.rate }}</td>
-                      {% endif %}
+                        {% endif %}
+                      </td>
 
                       {% if show_duration %}
                         <td class="center">
                           {% if is_rental_part %}
-                            {{ item.duration_display }}
+                            {# DD-014: "12 Months" as in the formats #}
+                            {{ item.duration_display }}{% if item.duration_display %} Month{{ '' if item.duration_display == '1' else 's' }}{% endif %}
                           {% else %}
                             {{ item.duration_display }} {{ item.rate_unit }}
                           {% endif %}
@@ -341,6 +348,10 @@
                       {% endif %}
 
                       <td class="num">{{ item.line_total }}</td>
+
+                      {% if has_remark and item.remark_rowspan %}
+                        <td class="remark" rowspan="{{ item.remark_rowspan }}">{{ item.remark or '' }}</td>
+                      {% endif %}
                     </tr>
                   {% endfor %}
                 {% endfor %}
@@ -354,6 +365,7 @@
               {# Subtotal row only when something is added below it; otherwise it would
                  simply repeat the Total Basic Amount. #}
               {% set show_subtotal = show_freight or show_deposit %}
+              {% set remark_cell = '<td></td>' if has_remark else '' %}
 
               <tbody class="totals">
                 {% if show_subtotal %}
@@ -362,6 +374,7 @@
                       {{ 'Rental Charges' if is_rental_part else 'Sub Total' }}
                     </td>
                     <td class="num">{{ part.subtotal }}</td>
+                    {{ remark_cell | safe }}
                   </tr>
                 {% endif %}
 
@@ -369,6 +382,7 @@
                   <tr>
                     <td colspan="{{ pre_amount_cols }}" class="label">Freight</td>
                     <td class="num">{{ part.freight }}</td>
+                    {{ remark_cell | safe }}
                   </tr>
                 {% endif %}
 
@@ -376,29 +390,40 @@
                   <tr>
                     <td colspan="{{ pre_amount_cols }}" class="label">Refundable Security Deposit</td>
                     <td class="num">{{ part.security_deposit }}</td>
+                    {{ remark_cell | safe }}
                   </tr>
                 {% endif %}
 
                 <tr class="basic-total">
-                  <td colspan="{{ pre_amount_cols }}" class="label">Total Basic Amount</td>
+                  <td colspan="{{ pre_amount_cols }}" class="label">Total Basic Amount{% if multi %} of part {{ letter }}{% endif %}</td>
                   <td class="num">{{ part.total_basic_amount | default(part.subtotal) }}</td>
+                  {{ remark_cell | safe }}
                 </tr>
 
-                {% for tax_row in tax_rows %}
-                  <tr class="tax-row">
-                    <td colspan="{{ pre_amount_cols }}" class="label">
-                      {{ tax_row.label }}{% if show_deposit %} on Rental Charges{% endif %}
-                    </td>
-                    <td class="num">{{ tax_row.amount }}</td>
+                {% if show_tax %}
+                  {% for tax_row in part_tax_rows %}
+                    <tr class="tax-row">
+                      <td colspan="{{ pre_amount_cols }}" class="label">
+                        {{ tax_row.label }}{% if show_deposit %} on Rental Charges{% endif %}
+                      </td>
+                      <td class="num">{{ tax_row.amount }}</td>
+                      {{ remark_cell | safe }}
+                    </tr>
+                  {% endfor %}
+
+                  <tr class="grand-total">
+                    <td colspan="{{ pre_amount_cols }}" class="label">Grand Total{% if multi %} of part {{ letter }}{% endif %}</td>
+                    <td class="num">{{ part.total }}</td>
+                    {{ remark_cell | safe }}
                   </tr>
-                {% endfor %}
-
-                <tr class="grand-total">
-                  <td colspan="{{ pre_amount_cols }}" class="label">Grand Total</td>
-                  <td class="num">{{ part.total }}</td>
-                </tr>
+                {% endif %}
               </tbody>
             </table>
+
+            {# DD-014: optional note under the part (for example the Airtalk airtime note) #}
+            {% if part.note %}
+              <p class="part-note"><strong>Note:</strong> {{ part.note }}</p>
+            {% endif %}
 
             {# Terms for this part #}
             {% if part.terms or part.terms_html %}
@@ -411,7 +436,7 @@
                     {{ part.terms_heading or 'Terms & Conditions:' }}
                   </h4>
                 {% endif %}
-                {% if part.terms %}
+                {% if part.terms and not part.terms_html %}
                   {{ clauses(part.terms) }}
                 {% endif %}
                 {% if part.terms_html %}
@@ -457,8 +482,19 @@
             </section>
           {% endif %}
 
-          {# Scope of work #}
-          {% if scope_clauses %}
+          {# Scope of work: one page per part that has one (DD-014), else the quotation's own #}
+          {% set scoped_parts = parts | selectattr('scope_clauses', 'defined') | selectattr('scope_clauses') | list %}
+          {% if scoped_parts %}
+            {% for part in scoped_parts %}
+              <section class="scope-section">
+                <h3 class="scope-title">Scope of work{% if parts | length > 1 and scoped_parts | length > 1 %} (Part {{ part.letter }}){% endif %}</h3>
+                {% if part.scope_subtitle %}
+                  <p class="scope-subtitle">({{ part.scope_subtitle }})</p>
+                {% endif %}
+                {{ clauses(part.scope_clauses) }}
+              </section>
+            {% endfor %}
+          {% elif scope_clauses %}
             <section class="scope-section">
               <h3 class="scope-title">Scope of work</h3>
               {% if scope_subtitle %}

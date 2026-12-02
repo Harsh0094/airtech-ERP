@@ -429,6 +429,19 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
     - `SorItem.part`.
   - Tests: `backend/tests/test_quotation_parts.py` and the e2e test `test_two_part_quotation`.
   - Postman demo: steps 22–25.
+- **Implemented in (5c):**
+  - `prepare_parts` in `backend/app/modules/quotations/pdf_service.py`. It builds the context for each part: numbering, quantity text, HSN/SAC lines, locations, remark rowspans, GST rows, terms and scope.
+  - The parts loop and Scope of Work section in `templates/quotation.html`, and the styles at the end of `quotation.css`.
+  - `pdf_service_original.py` is unchanged.
+  - Tests: `backend/tests/test_quotation_pdf_parts.py`.
+- **PDF layout (5c).**
+  - Columns:
+    - Outright and other non-rental parts: Sr. No. | Description | Unit / Rate | Qty | Basic Amount | [Remark].
+    - Rental parts: Sr. No. | Product Description | Basic Rate Per month / Per Unit | Quantity | No. of Months | Amount | [Remark].
+  - Rental durations print as "12 Months" ("1 Month").
+  - Total labels say "of part X" only when there are several parts.
+  - With CGST/SGST, each part's GST is split into CGST and SGST rows; IGST prints one row.
+  - Each part with a scope gets its own Scope of Work page, headed "(Part X)" when more than one part has a scope. The closing block comes before the first scope page, and the signatures follow the last one.
 
 **Decision.** A quotation has one or more parts (Part A, Part B, …). Each part has its own sale type, title, items, terms snapshot, totals, optional note and, for Rental, its own Scope of Work. A quotation saved before Phase 5 is one part and keeps working unchanged.
 
