@@ -44,6 +44,11 @@ export interface QuotationFormValues {
   paymentTerms: string
   billingTerms: string
   scope: string
+  /** DD-012: user ids of the Airtech people who met the customer. */
+  attendees: string[]
+  /** DD-012: the letter body. Generated until the user edits it. */
+  bodyText: string
+  bodyEdited: boolean
 }
 
 export const emptyItem = (): ItemRow => ({
@@ -75,6 +80,9 @@ export const EMPTY_QUOTATION: QuotationFormValues = {
   paymentTerms: '',
   billingTerms: '',
   scope: '',
+  attendees: [],
+  bodyText: '',
+  bodyEdited: false,
 }
 
 // ---- Terms (DD-011) ------------------------------------------------------------------
@@ -221,6 +229,10 @@ export function valuesFromQuotation(q: Quotation): QuotationFormValues {
     paymentTerms: q.payment_terms ?? '',
     billingTerms: q.billing_terms ?? '',
     scope: q.scope_clauses.join('\n'),
+    attendees: q.attendees ?? [],
+    bodyText: q.body_text ?? '',
+    // A saved body is a snapshot: never regenerate it silently.
+    bodyEdited: !!q.body_text,
   }
 }
 

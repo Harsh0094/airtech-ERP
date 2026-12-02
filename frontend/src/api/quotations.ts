@@ -1,7 +1,10 @@
 import { apiFetch } from './client'
 import type { QuotationStatus } from './constants'
 import type {
+  AttendeeOption,
   CustomerResponseRequest,
+  EmailDraftDefaults,
+  OutlookDraftRequest,
   CustomerResponseResult,
   Quotation,
   QuotationCreate,
@@ -35,4 +38,14 @@ export const quotationsApi = {
     apiFetch<CustomerResponseResult>(`/quotations/${id}/customer-response`, { method: 'POST', body }),
   history: (id: string) => apiFetch<QuotationHistoryRow[]>(`/quotations/${id}/history`),
   pdf: (id: string) => apiFetch<Response>(`/quotations/${id}/pdf`, { raw: true }),
+  /** DD-012: the generated letter body for an enquiry, attendees and requirement. */
+  bodyPreview: (body: { enquiry_id: string; attendees: string[]; requirement?: string | null; subject?: string }) =>
+    apiFetch<{ body_text: string }>('/quotations/body-preview', { method: 'POST', body }),
+  /** DD-012: active users (id and name) for the attendee picker. */
+  attendeeOptions: () => apiFetch<AttendeeOption[]>('/quotations/attendee-options'),
+  /** DD-012: defaults of the Send quotation form. */
+  emailDraft: (id: string) => apiFetch<EmailDraftDefaults>(`/quotations/${id}/email-draft`),
+  /** DD-012: returns the .eml draft (raw Response) and records the quotation as Sent via Email. */
+  outlookDraft: (id: string, body: OutlookDraftRequest) =>
+    apiFetch<Response>(`/quotations/${id}/outlook-draft`, { method: 'POST', body, raw: true }),
 }

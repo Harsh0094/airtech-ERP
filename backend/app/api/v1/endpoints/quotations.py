@@ -12,11 +12,13 @@ from app.modules.quotations.schemas import (
     QuotationDraftUpdate,
     ApprovalDecision,
     ApprovalRuleCreate,
+    BodyPreviewIn,
+    OutlookDraftIn,
     CustomerResponse,
     SentConfirmation,
     StatusChange,
 )
-from app.modules.quotations import service
+from app.modules.quotations import letter, service
 
 router = APIRouter(prefix='/quotations', tags=['Sales Quotations'])
 
@@ -49,6 +51,25 @@ def create(
     user: dict = Depends(require_roles(*WRITE_ROLES)),
 ):
     return service.create_quotation(db, payload, user)
+
+
+@router.post('/body-preview')
+def body_preview(
+    payload: BodyPreviewIn,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    """DD-012: the generated letter body for an enquiry, attendees and requirement."""
+    return service.body_preview(db, payload, user)
+
+
+@router.get('/attendee-options')
+def attendee_options(
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    """DD-012: active users (id and name only) for the "Our attendee(s)" picker."""
+    return service.attendee_options(db)
 
 
 @router.get('/approval-rules')
@@ -114,6 +135,46 @@ def sent(
 ):
     _assert_quote_access(db, quotation_id, user)
     return service.present_quotation(db, service.confirm_sent(db, quotation_id, payload, user))
+
+
+@router.get('/{quotation_id}/email-draft')
+def email_draft(
+    quotation_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    """DD-012: defaults for the Send quotation form (To, Cc, Subject, Body)."""
+    _assert_quote_access(db, quotation_id, user)
+    return service.email_draft_defaults(db, service.get_quotation(db, quotation_id), user)
+
+
+@router.post('/{quotation_id}/outlook-draft')
+def outlook_draft(
+    quotation_id: str,
+    payload: OutlookDraftIn,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    """DD-012: return an unsent .eml draft (PDF attached) for Outlook and record the quotation
+    as Sent through the normal send logic. The PDF is rendered before anything is written."""
+    _assert_quote_access(db, quotation_id, user)
+    q = service.get_quotation(db, quotation_id)
+    service.assert_sendable(q)
+    try:
+        from app.modules.quotations.pdf_service import generate_quotation_pdf
+        pdf_bytes = generate_quotation_pdf(quotation_id).getvalue()
+    except ImportError as exc:
+        raise HTTPException(503, detail=f'PDF dependencies are not installed: {exc}')
+    to, cc = [str(a) for a in payload.to], [str(a) for a in payload.cc]
+    service.confirm_sent(db, quotation_id, SentConfirmation(
+        recipient='; '.join(to)[:320], channel='Email', follow_up_at=payload.follow_up_at,
+        notes='Outlook draft generated'), user)
+    eml = letter.build_eml(to, cc, payload.subject, letter.text_to_html(payload.body),
+                           pdf_bytes, q['quotation_number'])
+    filename = letter.attachment_name(q['quotation_number'], 'eml')
+    return Response(eml, media_type='message/rfc822',
+                    headers={'Content-Disposition': f'attachment; filename="{filename}"',
+                             'Access-Control-Expose-Headers': 'Content-Disposition'})
 
 
 @router.post('/{quotation_id}/status')

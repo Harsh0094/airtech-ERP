@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { LOST_REASONS, SENT_CHANNELS, type CustomerOutcome, type LostReason, type SentChannel } from '../../api/constants'
 import { quotationsApi } from '../../api/quotations'
-import type { CustomerResponseResult, Quotation, QuotationFieldChange } from '../../api/types'
+import type { CustomerResponseResult, EmailDraftDefaults, Quotation, QuotationFieldChange } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { Timeline } from '../../components/Timeline'
 import {
@@ -39,7 +39,7 @@ import { useAction, useAsync } from '../../lib/useAsync'
 import { useUserNames } from '../../lib/useUserNames'
 import { hasErrors, notInPast, required as requiredText, type Errors } from '../../lib/validate'
 
-type Dialog = 'submit' | 'approve' | 'reject' | 'sent' | 'response' | null
+type Dialog = 'submit' | 'approve' | 'reject' | 'send' | 'sent' | 'response' | null
 
 export function QuotationDetailPage() {
   const { id = '' } = useParams()
@@ -117,9 +117,19 @@ export function QuotationDetailPage() {
               </>
             )}
             {canWrite && (q.status === 'Pending Approval' || q.status === 'Under Negotiation') && (
-              <Button onClick={() => setDialog('sent')} disabled={q.status === 'Pending Approval' && !approvedForSending}>
-                Mark sent
-              </Button>
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => setDialog('sent')}
+                  disabled={q.status === 'Pending Approval' && !approvedForSending}
+                  title="Record a quotation sent by WhatsApp, hand delivery or another channel"
+                >
+                  Mark sent
+                </Button>
+                <Button onClick={() => setDialog('send')} disabled={q.status === 'Pending Approval' && !approvedForSending}>
+                  Send quotation
+                </Button>
+              </>
             )}
             {canWrite && (q.status === 'Sent' || q.status === 'Under Negotiation') && (
               <Button variant="success" onClick={() => setDialog('response')}>
@@ -141,7 +151,7 @@ export function QuotationDetailPage() {
           </Notice>
         )}
         {q.status === 'Pending Approval' && approvedForSending && (
-          <Notice tone="success">Approved – ready to send. Use “Mark sent” once it has gone to the customer.</Notice>
+          <Notice tone="success">Approved – ready to send. Use “Send quotation” to email it through Outlook, or “Mark sent” for other channels.</Notice>
         )}
       </div>
 
@@ -179,6 +189,17 @@ export function QuotationDetailPage() {
               </div>
             )}
           </Card>
+
+          {(q.body_text || (q.attendee_names?.length ?? 0) > 0) && (
+            <Card title="Letter">
+              {(q.attendee_names?.length ?? 0) > 0 && (
+                <p className="mb-3 text-sm text-slate-600">
+                  <span className="font-medium text-slate-700">Our attendee(s):</span> {q.attendee_names.join(', ')}
+                </p>
+              )}
+              {q.body_text && <p className="whitespace-pre-wrap text-sm text-slate-900">{q.body_text}</p>}
+            </Card>
+          )}
 
           <Card title="Items" bodyClassName="p-0">
             <Table>
@@ -345,6 +366,18 @@ export function QuotationDetailPage() {
           }}
         />
       )}
+      {dialog === 'send' && (
+        <SendQuotationDialog
+          quotation={q}
+          onClose={() => setDialog(null)}
+          onDone={(u) =>
+            onSaved(
+              u,
+              'Outlook draft downloaded and the quotation is recorded as sent. Open the draft, check it and click Send in Outlook.',
+            )
+          }
+        />
+      )}
       {dialog === 'sent' && (
         <SentDialog
           quotation={q}
@@ -416,10 +449,143 @@ function NotesDialog({
   )
 }
 
+// Email goes through "Send quotation" (Outlook draft, DD-012). "Mark sent" records the other channels.
+const MANUAL_CHANNELS = SENT_CHANNELS.filter((c) => c !== 'Email')
+
+/** Comma, semicolon or space separated addresses. */
+const addressList = (text: string) =>
+  text
+    .split(/[,;\s]+/)
+    .map((a) => a.trim())
+    .filter(Boolean)
+
+/** DD-012: the email form. Submitting downloads an .eml draft for Outlook and records the quotation as Sent. */
+function SendQuotationDialog({
+  quotation,
+  onDone,
+  onClose,
+}: {
+  quotation: Quotation
+  onDone: (q: Quotation) => void
+  onClose: () => void
+}) {
+  const defaults = useAsync(() => quotationsApi.emailDraft(quotation.quotation_id), [quotation.quotation_id])
+  if (!defaults.data) {
+    return (
+      <Modal open title="Send quotation" onClose={onClose}>
+        {defaults.error ? <ErrorBanner error={defaults.error} /> : <Loading />}
+      </Modal>
+    )
+  }
+  return <SendQuotationForm quotation={quotation} defaults={defaults.data} onDone={onDone} onClose={onClose} />
+}
+
+function SendQuotationForm({
+  quotation,
+  defaults,
+  onDone,
+  onClose,
+}: {
+  quotation: Quotation
+  defaults: EmailDraftDefaults
+  onDone: (q: Quotation) => void
+  onClose: () => void
+}) {
+  const [to, setTo] = useState(defaults.to.join(', '))
+  const [cc, setCc] = useState(defaults.cc.join(', '))
+  const [subject, setSubject] = useState(defaults.subject)
+  const [body, setBody] = useState(defaults.body)
+  // DD-007: a follow-up is scheduled for this time. Default 3 working days later at 11:00.
+  const [followUp, setFollowUp] = useState(() => toLocalInput(nextWorkingDayAt(3, 11)))
+  const [errors, setErrors] = useState<Errors<'to' | 'subject' | 'body' | 'followUp'>>({})
+  const [minNow] = useState(() => toLocalInput(new Date()))
+  const { pending, error, run } = useAction()
+
+  async function submit() {
+    const found = {
+      to: addressList(to).length ? undefined : 'Enter at least one email address',
+      subject: requiredText(subject, 'Enter a subject'),
+      body: requiredText(body, 'Enter the email text'),
+      followUp: requiredText(followUp, 'Choose when to follow up') ?? notInPast(followUp, 'The follow-up must be in the future'),
+    }
+    setErrors(found)
+    if (hasErrors(found)) return
+    const result = await run(async () => {
+      const res = await quotationsApi.outlookDraft(quotation.quotation_id, {
+        to: addressList(to),
+        cc: addressList(cc),
+        subject: subject.trim(),
+        body,
+        follow_up_at: localInputToIso(followUp),
+      })
+      downloadBlob(await res.blob(), defaults.attachment_name.replace(/\.pdf$/, '.eml'))
+      return quotationsApi.get(quotation.quotation_id)
+    })
+    if (result) onDone(result)
+  }
+
+  return (
+    <Modal
+      open
+      title={`Send ${quotation.quotation_number}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={submit} loading={pending}>
+            Create Outlook draft
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm text-slate-600">
+        The ERP does not send the email. It downloads a draft with the PDF attached: open it, check it and click Send in
+        Outlook. The quotation is recorded as sent to these recipients.
+      </p>
+      <ErrorBanner error={error} />
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="To" required className="col-span-2" error={errors.to} hint="Separate several addresses with commas.">
+          <Input value={to} onChange={(e) => setTo(e.target.value)} autoFocus />
+        </Field>
+        <Field label="CC" className="col-span-2">
+          <Input value={cc} onChange={(e) => setCc(e.target.value)} />
+        </Field>
+        <Field label="Subject" required className="col-span-2" error={errors.subject}>
+          <Input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={1000} />
+        </Field>
+        <Field label="Message" required className="col-span-2" error={errors.body}>
+          <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} />
+        </Field>
+        <Field label="Attachment">
+          <p className="pt-2 text-sm text-slate-700">{defaults.attachment_name}</p>
+        </Field>
+        <Field label="Follow up on" required error={errors.followUp} hint={describeLocalInput(followUp)}>
+          <Input type="datetime-local" value={followUp} min={minNow} onChange={(e) => setFollowUp(e.target.value)} />
+        </Field>
+      </div>
+    </Modal>
+  )
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
 function SentDialog({ quotation, onDone, onClose }: { quotation: Quotation; onDone: (q: Quotation) => void; onClose: () => void }) {
   // A re-send (from Under Negotiation) starts from the previous recipient and channel.
   const [recipient, setRecipient] = useState(quotation.recipient ?? '')
-  const [channel, setChannel] = useState<SentChannel>(quotation.channel ?? 'Email')
+  const [channel, setChannel] = useState<SentChannel>(
+    quotation.channel && quotation.channel !== 'Email' ? quotation.channel : 'WhatsApp',
+  )
   // DD-007: a follow-up is scheduled for this time. Default 3 working days later at 11:00.
   const [followUp, setFollowUp] = useState(() => toLocalInput(nextWorkingDayAt(3, 11)))
   const [notes, setNotes] = useState('')
@@ -462,7 +628,8 @@ function SentDialog({ quotation, onDone, onClose }: { quotation: Quotation; onDo
       }
     >
       <p className="text-sm text-slate-600">
-        The ERP does not send email; this records how and to whom you sent {quotation.quotation_number}.
+        Records how and to whom you sent {quotation.quotation_number} by WhatsApp, hand delivery or another channel
+        (phone: Other). To email it, use “Send quotation”.
       </p>
       <ErrorBanner error={error} />
       <div className="grid grid-cols-2 gap-4">
@@ -470,7 +637,7 @@ function SentDialog({ quotation, onDone, onClose }: { quotation: Quotation; onDo
           <Input value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="Email, phone or name" autoFocus />
         </Field>
         <Field label="Channel">
-          <Select value={channel} onChange={(e) => setChannel(e.target.value as SentChannel)} options={SENT_CHANNELS} />
+          <Select value={channel} onChange={(e) => setChannel(e.target.value as SentChannel)} options={MANUAL_CHANNELS} />
         </Field>
         <Field label="Follow up on" required error={errors.followUp} hint={describeLocalInput(followUp)}>
           <Input type="datetime-local" value={followUp} min={minNow} onChange={(e) => setFollowUp(e.target.value)} />

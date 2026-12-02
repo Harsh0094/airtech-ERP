@@ -395,6 +395,8 @@ There is no general log, and nothing records logins or user changes.
 
 If it is ever wanted, the safer route is a client-side `mailto:` link or a PDF download. It needs a separate approval first.
 
+**Update (2026-12-02): superseded by DD-012.** The owner approved Outlook drafts only. The ERP now returns an `.eml` draft (`X-Unsent: 1`, PDF attached) that opens in the user's own Outlook, and records the send through the normal send logic. The PowerShell script is still not ported.
+
 ---
 
 ## 9. Inventory, serials, suppliers, purchase orders, goods receiving, products

@@ -3500,7 +3500,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"category\": \"Outright Sale\",\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 30,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    \"Postman test\"\n  ],\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"category\": \"Outright Sale\",\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 30,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    \"Postman test\"\n  ],\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"body_text\": \"Postman test\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3662,6 +3662,81 @@
           }
         },
         {
+          "name": "Attendee Options",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/attendee-options",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "attendee-options"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Body Preview",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/body-preview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "body-preview"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"requirement\": \"Postman test\",\n  \"subject\": \"Postman test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.quotation_id) pm.collectionVariables.set('quotationId', data.quotation_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Get Quote",
           "request": {
             "method": "GET",
@@ -3713,7 +3788,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 1.0,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    \"Postman test\"\n  ],\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 1.0,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    \"Postman test\"\n  ],\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"body_text\": \"Postman test\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3827,6 +3902,31 @@
           ]
         },
         {
+          "name": "Email Draft",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/email-draft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "email-draft"
+              ]
+            }
+          }
+        },
+        {
           "name": "History",
           "request": {
             "method": "GET",
@@ -3850,6 +3950,58 @@
               ]
             }
           }
+        },
+        {
+          "name": "Outlook Draft",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/outlook-draft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "outlook-draft"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": [\n    \"{{testEmail}}\"\n  ],\n  \"cc\": [\n    \"{{testEmail}}\"\n  ],\n  \"subject\": \"Postman test\",\n  \"body\": \"Postman test\",\n  \"follow_up_at\": \"2026-11-30T10:00:00+05:30\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.quotation_id) pm.collectionVariables.set('quotationId', data.quotation_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Pdf",

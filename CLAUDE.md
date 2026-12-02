@@ -19,7 +19,7 @@ Airtech ERP is a FastAPI + PostgreSQL backend for the sales and order workflow: 
 - Every critical action writes an audit record.
 - Every new endpoint gets a pytest test and a Postman request.
 - Never read or modify `.env`.
-- Out of scope: email, customer portal, payments/invoicing, auto-assignment, partial SOR approval.
+- Out of scope: email (except the Outlook .eml draft download, DD-012), customer portal, payments/invoicing, auto-assignment, partial SOR approval.
 
 ## Commands
 

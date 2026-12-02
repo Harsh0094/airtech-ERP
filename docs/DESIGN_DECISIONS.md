@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-011 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-012 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -321,3 +321,51 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 
    Numbers are compared by value, so 10 and 10.00 count as no change. A save with no change writes no row.
 10. **PDF.** The PDF prints the saved terms as a numbered Terms & Conditions list (`<ol>`) from the quotation's own `terms`. `pdf_service_original.py` is unchanged.
+
+---
+
+## DD-012: Quotation letter body and Outlook .eml draft
+
+- **Status:** Decided, 2026-12-02 (owner decision, `docs/FAST_QUOTATION_BUILDER.md` Phase 4)
+- **PRD:** §3.2 and §6.3 (email out of scope), overridden **for Outlook drafts only**; §10 (quotations), §23 (audit). Resolves OLD_VS_NEW §8.
+- **Implemented in:**
+  - Backend: `backend/migrations/018_quotation_body.sql`, `backend/app/modules/quotations/letter.py`, and `create_quotation` / `update_draft` / `create_revision` / `assert_sendable` / `email_draft_defaults` in `backend/app/modules/quotations/service.py`. The endpoints are in `backend/app/api/v1/endpoints/quotations.py`.
+  - PDF: `templates/quotation.html` and the adapter in `pdf_service.py`. `pdf_service_original.py` is unchanged.
+  - Frontend: the Letter card in `frontend/src/pages/quotations/QuotationForm.tsx`, and `SendQuotationDialog` in `QuotationDetailPage.tsx`.
+  - Tests: `backend/tests/test_quotation_send.py`.
+
+**Decision.** Each quotation has a letter body printed above the items. It is generated from the people who met the customer and is editable per quotation. Users email a quotation by downloading an **unsent Outlook draft (.eml)** that has the PDF attached and sending it from their own Outlook. The ERP never sends email itself and has no mail server settings. The old server-side PowerShell Outlook script (`POST /outlook/draft`) is **not** ported.
+
+**Rules.**
+1. **Attendees.** `quotations.attendees` is a JSONB list of user ids: the Airtech people who attended the meeting or site visit. It is optional and every id must be an existing user (422 otherwise). `GET /quotations/attendee-options` lists active users (id and name only) for the quotation roles. It exists because Sales cannot call `GET /auth/users`.
+2. **Body wording** (`letter.build_body_text`, from the old backend `quotation.html`):
+   `Dear {contact person or "Sir / Madam"},` / `Greetings from Airtech Solutions.` / `This is with reference to {your discussion with A, B and C | our verbal discussion}, regarding your requirement of {requirement, or the subject when empty}. We have pleasure in quoting for the same as under:`
+3. **Snapshot.**
+   - `quotations.body_text` is generated on create when none is sent, and stored as sent otherwise.
+   - It is never regenerated on read, PDF or send.
+   - A Draft edit of `attendees` or `body_text` is recorded in the F23 history (DD-011 rule 9).
+   - A revision copies both as stored.
+   - The form fills the body from `POST /quotations/body-preview` until the user edits it. After that, "Regenerate" asks for confirmation.
+4. **PDF.** When `body_text` is set, its paragraphs replace the fixed introduction. Quotations created before migration 018 (`body_text` NULL) keep the old wording.
+5. **Send quotation.**
+   - `GET /quotations/{id}/email-draft` pre-fills the form:
+     - To = the enquiry's email;
+     - CC = empty;
+     - Subject = the quotation subject;
+     - Body = the old `quotation_email_body.html` wording, as editable plain text;
+     - the attachment name.
+   - `POST /quotations/{id}/outlook-draft` with `{to[], cc[], subject, body, follow_up_at?}` runs these steps in order:
+     1. it applies the existing send rules (`assert_sendable`: Pending Approval with approval Approved/Not Required, or Under Negotiation, as in DD-004 and DD-008), returning 409 otherwise;
+     2. it renders the PDF;
+     3. only then does it record the send through the normal `confirm_sent` logic: channel `Email`, recipient = the To addresses, notes "Outlook draft generated", plus the history, the enquiry status sync and the DD-007 follow-up;
+     4. it returns the `.eml` (`message/rfc822`).
+
+     A PDF failure therefore never leaves a quotation marked Sent.
+6. **The .eml.**
+   - Headers: To, Cc (when given), Subject and `X-Unsent: 1`. There is no From, so Outlook uses the user's default account and opens the file as an editable draft.
+   - Body: an HTML body built from the escaped text.
+   - Attachment: the PDF as `Quotation_<number>.pdf`.
+   - The download is named `Quotation_<number>.eml`.
+   - Addresses are validated as emails (422).
+7. **Other channels.** "Mark sent" (`POST /quotations/{id}/sent`) is unchanged and is used for WhatsApp, Hand Delivery and Other (phone is recorded as Other). The UI offers Email only through "Send quotation".
+8. **Permissions.** Admin, Sales, Sales Manager and SDE, with the same row scoping as the other quotation endpoints. Sales see only their own enquiries' quotations, and a hidden quotation returns 404.

@@ -14,6 +14,7 @@ from app.modules.auth.names import add_names
 from app.modules.auth.scoping import is_store, store_quotation_clause
 from app.modules.enquiries.service import mark_enquiry_lost, sync_enquiry_status
 from app.modules.quotation_terms.engine import build_quotation_terms, snapshot_for
+from app.modules.quotations import letter
 
 
 Q = Decimal("0.01")
@@ -141,6 +142,7 @@ def _fetch(db, qid):
     h["terms"] = _decode_json_value(h.get("terms_json"), [])
     h["master_terms_snapshot"] = _decode_json_value(h.get("master_terms_snapshot"), {}) or None
     h["scope_clauses"] = _decode_json_value(h.get("scope_json"), [])
+    h["attendees"] = [str(a) for a in (_decode_json_value(h.get("attendees"), []) or [])]
 
     return h
 
@@ -167,6 +169,7 @@ def present_quotation(db, q):
     out["submitted_by_user_id"] = submitted.get("actor_id") if submitted else None
     out["submitted_by_name"] = submitted.get("actor_name") if submitted else None
     out["next_follow_up_at"] = next_follow_up_for(db, q.get("quotation_id"))
+    out["attendee_names"] = letter.attendee_names(db, q.get("attendees"))
     return out
 
 
@@ -392,6 +395,11 @@ def create_quotation(db, payload, user):
     terms = _clean_terms(payload.terms if payload.terms is not None else [t["text"] for t in generated])
     snapshot = snapshot_for(terms, payload.category, payment_terms, billing_terms, generated)
 
+    # DD-012: the letter body is generated from the attendees unless the user sent their own text.
+    attendees = letter.check_attendees(db, payload.attendees)
+    body_text = (payload.body_text or "").strip() or generate_body_text(
+        db, enquiry, attendees, payload.requirement, payload.subject)
+
     db.execute(
         text(
             """
@@ -434,6 +442,8 @@ def create_quotation(db, payload, user):
                 billing_terms,
                 master_terms_snapshot,
                 scope_json,
+                attendees,
+                body_text,
                 created_by_user_id,
                 created_by_name,
                 created_at,
@@ -478,6 +488,8 @@ def create_quotation(db, payload, user):
                 :billing_terms,
                 CAST(:snapshot AS jsonb),
                 :scope,
+                CAST(:attendees AS jsonb),
+                :body_text,
                 :uid,
                 :uname,
                 CURRENT_TIMESTAMP,
@@ -524,6 +536,8 @@ def create_quotation(db, payload, user):
             "billing_terms": billing_terms,
             "snapshot": json.dumps(snapshot),
             "scope": _json(payload.scope_clauses),
+            "attendees": json.dumps(attendees),
+            "body_text": body_text,
             "uid": user["user_id"],
             "uname": (
                 user.get("full_name")
@@ -610,11 +624,14 @@ _DRAFT_COLUMNS = {
     "payment_terms": ("payment_terms", False),
     "billing_terms": ("billing_terms", False),
     "scope_clauses": ("scope_json", True),
+    "attendees": ("attendees", True),
+    "body_text": ("body_text", False),
 }
 
 # F23: draft fields recorded in the history with old and new values (besides items and totals).
 _TRACKED_FIELDS = ("subject", "requirement", "validity_days", "tax_percent", "tax_type", "freight",
-                   "security_deposit", "payment_terms", "billing_terms", "terms", "scope_clauses")
+                   "security_deposit", "payment_terms", "billing_terms", "terms", "scope_clauses",
+                   "attendees", "body_text")
 _TRACKED_TOTALS = (("subtotal", 0), ("taxable_amount", 1), ("tax_amount", 2), ("total_amount", 3))
 _ITEM_KEYS = ("description", "product_id", "quantity", "unit", "rate", "rate_unit", "duration")
 
@@ -702,6 +719,10 @@ def update_draft(db, qid, payload, user):
             data[key] = _clean_option(data[key])
     if "terms" in data:
         data["terms"] = _clean_terms(data["terms"])
+    if "attendees" in data:
+        data["attendees"] = letter.check_attendees(db, data["attendees"])
+    if "body_text" in data:
+        data["body_text"] = (data["body_text"] or "").strip() or None
 
     # New totals from the merged draft (same rule as create).
     merged = {**old, **data}
@@ -794,9 +815,8 @@ def update_draft(db, qid, payload, user):
     return get_quotation(db, qid)
 
 
-def confirm_sent(db, qid, payload, user):
-    q = get_quotation(db, qid)
-
+def assert_sendable(q):
+    """The send rules shared by "Mark sent" and the Outlook draft (DD-004, DD-012)."""
     # A Draft must be submitted for approval first (Draft -> Pending Approval),
     # so sending directly from Draft would skip the approval rules.
     # Under Negotiation -> Sent needs no new approval (DD-004): only Draft quotations
@@ -816,6 +836,11 @@ def confirm_sent(db, qid, payload, user):
             status_code=409,
             detail="A manager must approve the quotation before it can be sent",
         )
+
+
+def confirm_sent(db, qid, payload, user):
+    q = get_quotation(db, qid)
+    assert_sendable(q)
 
     sent = payload.sent_at or datetime.now(timezone.utc)
 
@@ -1077,6 +1102,8 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
                 billing_terms,
                 master_terms_snapshot,
                 scope_json,
+                attendees,
+                body_text,
                 created_by_user_id,
                 created_by_name,
                 created_at,
@@ -1123,6 +1150,8 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
                 :billing_terms,
                 CAST(:snapshot AS jsonb),
                 :scope,
+                CAST(:attendees AS jsonb),
+                :body_text,
                 :uid,
                 :uname,
                 CURRENT_TIMESTAMP,
@@ -1178,6 +1207,9 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
             "billing_terms": q.get("billing_terms"),
             "snapshot": json.dumps(q["master_terms_snapshot"]) if q.get("master_terms_snapshot") else None,
             "scope": _json(q["scope_clauses"]),
+            # DD-012: the letter body and attendees are copied as stored.
+            "attendees": json.dumps(q.get("attendees") or []),
+            "body_text": q.get("body_text"),
             "uid": user["user_id"],
             "uname": (
                 user.get("full_name")
@@ -1242,6 +1274,51 @@ def history(db, qid):
         ).mappings()
     ]
     return add_names(db, rows, ("changed_by_user_id",)) if rows else rows
+
+
+def _enquiry_row(db, enquiry_id):
+    row = db.execute(text("SELECT * FROM sales_enquiries WHERE enquiry_id=:id"),
+                     {"id": str(enquiry_id)}).mappings().first()
+    return dict(row) if row else {}
+
+
+def generate_body_text(db, enquiry, attendees, requirement, subject=None):
+    """DD-012: the letter body for this enquiry contact, attendees and requirement."""
+    return letter.build_body_text((enquiry or {}).get("contact_person"),
+                                  letter.attendee_names(db, attendees),
+                                  (requirement or "").strip() or subject)
+
+
+def body_preview(db, payload, user):
+    """POST /quotations/body-preview: the generated body, with the same access rule as create."""
+    enquiry = _enquiry_row(db, payload.enquiry_id)
+    if not enquiry:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    if user.get("role") == "Sales" and str(user["user_id"]) not in (
+        str(enquiry.get("created_by_user_id")), str(enquiry.get("assigned_to_user_id"))
+    ):
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    attendees = letter.check_attendees(db, payload.attendees)
+    return {"body_text": generate_body_text(db, enquiry, attendees, payload.requirement, payload.subject)}
+
+
+def attendee_options(db):
+    """Active users as {user_id, name}, for the attendee picker (no emails or roles)."""
+    rows = db.execute(text("SELECT CAST(user_id AS TEXT) AS user_id, name FROM users "
+                           "WHERE LOWER(status)='active' ORDER BY name")).mappings()
+    return [dict(r) for r in rows]
+
+
+def email_draft_defaults(db, q, user):
+    """DD-012: pre-filled Send quotation form: To = enquiry email, Subject, editable body."""
+    enquiry = _enquiry_row(db, q["enquiry_id"])
+    email = (enquiry.get("email") or q.get("email") or "").strip()
+    contact = enquiry.get("contact_person") or q.get("contact_person")
+    body = letter.default_email_body(contact, letter.attendee_names(db, q.get("attendees")),
+                                     (q.get("requirement") or "").strip() or q.get("subject"),
+                                     user.get("full_name") or user.get("name"))
+    return {"to": [email] if email else [], "cc": [], "subject": q.get("subject") or "",
+            "body": body, "attachment_name": letter.attachment_name(q.get("quotation_number"))}
 
 
 def _sent_note(payload):

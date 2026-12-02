@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ApiError } from '../../api/client'
 import { QUOTATION_CATEGORIES, TAX_TYPES, type QuotationCategory, type TaxType, type TermType } from '../../api/constants'
 import { productsApi } from '../../api/products'
+import { quotationsApi } from '../../api/quotations'
 import { quotationTermsApi } from '../../api/quotationTerms'
-import type { Product, ProductCategory, TermOption } from '../../api/types'
+import type { AttendeeOption, Product, ProductCategory, TermOption } from '../../api/types'
 import { Button, Card, ErrorBanner, Field, Input, Select, Textarea } from '../../components/ui'
 import { formatMoney } from '../../lib/format'
 import {
@@ -31,6 +32,8 @@ const SALE_TYPES = [
 
 /** The quotation builder shared by the create and edit pages. */
 export function QuotationForm({
+  enquiryId,
+  requirement,
   initial,
   categoryLocked = false,
   submitLabel,
@@ -39,6 +42,10 @@ export function QuotationForm({
   onSubmit,
   onCancel,
 }: {
+  /** The enquiry quoted against: its contact person goes into the letter body (DD-012). */
+  enquiryId: string
+  /** The requirement text used in the letter body; the subject is used when it is empty. */
+  requirement?: string | null
   initial: QuotationFormValues
   /** The backend cannot change a quotation's category after creation, so the edit page shows it read-only. */
   categoryLocked?: boolean
@@ -104,18 +111,57 @@ export function QuotationForm({
     }
   }
 
-  // A new quotation opens with its terms already filled from the master.
+  // A new quotation opens with its terms (DD-011) and letter body (DD-012) already generated.
   const initialFill = useRef(false)
   useEffect(() => {
     if (initialFill.current) return
     initialFill.current = true
     if (!initial.termsEdited && !initial.terms.trim()) void fillTerms(initial.category, initial.paymentTerms, initial.billingTerms)
+    if (!initial.bodyEdited && !initial.bodyText.trim()) void fillBody(initial.attendees, initial.subject)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, [])
 
   function refillTerms() {
     if (v.termsEdited && !window.confirm('Replace the edited terms with the current master terms?')) return
     void fillTerms(v.category, v.paymentTerms, v.billingTerms)
+  }
+
+  // ---- Letter body (DD-012) -----------------------------------------------------------
+  const attendeeOptions = useAsync(() => quotationsApi.attendeeOptions(), [])
+  const [bodyError, setBodyError] = useState<ApiError | null>(null)
+  const [bodyLoading, setBodyLoading] = useState(false)
+  const bodyRequest = useRef(0)
+
+  /** Replace the letter body with the generated wording for these attendees. */
+  async function fillBody(attendees: string[], subject: string) {
+    if (!enquiryId) return
+    const request = ++bodyRequest.current
+    setBodyLoading(true)
+    try {
+      const { body_text } = await quotationsApi.bodyPreview({
+        enquiry_id: enquiryId,
+        attendees,
+        requirement: requirement || null,
+        subject: subject.trim() || undefined,
+      })
+      if (request !== bodyRequest.current) return
+      setBodyError(null)
+      setV((current) => ({ ...current, bodyText: body_text, bodyEdited: false }))
+    } catch (err) {
+      if (request === bodyRequest.current) setBodyError(err as ApiError)
+    } finally {
+      if (request === bodyRequest.current) setBodyLoading(false)
+    }
+  }
+
+  function changeAttendees(attendees: string[]) {
+    set('attendees', attendees)
+    if (!v.bodyEdited) void fillBody(attendees, v.subject)
+  }
+
+  function regenerateBody() {
+    if (v.bodyEdited && !window.confirm('Replace the edited letter body with the generated wording?')) return
+    void fillBody(v.attendees, v.subject)
   }
 
   function submit(ev: FormEvent) {
@@ -149,7 +195,14 @@ export function QuotationForm({
             />
           </Field>
           <Field label="Subject" required className="md:col-span-2">
-            <Input value={v.subject} onChange={(ev) => set('subject', ev.target.value)} required maxLength={1000} />
+            <Input
+              value={v.subject}
+              onChange={(ev) => set('subject', ev.target.value)}
+              // With no enquiry requirement, the body quotes the subject: refresh it once typed.
+              onBlur={() => !v.bodyEdited && !requirement && void fillBody(v.attendees, v.subject)}
+              required
+              maxLength={1000}
+            />
           </Field>
           <Field label="Validity (days)" required>
             <Input type="number" min="1" max="365" value={v.validity} onChange={(ev) => set('validity', ev.target.value)} required />
@@ -167,6 +220,38 @@ export function QuotationForm({
           </Field>
           <Field label="Tax type">
             <Select value={v.taxType} onChange={(ev) => set('taxType', ev.target.value as TaxType)} options={TAX_TYPES} />
+          </Field>
+        </div>
+      </Card>
+
+      <Card
+        title="Letter"
+        actions={
+          <Button size="sm" variant="secondary" onClick={regenerateBody} loading={bodyLoading}>
+            Regenerate
+          </Button>
+        }
+      >
+        <ErrorBanner error={attendeeOptions.error ?? bodyError} className="mb-4" />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Field label="Our attendee(s) / met with" hint="Who from Airtech met the customer. Optional.">
+            <AttendeePicker options={attendeeOptions.data ?? []} value={v.attendees} onChange={changeAttendees} />
+          </Field>
+          <Field
+            label="Letter body"
+            className="md:col-span-2"
+            hint={
+              v.bodyEdited
+                ? 'Edited for this quotation. Printed above the items and saved as is.'
+                : 'Generated from the contact, attendees and requirement. You can edit it before saving.'
+            }
+          >
+            <Textarea
+              value={v.bodyText}
+              onChange={(ev) => setV((current) => ({ ...current, bodyText: ev.target.value, bodyEdited: true }))}
+              rows={7}
+              maxLength={5000}
+            />
           </Field>
         </div>
       </Card>
@@ -287,6 +372,48 @@ export function QuotationForm({
         </Button>
       </div>
     </form>
+  )
+}
+
+/** Multi-select of Airtech users: chosen names as removable chips, plus a select to add one. */
+function AttendeePicker({
+  options,
+  value,
+  onChange,
+}: {
+  options: AttendeeOption[]
+  value: string[]
+  onChange: (ids: string[]) => void
+}) {
+  const nameOf = (id: string) => options.find((o) => o.user_id === id)?.name ?? 'Unknown user'
+  const remaining = options.filter((o) => !value.includes(o.user_id)).map((o) => ({ value: o.user_id, label: o.name }))
+  return (
+    <div className="space-y-2">
+      {value.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {value.map((id) => (
+            <span key={id} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-sm text-indigo-800">
+              {nameOf(id)}
+              <button
+                type="button"
+                aria-label={`Remove ${nameOf(id)}`}
+                onClick={() => onChange(value.filter((v) => v !== id))}
+                className="text-indigo-400 hover:text-indigo-800"
+              >
+                ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <Select
+        value=""
+        onChange={(ev) => ev.target.value && onChange([...value, ev.target.value])}
+        options={remaining}
+        placeholder={value.length ? 'Add another…' : 'Add attendee…'}
+        aria-label="Add attendee"
+      />
+    </div>
   )
 }
 

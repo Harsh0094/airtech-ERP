@@ -254,6 +254,11 @@ export interface Quotation {
   /** DD-011: the saved terms as numbered lines. Never changes when the master changes. */
   master_terms_snapshot: TermsSnapshot | null
   scope_clauses: string[]
+  /** DD-012: Airtech users who met the customer (user ids) and their names. */
+  attendees: string[]
+  attendee_names: string[]
+  /** DD-012: the letter body printed above the items. Null on quotations made before Phase 4. */
+  body_text: string | null
 }
 
 export interface TermsSnapshot {
@@ -278,6 +283,9 @@ export interface QuotationCreate {
   payment_terms?: string | null
   billing_terms?: string | null
   scope_clauses: string[]
+  attendees?: string[]
+  /** Omit to have the server generate it from the attendees (DD-012). */
+  body_text?: string | null
   items: QuotationItemIn[]
 }
 
@@ -298,6 +306,8 @@ export interface QuotationDraftUpdate {
   payment_terms?: string | null
   billing_terms?: string | null
   scope_clauses?: string[]
+  attendees?: string[]
+  body_text?: string | null
   items?: QuotationItemIn[]
 }
 
@@ -355,6 +365,30 @@ export interface TermOption {
 }
 
 export type TermOptionInput = Pick<TermOption, 'term_type' | 'term_value' | 'sort_order'>
+
+/** DD-012: an Airtech user offered in the "Our attendee(s)" picker. */
+export interface AttendeeOption {
+  user_id: string
+  name: string
+}
+
+/** DD-012: GET /quotations/{id}/email-draft, the defaults of the Send quotation form. */
+export interface EmailDraftDefaults {
+  to: string[]
+  cc: string[]
+  subject: string
+  body: string
+  attachment_name: string
+}
+
+/** DD-012: POST /quotations/{id}/outlook-draft. Returns an .eml draft and records the quotation as Sent. */
+export interface OutlookDraftRequest {
+  to: string[]
+  cc: string[]
+  subject: string
+  body: string
+  follow_up_at?: ISODateTime
+}
 
 export interface SentConfirmation {
   recipient: string

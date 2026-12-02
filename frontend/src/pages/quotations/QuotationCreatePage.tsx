@@ -35,6 +35,8 @@ export function QuotationCreatePage() {
         payment_terms: v.paymentTerms || null,
         billing_terms: v.billingTerms || null,
         scope_clauses: lines(v.scope),
+        attendees: v.attendees,
+        body_text: v.bodyText.trim() || null,
         items: itemsPayload(v.items),
       }),
     )
@@ -60,6 +62,8 @@ export function QuotationCreatePage() {
         }
       />
       <QuotationForm
+        enquiryId={enquiryId}
+        requirement={e?.requirement}
         initial={{ ...EMPTY_QUOTATION, category: (e?.enquiry_category as QuotationCategory | undefined) ?? '' }}
         submitLabel="Save draft"
         pending={pending}

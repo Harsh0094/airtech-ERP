@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from pathlib import Path
 
 from app.modules.quotations.service import get_quotation as _get_quote
+from app.modules.quotations.letter import paragraphs
 from app.db.session import SessionLocal
 
 # Compatible helpers expected by the preserved original PDF renderer.
@@ -27,6 +28,9 @@ def get_quotation(quotation_id):
           'master_terms_snapshot': list(q.get('terms') or []),
           'total_basic_amount':q.get('taxable_amount'), 'total':q.get('total_amount'),
           'terms': '\n'.join(q.get('terms') or []), 'tax_type':'CGST/SGST' if q.get('tax_type')=='GST' else q.get('tax_type'),
+          # DD-012: the saved letter body replaces the fixed introduction. Older quotations
+          # without one keep the template's default wording.
+          'body_paragraphs': paragraphs(q.get('body_text')),
         })
         return q
     finally: db.close()

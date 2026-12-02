@@ -26,6 +26,8 @@ export function QuotationEditPage() {
         payment_terms: v.paymentTerms || null,
         billing_terms: v.billingTerms || null,
         scope_clauses: lines(v.scope),
+        attendees: v.attendees,
+        body_text: v.bodyText.trim() || null,
         items: itemsPayload(v.items),
       }),
     )
@@ -59,6 +61,8 @@ export function QuotationEditPage() {
             </div>
           )}
           <QuotationForm
+            enquiryId={q.enquiry_id}
+            requirement={q.requirement}
             initial={valuesFromQuotation(q)}
             categoryLocked
             submitLabel="Save changes"

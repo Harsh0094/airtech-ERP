@@ -152,6 +152,12 @@
           {# Subject and introduction #}
           <section class="subject-section">
             <p class="subject"><strong>Subject:</strong> {{ subject }}</p>
+            {% if body_paragraphs %}
+              {# DD-012: the quotation's own letter body (snapshot) #}
+              {% for para in body_paragraphs %}
+                <p class="multiline">{{ para }}</p>
+              {% endfor %}
+            {% else %}
             <p>Dear {{ contact_person or 'Sir/ Madam' }},</p>
             {% if greeting_text %}<p>{{ greeting_text }}</p>{% endif %}
             {% if introduction %}<p>{{ introduction }}</p>{% endif %}
@@ -169,6 +175,7 @@
                 requirement of {{ requirement_text }}.
                 We have pleasure in quoting for the same as under:
               </p>
+            {% endif %}
             {% endif %}
 
             {% if parts | length > 1 %}

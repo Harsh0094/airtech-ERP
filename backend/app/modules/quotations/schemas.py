@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.modules.enquiries.schemas import LostReason
 
@@ -39,6 +39,9 @@ class QuotationCreate(BaseModel):
     payment_terms: str | None = Field(default=None, max_length=120)
     billing_terms: str | None = Field(default=None, max_length=120)
     scope_clauses: list[str] = Field(default_factory=list)
+    # DD-012: Airtech users who met the customer, and the letter body (generated when omitted).
+    attendees: list[UUID] = Field(default_factory=list)
+    body_text: str | None = Field(default=None, max_length=5000)
     items: list[QuotationItemIn] = Field(min_length=1)
 
 class QuotationDraftUpdate(BaseModel):
@@ -53,6 +56,8 @@ class QuotationDraftUpdate(BaseModel):
     payment_terms: str | None = Field(default=None, max_length=120)
     billing_terms: str | None = Field(default=None, max_length=120)
     scope_clauses: list[str] | None = None
+    attendees: list[UUID] | None = None
+    body_text: str | None = Field(default=None, max_length=5000)
     items: list[QuotationItemIn] | None = None
 
 class SentConfirmation(BaseModel):
@@ -68,6 +73,29 @@ class SentConfirmation(BaseModel):
             if value is not None and value.tzinfo is None:
                 raise ValueError(f"{label} must include a timezone")
         return self
+
+class BodyPreviewIn(BaseModel):
+    """DD-012: inputs for the generated letter body."""
+    enquiry_id: UUID
+    attendees: list[UUID] = Field(default_factory=list)
+    requirement: str | None = None
+    subject: str | None = None
+
+
+class OutlookDraftIn(BaseModel):
+    """DD-012: the Send quotation form. The ERP returns an unsent .eml draft for Outlook."""
+    to: list[EmailStr] = Field(min_length=1, max_length=20)
+    cc: list[EmailStr] = Field(default_factory=list, max_length=20)
+    subject: str = Field(min_length=1, max_length=1000)
+    body: str = Field(min_length=1, max_length=20000)
+    follow_up_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def follow_up_has_zone(self):
+        if self.follow_up_at is not None and self.follow_up_at.tzinfo is None:
+            raise ValueError("Follow-up time must include a timezone")
+        return self
+
 
 CustomerOutcome = Literal["Won", "Negotiation", "Revision Requested", "Lost"]
 
@@ -156,5 +184,8 @@ class QuotationResponse(BaseModel):
     billing_terms: str | None = None
     master_terms_snapshot: dict | list | None = None
     scope_clauses: list[str] = []
+    attendees: list[str] = []
+    attendee_names: list[str] = []
+    body_text: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
