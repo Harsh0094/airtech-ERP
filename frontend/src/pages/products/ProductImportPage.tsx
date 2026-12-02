@@ -53,7 +53,7 @@ export function ProductImportPage() {
         <div className="space-y-3 text-sm text-slate-600">
           <p>
             Columns: <code>category, brand, model_number, name, description, unit, sale_price, rental_price,
-            rental_period_unit, gst_rate, active</code>. Category, brand, model_number and name are required. Prices may be
+            rental_period_unit, gst_rate, active, hsn_code, sac_code</code>. Category, brand, model_number and name are required. Prices may be
             left blank. On an update, blank cells keep the stored value.{' '}
             <button type="button" className="text-indigo-600 hover:underline" onClick={() => template.run(downloadProductsExport)}>
               Download the current list

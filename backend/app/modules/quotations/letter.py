@@ -38,20 +38,38 @@ def _reference_line(attendee_names, requirement):
     return line + "."
 
 
+THANK_YOU = ("We take this opportunity to thank you very much for keeping trust and confidence in "
+             "our products and service and giving us an opportunity to participate in your enquiry.")
+CLOSING = "Thanking & assuring you of our best attention and services at all time, we remain."
+
+
 def build_body_text(contact, attendee_names, requirement):
-    """The letter text printed above the item table (old backend quotation.html wording)."""
+    """The letter text printed above the item table (10-10-2026 format wording, DD-014).
+    Used only for new quotations: a saved body_text is a snapshot and is never regenerated."""
     return (
         f"Dear {(contact or '').strip() or 'Sir / Madam'},\n\n"
         "Greetings from Airtech Solutions.\n\n"
-        f"{_reference_line(attendee_names, requirement)} We have pleasure in quoting for the same as under:"
+        f"{_reference_line(attendee_names, requirement)}\n\n"
+        f"{THANK_YOU}\n\n"
+        "We have pleasure in quoting for the same as under:"
     )
 
 
-def default_email_body(contact, attendee_names, requirement, sender_name=None):
-    """Default email text (old backend quotation_email_body.html wording). Editable in the form."""
-    signature = "With Regards,\n" + COMPANY
+def signature_lines(sender_name=None, sender_mobile=None, sender_tel=None):
+    """The closing signature of the formats: company, sender, Mob. No and Tel No."""
+    lines = ["With Regards,", COMPANY]
     if sender_name:
-        signature += "\n" + sender_name
+        lines.append(sender_name)
+    if sender_mobile:
+        lines.append(f"Mob. No: {sender_mobile}")
+    if sender_tel:
+        lines.append(f"Tel No. {sender_tel}")
+    return lines
+
+
+def default_email_body(contact, attendee_names, requirement, sender_name=None,
+                       sender_mobile=None, sender_tel=None):
+    """Default email text (old backend quotation_email_body.html wording). Editable in the form."""
     return "\n\n".join([
         f"Dear {(contact or '').strip() or 'Sir / Madam'},",
         "Greetings from Airtech Solutions.",
@@ -59,8 +77,8 @@ def default_email_body(contact, attendee_names, requirement, sender_name=None):
         "The quotation for the same is attached herewith for your kind consideration.",
         "Further if you need any clarification, please feel free to contact us. "
         "Expecting valuable long-lasting business relationship with your esteemed organization.",
-        "Thanking & assuring you of our best attention and services at all time, we remain.",
-        signature,
+        CLOSING,
+        "\n".join(signature_lines(sender_name, sender_mobile, sender_tel)),
     ])
 
 

@@ -34,6 +34,10 @@ def get_quotation(quotation_id):
           # DD-012: the saved letter body replaces the fixed introduction. Older quotations
           # without one keep the template's default wording.
           'body_paragraphs': paragraphs(q.get('body_text')),
+          # DD-014: closing block signature (snapshot). Older quotations without one fall
+          # back to the user who created the quotation.
+          'sender_name': q.get('sender_name') or q.get('created_by_name') or '',
+          'sender_mobile': q.get('sender_mobile') or '', 'sender_tel': q.get('sender_tel') or '',
         })
         return q
     finally: db.close()

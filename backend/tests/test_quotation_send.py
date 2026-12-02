@@ -68,7 +68,11 @@ def test_body_with_attendees_uses_discussion_wording():
     assert body == (
         "Dear Mr. Joshi,\n\nGreetings from Airtech Solutions.\n\n"
         "This is with reference to your discussion with Ravi Kumar and Anita Shah, regarding your "
-        "requirement of 20 walkie-talkies. We have pleasure in quoting for the same as under:"
+        "requirement of 20 walkie-talkies.\n\n"
+        # DD-014: the thank-you line of the 10-10-2026 formats.
+        "We take this opportunity to thank you very much for keeping trust and confidence in our "
+        "products and service and giving us an opportunity to participate in your enquiry.\n\n"
+        "We have pleasure in quoting for the same as under:"
     )
 
 
@@ -353,7 +357,7 @@ def test_migration_018_only_adds_columns():
 @pytest.mark.parametrize("requirement", ["20 radios.", "20 radios..", "20 radios. ", " 20 radios .\n"])
 def test_letter_body_strips_trailing_full_stop_from_requirement(requirement):
     body = letter.build_body_text("Mr. Joshi", [], requirement)
-    assert "regarding your requirement of 20 radios. We have pleasure" in body
+    assert "regarding your requirement of 20 radios.\n\nWe take this opportunity" in body
     assert ".." not in body
 
 

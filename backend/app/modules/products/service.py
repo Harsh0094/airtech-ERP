@@ -22,18 +22,19 @@ DEFAULT_GST = Decimal("18")
 
 # Excel columns, in export order. Import accepts them in any order, case-insensitive.
 COLUMNS = ["category", "brand", "model_number", "name", "description", "unit",
-           "sale_price", "rental_price", "rental_period_unit", "gst_rate", "active"]
+           "sale_price", "rental_price", "rental_period_unit", "gst_rate", "active",
+           "hsn_code", "sac_code"]
 REQUIRED = ("category", "brand", "model_number", "name")
 HEADER_ALIASES = {"model": "model_number", "model_no": "model_number", "product_name": "name",
                   "gst": "gst_rate", "gst_%": "gst_rate", "rental_period": "rental_period_unit",
-                  "status": "active"}
+                  "status": "active", "hsn": "hsn_code", "sac": "sac_code"}
 # Fields an update may change. Columns are fixed names, never user input.
 EDITABLE = ("category_id", "brand", "model_number", "name", "description", "unit",
-            "sale_price", "rental_price", "rental_period_unit", "gst_rate")
+            "sale_price", "rental_price", "rental_period_unit", "gst_rate", "hsn_code", "sac_code")
 
 SELECT = """SELECT p.product_id, p.category_id, c.name AS category, p.product_code, p.brand,
     p.model_number, p.name, p.description, p.unit, p.sale_price, p.rental_price,
-    p.rental_period_unit, p.gst_rate, p.status, p.created_at, p.updated_at
+    p.rental_period_unit, p.gst_rate, p.hsn_code, p.sac_code, p.status, p.created_at, p.updated_at
     FROM products p LEFT JOIN product_categories c ON c.category_id = p.category_id"""
 
 
@@ -210,14 +211,15 @@ def _insert(db, values, actor, action):
         "rental_price": values.get("rental_price"),
         "rental_period_unit": values.get("rental_period_unit") or "month",
         "gst_rate": values["gst_rate"] if values.get("gst_rate") is not None else DEFAULT_GST,
+        "hsn_code": values.get("hsn_code"), "sac_code": values.get("sac_code"),
         "status": values.get("status") or "Active",
     }
     db.execute(text("""INSERT INTO products
         (product_id, category_id, product_code, brand, model_number, name, description, unit,
-         sale_price, rental_price, rental_period_unit, gst_rate, status,
+         sale_price, rental_price, rental_period_unit, gst_rate, hsn_code, sac_code, status,
          created_by, updated_by, created_at, updated_at)
         VALUES (:product_id, :category_id, :product_code, :brand, :model_number, :name, :description,
-         :unit, :sale_price, :rental_price, :rental_period_unit, :gst_rate, :status,
+         :unit, :sale_price, :rental_price, :rental_period_unit, :gst_rate, :hsn_code, :sac_code, :status,
          :actor, :actor, :now, :now)"""), {**record, "actor": str(actor["user_id"]), "now": now})
     _audit(db, product_id, action, actor, None, record)
     return _out({**record, "category": category["name"], "created_at": now, "updated_at": now})
@@ -376,6 +378,13 @@ def validate_row(raw: dict, categories: dict):
         value = _text(raw.get(field))
         if value is not None:
             values[field] = value
+    for field in ("hsn_code", "sac_code"):
+        value = _text(raw.get(field))
+        if value is not None:
+            if len(value) > 20:
+                errors.append(f"{field} must be at most 20 characters")
+            else:
+                values[field] = value
     for field in ("sale_price", "rental_price"):
         number = _decimal(raw.get(field), field, errors)
         if number is not None:
@@ -467,7 +476,8 @@ def export_xlsx(db: Session):
         sheet.append([row["category"], row["brand"], row["model_number"], row["name"], row["description"],
                       row["unit"], _num(row["sale_price"]), _num(row["rental_price"]),
                       row["rental_period_unit"], _num(row["gst_rate"]),
-                      "Yes" if (row["status"] or "Active") == "Active" else "No"])
+                      "Yes" if (row["status"] or "Active") == "Active" else "No",
+                      row.get("hsn_code"), row.get("sac_code")])
     output = io.BytesIO()
     workbook.save(output)
     return output.getvalue()

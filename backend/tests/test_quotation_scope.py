@@ -64,16 +64,36 @@ def _sr(clauses):
 # Default clauses
 # ---------------------------------------------------------------------------
 
-def test_rental_scope_has_the_25_old_clauses_with_the_customer_name():
+def test_rental_scope_has_the_24_format_clauses_plus_deposit_clause():
     clauses = scope.build_scope(ScopeDB(), "Rental", "Acme Builders", [], deposit=5000)
+    # DD-014: the 24 clauses of the 10-10-2026 formats, then the refund clause (deposit > 0).
     assert len(clauses) == 25
+    assert [c["text"] for c in clauses[:24]] == [
+        t.format(customer="Acme Builders") for t in scope.RENTAL_SCOPE_TEXT]
+    assert clauses[24]["text"] == scope.DEPOSIT_CLAUSE
     assert clauses[0]["text"] == FIRST_CLAUSE
     assert "for the attention of “Acme Builders” in the case of the User." in clauses[3]["text"]
     assert not any("{customer}" in c["text"] for c in clauses)
-    assert clauses[22]["text"] == "Jurisdiction: Navi Mumbai"
-    # The damage table hangs off the "charges mentioned below table" clause, with the old note.
+    assert clauses[22]["text"] == "Jurisdiction: Navi Mumbai."
+    assert "in the beginning of month" in clauses[19]["text"]
+    # The damage table hangs off the "charges mentioned below table" clause, with the note.
     assert "charges mentioned below table" in clauses[12]["text"]
     assert clauses[12]["table_note"] == scope.TABLE_NOTE
+
+
+def test_format_wording_and_rates_of_the_damage_table():
+    rows = {r["sr"]: r for r in scope.damage_rows_for({"base_station", "amplifier"})}
+    assert rows[22]["rate"] == "425"
+    assert rows[16]["description"] == "GP Antenna for Base Station / Amplifier"
+    assert all("base_only" not in r for r in rows.values())
+    # Base station without an amplifier: the "Base Station" wording of the Walkie+Base format.
+    base = {r["sr"]: r for r in scope.damage_rows_for({"walkie_talkie", "base_station"})}
+    assert base[16]["description"] == "GP Antenna for Base Station"
+    assert base[24]["description"] == "Keypad of Base Radio"
+    assert 26 not in base
+    # Amplifier only keeps the shared wording.
+    amp = {r["sr"]: r for r in scope.damage_rows_for({"amplifier"})}
+    assert amp[17]["description"] == "DC Cable for Base Station/Amplifier"
 
 
 def test_customer_falls_back_to_customer_name_then_the_user():
@@ -313,7 +333,7 @@ def test_pdf_renders_the_scope_page_with_subtitle_clauses_and_damage_table(monke
     section = html[html.index('<section class="scope-section">'):]
     assert '<h3 class="scope-title">Scope of work</h3>' in section
     assert '<p class="scope-subtitle">(RENTAL EQUIPMENT)</p>' in section
-    assert section.count("<li>") >= 25
+    assert section.count("<li>") >= 24
     # Customer and "The User" are bold in clause 1, and the text is escaped.
     assert "<strong>“Acme &lt;Builders&gt;”</strong>" in section
     assert "<strong>“The User”</strong>" in section

@@ -763,3 +763,51 @@ def test_terms_engine_snapshot(e2e_client, e2e_database_url):
     assert [h["action"] for h in history] == ["created", "updated", "deactivated"]
     assert f"Quarterly visits ({run})." not in [
         t["text"] for t in _ok(client.post(f"{API}/quotation-terms/preview", headers=sales, json={"category": "NAMC"}))]
+
+
+def test_contact_numbers_hsn_sac_and_quotation_signature(e2e_client, e2e_database_url):
+    """Phase 5a (DD-014): users keep a mobile / tel (own via /auth/me, others by Admin),
+    products carry HSN / SAC codes, and a quotation snapshots its sender's signature,
+    refreshed from the creator's profile on each draft save."""
+    client, run = e2e_client, uuid4().hex[:6].upper()
+    users = _setup_users(client, e2e_database_url, run.lower())
+    admin, manager, sales = (users[k]["headers"] for k in ("admin", "manager", "sales"))
+
+    me = _ok(client.patch(f"{API}/auth/me", headers=sales, json={"mobile": "8108100693"}))
+    assert me["mobile"] == "8108100693" and me["tel"] is None
+    assert _ok(client.get(f"{API}/auth/me", headers=sales))["mobile"] == "8108100693"
+    assert client.patch(f"{API}/auth/users/{users['sales']['id']}", headers=manager,
+                        json={"tel": "1"}).status_code == 403
+    _ok(client.patch(f"{API}/auth/users/{users['sales']['id']}", headers=admin,
+                     json={"tel": "+91 22 27895038 / 39"}))
+    listed = next(u for u in _ok(client.get(f"{API}/auth/users", headers=admin)) if u["user_id"] == users["sales"]["id"])
+    assert listed["tel"] == "+91 22 27895038 / 39"
+
+    accessory = next(c["category_id"] for c in _ok(client.get(f"{API}/products/categories", headers=sales))
+                     if c["name"] == "Accessory")
+    product = _ok(client.post(f"{API}/products", headers=users["store_manager"]["headers"], json={
+        "category_id": accessory, "brand": "Generic", "model_number": f"RF{run}", "name": "RF Cable",
+        "unit": "Mtrs", "sale_price": 395, "hsn_code": "85442010"}), 201)
+    found = _ok(client.get(f"{API}/products/search", headers=sales, params={"q": f"rf{run.lower()}"}))
+    assert found[0]["hsn_code"] == "85442010" and found[0]["sac_code"] is None
+
+    enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
+        "customer_name": "Zen Atlantis", "phone": "+91 98200 33333", "enquiry_type": "New Client",
+        "enquiry_category": "Outright Sale", "requirement": "RF cable"}), 201)["enquiry_id"]
+    _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,
+                     json={"assigned_to_user_id": users["sales"]["id"]}))
+    quotation = _ok(client.post(f"{API}/quotations/", headers=sales, json={
+        "enquiry_id": enquiry_id, "category": "Outright Sale", "subject": "RF cable",
+        "items": [{"description": "RF Cable", "product_id": product["product_id"], "quantity": 300,
+                   "unit": "Mtrs", "rate": 395}]}), 201)
+    assert (quotation["sender_name"], quotation["sender_mobile"], quotation["sender_tel"]) == (
+        "Demo Sales", "8108100693", "+91 22 27895038 / 39")
+    assert "We take this opportunity to thank you" in quotation["body_text"]
+
+    # A draft save picks up the creator's new number.
+    _ok(client.patch(f"{API}/auth/me", headers=sales, json={"mobile": "9999999999"}))
+    edited = _ok(client.patch(f"{API}/quotations/{quotation['quotation_id']}", headers=sales,
+                              json={"validity_days": 45}))
+    assert edited["sender_mobile"] == "9999999999"
+    draft = _ok(client.get(f"{API}/quotations/{quotation['quotation_id']}/email-draft", headers=sales))
+    assert draft["body"].endswith("Demo Sales\nMob. No: 9999999999\nTel No. +91 22 27895038 / 39")

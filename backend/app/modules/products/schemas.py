@@ -23,6 +23,9 @@ class ProductCreate(BaseModel):
     rental_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     rental_period_unit: RentalPeriodUnit = "month"
     gst_rate: Decimal = Field(default=Decimal("18"), ge=0, le=28)
+    # DD-014: HSN (goods) / SAC (services) codes, printed under the quotation line.
+    hsn_code: str | None = Field(default=None, max_length=20)
+    sac_code: str | None = Field(default=None, max_length=20)
 
 
 class ProductUpdate(BaseModel):
@@ -38,6 +41,8 @@ class ProductUpdate(BaseModel):
     rental_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     rental_period_unit: RentalPeriodUnit | None = None
     gst_rate: Decimal | None = Field(default=None, ge=0, le=28)
+    hsn_code: str | None = Field(default=None, max_length=20)
+    sac_code: str | None = Field(default=None, max_length=20)
 
 
 class ProductResponse(BaseModel):
@@ -54,6 +59,8 @@ class ProductResponse(BaseModel):
     rental_price: float | None = None
     rental_period_unit: str | None = None
     gst_rate: float | None = None
+    hsn_code: str | None = None
+    sac_code: str | None = None
     active: bool
     sale_price_missing: bool
     rental_price_missing: bool

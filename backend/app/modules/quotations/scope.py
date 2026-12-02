@@ -1,8 +1,8 @@
-"""Rental Scope of Work (DD-013), ported from the old backend's quotation_service.
+"""Rental Scope of Work (DD-013, aligned with the 10-10-2026 formats in DD-014).
 
-The clause wording and the damage-charge schedule are copied exactly from the old
-backend. They are only defaults: a quotation stores its own scope snapshot
-(scope_json, scope_subtitle) and is never re-read from these constants afterwards.
+The clause wording and the damage-charge schedule follow the latest Airtech formats
+(docs/reference/formate/*.docx). They are only defaults: a quotation stores its own
+scope snapshot (scope_json, scope_subtitle) and is never re-read from these constants.
 """
 from decimal import Decimal, InvalidOperation
 
@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 # Standard damage-charge schedule. "equipment" decides which rows a quotation gets:
 # walkie_talkie (handsets), base_station, amplifier, or shared (base station or amplifier).
+# Shared rows carry "base_only" wording, used for a base station without an amplifier.
 DAMAGE_TABLE_ROWS = [
     {"sr": 1, "description": "PTT Switch for Walkie-talkie", "rate": "350", "equipment": "walkie_talkie"},
     {"sr": 2, "description": "PTT Bezel for Walkie-talkie", "rate": "350", "equipment": "walkie_talkie"},
@@ -27,52 +28,66 @@ DAMAGE_TABLE_ROWS = [
     {"sr": 13, "description": "LCD Display for Walkie-talkie", "rate": "2600", "equipment": "walkie_talkie"},
     {"sr": 14, "description": "Keypad for Walkie-talkie", "rate": "1325", "equipment": "walkie_talkie"},
     {"sr": 15, "description": "Full Damaged Walkie-talkie due to water seepage/ mis-handling", "rate": "37000", "equipment": "walkie_talkie"},
-    {"sr": 16, "description": "GP Antenna for Base Station / Amplifier", "rate": "4200", "equipment": "shared"},
-    {"sr": 17, "description": "DC Cable for Base Station/Amplifier", "rate": "650", "equipment": "shared"},
-    {"sr": 18, "description": "Power Supply for Base Station/Amplifier", "rate": "3500", "equipment": "shared"},
-    {"sr": 19, "description": "Microphone for Base Station/Amplifier", "rate": "3500", "equipment": "shared"},
-    {"sr": 20, "description": "Mounting Bracket for Base Station/Amplifier", "rate": "1500", "equipment": "shared"},
-    {"sr": 21, "description": "Low loss RF Cable Base Station/Amplifier, per meter", "rate": "395", "equipment": "shared"},
-    {"sr": 22, "description": "N-male / T connector of Low Loss Cable of Base Station /Amplifier", "rate": "425", "equipment": "shared"},
-    {"sr": 23, "description": "Display of Base Radio/Amplifier", "rate": "2500", "equipment": "shared"},
-    {"sr": 24, "description": "Keypad of Base Radio/Amplifier", "rate": "1650", "equipment": "shared"},
+    {"sr": 16, "description": "GP Antenna for Base Station / Amplifier", "rate": "4200", "equipment": "shared",
+     "base_only": "GP Antenna for Base Station"},
+    {"sr": 17, "description": "DC Cable for Base Station/Amplifier", "rate": "650", "equipment": "shared",
+     "base_only": "DC Cable for Base Station"},
+    {"sr": 18, "description": "Power Supply for Base Station/Amplifier", "rate": "3500", "equipment": "shared",
+     "base_only": "Power Supply for Base Station"},
+    {"sr": 19, "description": "Microphone for Base Station/Amplifier", "rate": "3500", "equipment": "shared",
+     "base_only": "Microphone for Base Station"},
+    {"sr": 20, "description": "Mounting Bracket for Base Station/Amplifier", "rate": "1500", "equipment": "shared",
+     "base_only": "Mounting Bracket for Base Station"},
+    {"sr": 21, "description": "Low loss RF Cable Base Station/Amplifier, per meter", "rate": "395", "equipment": "shared",
+     "base_only": "Low loss RF Cable Base Station, per meter"},
+    {"sr": 22, "description": "N-male / T connector of Low Loss Cable of Base Station /Amplifier", "rate": "425", "equipment": "shared",
+     "base_only": "N-male / T connector of Low Loss Cable of Base Station"},
+    {"sr": 23, "description": "Display of Base Radio/Amplifier", "rate": "2500", "equipment": "shared",
+     "base_only": "Display of Base Radio"},
+    {"sr": 24, "description": "Keypad of Base Radio/ Amplifier", "rate": "1650", "equipment": "shared",
+     "base_only": "Keypad of Base Radio"},
     {"sr": 25, "description": "Full Damaged Base Station due to water seepage/ mis-handling", "rate": "45000", "equipment": "base_station"},
     {"sr": 26, "description": "Full Damaged Amplifier due to water seepage/ mis-handling", "rate": "95000", "equipment": "amplifier"},
 ]
 
-TABLE_NOTE = "Above quoted rates are exclusive of GST & same will be applicable extra at actual the time of billing (if any)."
+TABLE_NOTE = "Above quoted rates are exclusive of GST & same will be applicable extra at actual the time of billing (if any)"
 
 # The clause the damage table is attached to (0-based): "... the charges mentioned below table ...".
 DAMAGE_CLAUSE_INDEX = 12
 
-# The 25 standard rental clauses. "{customer}" is the customer's company (or name).
+# The 24 standard rental clauses of the 10-10-2026 formats. "{customer}" stands for
+# "Client Company Name" (the customer's company, or name).
 RENTAL_SCOPE_TEXT = [
     'The equipment to be used by the representatives of “{customer}” hereinafter called “The User”.',
     'The User will Permit Airtech Solutions India Private Limited hereinafter called ‘The Owner’ and all persons authorized by The Owner at all reasonable times with prior written notice of 48 (Forty Eight) hours (immediately in case of an emergency) to inspect, view, examine the state and condition of the Equipment or preventive maintenance of equipments and for this purpose permit entry in the said Premises where the Equipment is used or lying.',
     'The inspection / examine the state and condition of the Equipment or preventive maintenance of equipments will be carried out as per the convenient of the Owner and neither it is a part of contract nor related with rental bills.',
     'Any notice required to be given by either Party to the other Party shall be in writing and sent by E-mail/Registered Post A.D./reputed courier (with proof of delivery) to the Party for whom it is intended at the address given in this Agreement or such other address as shall have been notified to the other Party in writing for that purpose. Notices shall be marked for the attention of “Director” in the case of the Owner and for the attention of “{customer}” in the case of the User.',
     'The User shall have an uninterrupted use of the Equipment throughout the Term of this Agreement on the terms and conditions mentioned herein. The Equipment provided by the Owner shall be in good working condition. The Owner shall, on being informed by the User, forthwith repair / replace the Equipment that are not in a good working condition.',
-    'All equipment are covered under the Owner’s warranty for entire contract period, against any manufacturing defect. The Owner will repair / replace the faulty equipment within 3-4 working days, without any charges. But warranty does not cover any damage because of mishandling / burnt / water seepage / misplace / theft etc., of equipment or its part.',
-    'In the event of the Equipment being under warranty repair beyond 5 (Five) working days from the date of complaint made by the User to the Owner; then the monthly Rental Charges for the period of delay/per set shall be excluded from payment and the Owner shall give a credit note to the User in respect thereof and which shall be adjusted/deducted from the monthly Rental Charges payable for the subsequent month.',
+    'All equipment are covered under the Owner’s warranty for entire contract period, against any manufacturing defect. The Owner will repair / replace the faulty equipment within 3-4 working days, without any charges. But the warranty does not cover any damage because of mishandling / burnt / water seepage / misplace / theft etc., of equipment or it’s part.',
+    'In the event of the Equipment being under warranty repair beyond 5 (Five) working days from the date of complaint made by the User to the Owner; then the Rental Charges for the period of delay/per set shall be excluded from payment and the Owner shall give a credit note to the User in respect thereof and which shall be adjusted/deducted from the Rental Charges payable for the subsequent month.',
     'In the event of the Equipment being under non warranty repair (due to damage because of mishandling / burnt / water seepage / misplace / theft etc.), the Owner shall send the quotation within 2 - 3 working days to the User and the User shall approve the quotation in writing. Thereafter, the Owner shall repair & hand over the non-warranty repaired equipment or replaced equipment within 3-4 working days to the User.',
-    'In the event of the non-warranty equipment being under repair / replacement beyond 5 (Five) working days from the date of approval by the User to the Owner; then the monthly Rental Charges for the period of delay/per set shall be excluded from payment and the Owner shall give a credit note to the User in respect thereof and which shall be adjusted/deducted from the monthly Rental Charges payable for the subsequent month.',
-    'In the event of delay in approval of quotation of non-warranty equipment by the User, than there shall be no deduction / adjustment in monthly rental charges.',
+    'In the event of the non-warranty equipment being under repair / replacement beyond 5 (Five) working days from the date of approval by the User to the Owner; then the Rental Charges for the period of delay/per set shall be excluded from payment and the Owner shall give a credit note to the User in respect thereof and which shall be adjusted/deducted from the Rental Charges payable for the subsequent month.',
+    'In the event of delay in approval of quotation of non-warranty equipment by the User, than there shall be no deduction / adjustment in rental charges.',
     'It is clearly understood by the User that the Equipment are the assets of the Owner and it has to be used safely and kept in safe custody during the Term of this Contract.',
     'In the event of misplace / loss / theft of Walkie-talkie, the User shall inform to the local police station & copy of FIR to be submitted to The Owner, because it is a licensed equipment.',
-    'During the Term of this contract/work order, the User shall be responsible for damage equipment (due to mishandling / burnt / water seepage / misplace / theft) in whole or part. In case equipment or its part is damage, then the charges mentioned below table shall be paid (as applicable) by the User to the Owner:',
-    'In case the User does not want to pay the Charges of damage equipment or its part (damage due to mishandling / burnt / water seepage / misplace / theft) to the Owner (as mentioned in above table), than the User is free to buy any original equipment in whole or in part from his other sources and return to the Owner in place of damage equipment.',
+    'During the Term of this contract/work order, the User shall be responsible for damage equipment (due to mishandling / burnt / water seepage / misplace / theft) in whole or part. In case equipment or it’s part is damage, then the charges mentioned below table shall be paid (as applicable) by the User to the Owner:',
+    'In case the User does not want to pay the Charges of damage equipment or it’s part (damage due to mishandling / burnt / water seepage / misplace / theft) to the Owner (as mentioned in above table), than the User is free to buy any original equipment in whole or in part from his other sources and return to the Owner in place of damage equipment.',
     'In the event of fully damaged / lost of equipment by the User, the rental charges will be applicable, till the date the User pay the amount to the Owner. On receipt of the payment of full damaged / lost equipment, the Owner shall handover another equipment to the User within 2 working days.',
-    'The User shall intimate to the Owner in writing its intention of renewing the contract/work order by at least 30 days prior to the completion / expiry Date of contract/work order.',
-    'In the event of completion / expiry / termination of contract/work order, the User shall return the equipment & its accessories in good condition, subject to normal wear & tear, within 2 days to the Owner or else the rental & charges would be applicable for the entire month. The User shall settle the balance amount of Rental or damage (if any) within 15 days.',
+    'The User shall intimate to the Owner in writing it’s intention of renewing the contract/work order by at least 30 days prior to the completion / expiry Date of contract/work order.',
+    'In the event of completion / expiry / termination of contract/work order, the User shall return the equipment & it’s accessories in good condition, subject to normal wear & tear, within 2 days to the Owner or else the rental & charges would be applicable for the entire month. The User shall settle the balance amount of Rental or damage (if any) within 15 days.',
     'The rental charges of equipment will be applicable from the date of installation to the date of equipment returned by the User to the Owner.',
-    'In the event of equipment are not used by the User due to natural calamities, disaster, strike, pandemic etc. or by any other reason, there shall be no deduction / adjustment in monthly charges.',
-    'The User is responsible to pay the rental as mentioned in Price Schedule of this Agreement, as per the Billing Terms specified in the quotation. In the event of equipment are deactivated by the Owner due to irregular payment (rental/ damages), there shall be no adjustment in rental charges, for the deactivated period.',
+    'In the event of equipment are not used by the User due to natural calamities, disaster, strike, pandemic etc. or by any other reason, there shall be no deduction / adjustment in charges.',
+    'The User is responsible to pay the rental as mentioned in Price Schedule of this Agreement, in the beginning of month. In the event of equipment are deactivated by the Owner due to irregular payment (rental/ damages), there shall be no adjustment in rental charges, for the deactivated period.',
     'The Owner is responsible to inform to the User in writing before deactivation of equipment, minimum 7 days in advance.',
     'In the event of deactivation of equipment, the re-activation charges Rs.300.00 per unit will be applicable and to be paid by the User to the Owner at the time of re-activation only.',
-    'Jurisdiction: Navi Mumbai',
+    'Jurisdiction: Navi Mumbai.',
     'Either Party may terminate / discontinue the “RENTAL” contract with or without cause by giving “One Month” prior written Notice (i.e., from 1st day of Month to Last day of Month) to the other Party.',
-    'The Owner shall refund the Security Deposit within two working days from the date of receipt equipment back in good condition or after deduction of damage charges if any (Except normal wear & tear).',
 ]
+
+# Not in the formats: appended as the last clause only when the rental has a security deposit.
+DEPOSIT_CLAUSE = ('The Owner shall refund the Security Deposit within two working days from the date of '
+                  'receipt equipment back in good condition or after deduction of damage charges if any '
+                  '(Except normal wear & tear).')
 
 RENTAL_SUBTITLE = "RENTAL EQUIPMENT"
 
@@ -91,11 +106,18 @@ def scope_subtitle(category) -> str:
     return RENTAL_SUBTITLE if category == "Rental" else str(category or "")
 
 
+def _table_row(row: dict, base_only: bool = False) -> dict:
+    out = {k: v for k, v in row.items() if k != "base_only"}
+    if base_only and row.get("base_only"):
+        out["description"] = row["base_only"]
+    return out
+
+
 def default_rental_clauses(customer) -> list[dict]:
-    """The 25 standard clauses with the customer inserted and the full damage table attached."""
+    """The 24 standard clauses with the customer inserted and the full damage table attached."""
     customer = (str(customer or "").strip()) or "The User"
     clauses = [{"text": clause.format(customer=customer)} for clause in RENTAL_SCOPE_TEXT]
-    clauses[DAMAGE_CLAUSE_INDEX]["damage_table"] = [dict(row) for row in DAMAGE_TABLE_ROWS]
+    clauses[DAMAGE_CLAUSE_INDEX]["damage_table"] = [_table_row(row) for row in DAMAGE_TABLE_ROWS]
     clauses[DAMAGE_CLAUSE_INDEX]["table_note"] = TABLE_NOTE
     return clauses
 
@@ -152,14 +174,16 @@ def scope_equipment(items, categories: dict[str, str] | None = None) -> set[str]
 
 
 def damage_rows_for(equipment: set[str]) -> list[dict]:
-    """Damage rows for the equipment. Shared rows appear with a base station or an amplifier."""
+    """Damage rows for the equipment. Shared rows appear with a base station or an
+    amplifier, worded "Base Station" only when there is a base station and no amplifier."""
+    base_only = "base_station" in equipment and "amplifier" not in equipment
     rows = []
     for row in DAMAGE_TABLE_ROWS:
         tag = row["equipment"]
         if tag in ("walkie_talkie", "base_station", "amplifier") and tag in equipment:
-            rows.append(dict(row))
+            rows.append(_table_row(row))
         elif tag == "shared" and equipment & {"base_station", "amplifier"}:
-            rows.append(dict(row))
+            rows.append(_table_row(row, base_only))
     return rows
 
 
@@ -170,11 +194,23 @@ def has_deposit(deposit) -> bool:
         return False
 
 
+def _is_deposit_clause(clause) -> bool:
+    return "refund the security deposit" in clause_text(clause).lower()
+
+
 def without_unused_deposit_clause(clauses, deposit):
     """Keep the "Owner shall refund the Security Deposit" clause only with a deposit > 0."""
     if has_deposit(deposit) or not isinstance(clauses, list):
         return clauses
-    return [c for c in clauses if "refund the security deposit" not in clause_text(c).lower()]
+    return [c for c in clauses if not _is_deposit_clause(c)]
+
+
+def with_deposit_clause(clauses, deposit):
+    """Default scope only: append the refund clause when the rental has a deposit > 0."""
+    clauses = without_unused_deposit_clause(clauses, deposit)
+    if has_deposit(deposit) and not any(_is_deposit_clause(c) for c in clauses):
+        clauses = [*clauses, {"text": DEPOSIT_CLAUSE}]
+    return clauses
 
 
 def clause_text(clause) -> str:
@@ -214,7 +250,7 @@ def build_scope(db, category, customer, items, deposit) -> list[dict]:
     for clause in clauses:
         if "damage_table" in clause:
             clause["damage_table"] = rows
-    return without_unused_deposit_clause(clauses, deposit)
+    return with_deposit_clause(clauses, deposit)
 
 
 def customer_for(enquiry) -> str:

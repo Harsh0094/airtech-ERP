@@ -340,6 +340,29 @@ def get_quotation(db, qid):
     return data
 
 
+def _sender(user) -> dict:
+    """DD-014: the closing-block / email signature snapshot taken from a user."""
+    return {
+        "sender_name": user.get("full_name") or user.get("name") or None,
+        "sender_mobile": user.get("mobile") or None,
+        "sender_tel": user.get("tel") or None,
+    }
+
+
+# DD-014: a draft save refreshes the signature from the creator's current profile.
+_REFRESH_SENDER = """
+                sender_name=COALESCE((SELECT u.name FROM users u
+                    WHERE u.user_id=quotations.created_by_user_id), sender_name),
+                sender_mobile=CASE WHEN EXISTS (SELECT 1 FROM users u
+                    WHERE u.user_id=quotations.created_by_user_id)
+                    THEN (SELECT u.mobile FROM users u WHERE u.user_id=quotations.created_by_user_id)
+                    ELSE sender_mobile END,
+                sender_tel=CASE WHEN EXISTS (SELECT 1 FROM users u
+                    WHERE u.user_id=quotations.created_by_user_id)
+                    THEN (SELECT u.tel FROM users u WHERE u.user_id=quotations.created_by_user_id)
+                    ELSE sender_tel END,"""
+
+
 def create_quotation(db, payload, user):
     enquiry = db.execute(
         text(
@@ -458,6 +481,9 @@ def create_quotation(db, payload, user):
                 scope_subtitle,
                 attendees,
                 body_text,
+                sender_name,
+                sender_mobile,
+                sender_tel,
                 created_by_user_id,
                 created_by_name,
                 created_at,
@@ -505,6 +531,9 @@ def create_quotation(db, payload, user):
                 :scope_subtitle,
                 CAST(:attendees AS jsonb),
                 :body_text,
+                :sender_name,
+                :sender_mobile,
+                :sender_tel,
                 :uid,
                 :uname,
                 CURRENT_TIMESTAMP,
@@ -554,6 +583,7 @@ def create_quotation(db, payload, user):
             "scope_subtitle": scope_of_work.scope_subtitle(payload.category),
             "attendees": json.dumps(attendees),
             "body_text": body_text,
+            **_sender(user),
             "uid": user["user_id"],
             "uname": (
                 user.get("full_name")
@@ -816,7 +846,9 @@ def update_draft(db, qid, payload, user):
                 total_basic_amount=:basic,
                 taxable_amount=:b,
                 tax_amount=:t,
-                total_amount=:tot,
+                total_amount=:tot,"""
+            + _REFRESH_SENDER
+            + """
                 updated_at=CURRENT_TIMESTAMP
             WHERE quotation_id=:id
             """
@@ -1132,6 +1164,9 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
                 scope_subtitle,
                 attendees,
                 body_text,
+                sender_name,
+                sender_mobile,
+                sender_tel,
                 created_by_user_id,
                 created_by_name,
                 created_at,
@@ -1181,6 +1216,9 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
                 :scope_subtitle,
                 CAST(:attendees AS jsonb),
                 :body_text,
+                :sender_name,
+                :sender_mobile,
+                :sender_tel,
                 :uid,
                 :uname,
                 CURRENT_TIMESTAMP,
@@ -1241,6 +1279,8 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
             # DD-012: the letter body and attendees are copied as stored.
             "attendees": json.dumps(q.get("attendees") or []),
             "body_text": q.get("body_text"),
+            # DD-014: the revision is signed by the user who creates it.
+            **_sender(user),
             "uid": user["user_id"],
             "uname": (
                 user.get("full_name")
@@ -1361,9 +1401,13 @@ def email_draft_defaults(db, q, user):
     enquiry = _enquiry_row(db, q["enquiry_id"])
     email = (enquiry.get("email") or q.get("email") or "").strip()
     contact = enquiry.get("contact_person") or q.get("contact_person")
+    # DD-014: the same signature as the PDF closing block (the quotation's sender snapshot).
+    # Quotations saved before the snapshot existed fall back to the user sending it.
+    sender = (q.get("sender_name"), q.get("sender_mobile"), q.get("sender_tel"))
+    if not sender[0]:
+        sender = tuple(_sender(user).values())
     body = letter.default_email_body(contact, letter.attendee_names(db, q.get("attendees")),
-                                     (q.get("requirement") or "").strip() or q.get("subject"),
-                                     user.get("full_name") or user.get("name"))
+                                     (q.get("requirement") or "").strip() or q.get("subject"), *sender)
     return {"to": [email] if email else [], "cc": [], "subject": q.get("subject") or "",
             "body": body, "attachment_name": letter.attachment_name(q.get("quotation_number"))}
 

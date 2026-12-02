@@ -2748,6 +2748,43 @@
           }
         },
         {
+          "name": "Update Me",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobile\": \"Postman test\",\n  \"tel\": \"Postman test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "Register",
           "request": {
             "method": "POST",
@@ -2826,6 +2863,44 @@
                   "disabled": true
                 }
               ]
+            }
+          }
+        },
+        {
+          "name": "Update User",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/users/{{user_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "users",
+                "{{user_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobile\": \"Postman test\",\n  \"tel\": \"Postman test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         }
@@ -5977,7 +6052,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"category_id\": \"Postman test\",\n  \"brand\": \"Postman test\",\n  \"model_number\": \"Postman test\",\n  \"name\": \"Postman test\",\n  \"description\": \"Postman test\",\n  \"product_code\": \"Postman test\",\n  \"unit\": \"Nos\",\n  \"sale_price\": 0.0,\n  \"rental_price\": 0.0,\n  \"rental_period_unit\": \"month\",\n  \"gst_rate\": 0.0\n}",
+              "raw": "{\n  \"category_id\": \"Postman test\",\n  \"brand\": \"Postman test\",\n  \"model_number\": \"Postman test\",\n  \"name\": \"Postman test\",\n  \"description\": \"Postman test\",\n  \"product_code\": \"Postman test\",\n  \"unit\": \"Nos\",\n  \"sale_price\": 0.0,\n  \"rental_price\": 0.0,\n  \"rental_period_unit\": \"month\",\n  \"gst_rate\": 0.0,\n  \"hsn_code\": \"Postman test\",\n  \"sac_code\": \"Postman test\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6168,7 +6243,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"category_id\": \"Postman test\",\n  \"brand\": \"Postman test\",\n  \"model_number\": \"Postman test\",\n  \"name\": \"Postman test\",\n  \"description\": \"Postman test\",\n  \"unit\": \"Postman test\",\n  \"sale_price\": 0.0,\n  \"rental_price\": 0.0,\n  \"rental_period_unit\": \"day\",\n  \"gst_rate\": 0.0\n}",
+              "raw": "{\n  \"category_id\": \"Postman test\",\n  \"brand\": \"Postman test\",\n  \"model_number\": \"Postman test\",\n  \"name\": \"Postman test\",\n  \"description\": \"Postman test\",\n  \"unit\": \"Postman test\",\n  \"sale_price\": 0.0,\n  \"rental_price\": 0.0,\n  \"rental_period_unit\": \"day\",\n  \"gst_rate\": 0.0,\n  \"hsn_code\": \"Postman test\",\n  \"sac_code\": \"Postman test\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

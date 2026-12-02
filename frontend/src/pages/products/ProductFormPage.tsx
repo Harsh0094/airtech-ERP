@@ -29,6 +29,8 @@ interface FormState {
   rental_price: string;
   rental_period_unit: RentalPeriodUnit;
   gst_rate: string;
+  hsn_code: string;
+  sac_code: string;
 }
 
 const EMPTY: FormState = {
@@ -42,6 +44,8 @@ const EMPTY: FormState = {
   rental_price: "",
   rental_period_unit: "month",
   gst_rate: "18",
+  hsn_code: "",
+  sac_code: "",
 };
 
 /** Blank means "price missing" (DD-010). */
@@ -59,6 +63,8 @@ function toForm(p: Product): FormState {
     rental_price: p.rental_price === null ? "" : String(p.rental_price),
     rental_period_unit: p.rental_period_unit ?? "month",
     gst_rate: p.gst_rate === null ? "18" : String(p.gst_rate),
+    hsn_code: p.hsn_code ?? "",
+    sac_code: p.sac_code ?? "",
   };
 }
 
@@ -138,6 +144,8 @@ function ProductForm({
       rental_price: price(form.rental_price),
       rental_period_unit: form.rental_period_unit,
       gst_rate: Number(form.gst_rate),
+      hsn_code: form.hsn_code.trim() || null,
+      sac_code: form.sac_code.trim() || null,
     };
     const saved = await save.run(() =>
       id ? productsApi.update(id, body) : productsApi.create(body),
@@ -199,6 +207,14 @@ function ProductForm({
             <Field label="Unit">
               <Input value={form.unit} onChange={set("unit")} maxLength={30} />
             </Field>
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="HSN code" hint="Goods. Printed under the quotation line.">
+                <Input value={form.hsn_code} onChange={set("hsn_code")} maxLength={20} />
+              </Field>
+              <Field label="SAC code" hint="Services (rental, installation).">
+                <Input value={form.sac_code} onChange={set("sac_code")} maxLength={20} />
+              </Field>
+            </div>
           </div>
         </Card>
         <Card title="Prices">

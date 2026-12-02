@@ -11,6 +11,8 @@ interface AuthState {
   initialising: boolean
   login: (email: string, password: string) => Promise<User>
   logout: (reason?: 'expired') => void
+  /** Replace the signed-in user after a profile change (DD-014). */
+  replaceUser: (user: User) => void
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -77,7 +79,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const value = useMemo(() => ({ user, initialising, login, logout }), [user, initialising, login, logout])
+  const value = useMemo(
+    () => ({ user, initialising, login, logout, replaceUser: setUser }),
+    [user, initialising, login, logout],
+  )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

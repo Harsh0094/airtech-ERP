@@ -5,7 +5,7 @@ import { enquiriesApi } from '../api/enquiries'
 import { useAuth } from '../auth/AuthContext'
 import { isUnassigned } from '../lib/enquiry'
 import { onEnquiriesChanged } from '../lib/events'
-import { canApproveQuotation, canAssign, canManageProducts, canManageTerms, canReadEnquiries, canReviewSor, isStore } from '../lib/role'
+import { canApproveQuotation, canAssign, canManageProducts, canManageTerms, canManageUsers, canReadEnquiries, canReviewSor, isStore } from '../lib/role'
 
 interface NavItem {
   to: string
@@ -38,6 +38,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { to: '/products', label: 'Products', icon: '📦', show: canManageProducts },
       { to: '/admin/terms', label: 'T&C master', icon: '📜', show: canManageTerms },
       { to: '/admin/term-options', label: 'Payment & Billing', icon: '💳', show: canManageTerms },
+      { to: '/admin/users', label: 'Users', icon: '👥', show: canManageUsers },
     ],
   },
 ]
@@ -108,7 +109,9 @@ export function Layout() {
           })}
         </nav>
         <div className="border-t border-slate-800 px-4 py-3">
-          <p className="truncate text-sm font-medium text-white">{user?.name}</p>
+          <NavLink to="/profile" className="block truncate text-sm font-medium text-white hover:underline" title="My profile">
+            {user?.name}
+          </NavLink>
           <p className="truncate text-xs text-slate-400">
             {user?.role} · {user?.email}
           </p>

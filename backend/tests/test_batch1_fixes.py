@@ -359,7 +359,7 @@ def test_accounts_has_no_write_routes():
     checked = 0
     for methods, path, roles in _write_routes_with_roles():
         checked += 1
-        if path.startswith("/notifications") or path.startswith("/attachments"):
+        if path.startswith("/notifications") or path.startswith("/attachments") or path == "/auth/me":
             continue
         assert "Accounts" not in roles, f"{sorted(methods)} {path} allows Accounts"
     assert checked > 20, "role tuples were not found, so the check would be vacuous"

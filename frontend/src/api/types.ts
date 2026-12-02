@@ -35,6 +35,15 @@ export interface User {
   name: string
   email: string
   role: Role
+  /** DD-014: printed in the quotation closing block and the email signature. */
+  mobile?: string | null
+  tel?: string | null
+}
+
+/** PATCH /auth/me and /auth/users/{id}. A blank value clears the number. */
+export interface UserContactUpdate {
+  mobile?: string | null
+  tel?: string | null
 }
 
 // ---- Enquiries -------------------------------------------------------------
@@ -609,6 +618,9 @@ export interface Product {
   rental_price: number | null
   rental_period_unit: RentalPeriodUnit | null
   gst_rate: number | null
+  /** DD-014: HSN (goods) / SAC (services) code, copied onto quotation lines. */
+  hsn_code?: string | null
+  sac_code?: string | null
   active: boolean
   sale_price_missing: boolean
   rental_price_missing: boolean
@@ -640,6 +652,8 @@ export interface ProductInput {
   rental_price: number | null
   rental_period_unit: RentalPeriodUnit
   gst_rate: number
+  hsn_code: string | null
+  sac_code: string | null
 }
 
 export interface ProductImportRow {

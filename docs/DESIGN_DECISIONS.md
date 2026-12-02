@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-012 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-014 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -383,7 +383,7 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 **Decision.** A Rental quotation gets the old backend's 25 standard rental clauses as its Scope of Work, with the damage-charge table under the damage clause. Other sale types have no default scope. The scope is editable per quotation and stored as a snapshot.
 
 **Rules.**
-1. **Wording.** The clauses, the 26 damage rows and the table note are copied exactly from the old backend (`scope.RENTAL_SCOPE_TEXT`, `DAMAGE_TABLE_ROWS`, `TABLE_NOTE`). `{customer}` becomes the enquiry's company name, else the customer name, else "The User".
+1. **Wording.** *(Superseded by DD-014 rules 1–2: the 24 clauses and the damage table of the 10-10-2026 formats.)* The clauses, the 26 damage rows and the table note are copied exactly from the old backend (`scope.RENTAL_SCOPE_TEXT`, `DAMAGE_TABLE_ROWS`, `TABLE_NOTE`). `{customer}` becomes the enquiry's company name, else the customer name, else "The User".
 2. **Damage table.** It is attached to clause 13 ("… the charges mentioned below table …"). Rows are kept by equipment found in the items:
    - walkie-talkie rows (Sr. 1–15) when any handset is quoted;
    - the Base Station row (25) when a base station is quoted, the Amplifier row (26) when an amplifier is quoted;
@@ -398,3 +398,100 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
    - It is never regenerated on read, PDF, send or revision. A Draft edit of `scope_clauses` is recorded in the F23 history (DD-011 rule 9). A revision copies `scope_json` and `scope_subtitle` as stored.
 6. **Form.** The Scope of Work card fills from `POST /quotations/scope-preview` (same roles and enquiry scoping as create) when the sale type, the equipment or "has a deposit" changes, until the user edits the clauses. After an edit only the damage-table rows follow the items. "Refill" asks for confirmation before replacing edited clauses. The damage table is read-only in the form.
 7. **PDF.** The scope prints on its own page (`.scope-section`) as numbered clauses, with the two-column damage table and its note. Clause text is HTML-escaped; in clause 1 the customer name and "The User" are bold, as in the old renderer.
+
+## DD-014: Multi-part quotations matching the 10-10-2026 formats
+
+- **Status:** Decided, 2026-12-02 (owner decision, Phase 5)
+- **PRD:** §10 (quotations), §23 (audit). Source: the three formats in `docs/reference/formate/` dated 10-10-2026 (Rental Walkie+Amp / Outright Amp, Rental Walkie+Base / Outright Base, Rental Walkie+Base+Amp / Outright Base+Amp). Where the formats and the old code differ, the formats win. The old template `docs/reference/old_backend_reference/app/templates/quotation.html` provides the parts structure.
+- **Delivered in sub-phases:**
+  - **5a:** Scope of Work aligned with the formats, HSN/SAC on products, user mobile/tel, closing block and email signature.
+  - **5b:** parts data model and API.
+  - **5c:** PDF matching the formats.
+  - **5d:** frontend.
+- **Implemented in (5a):**
+  - Migration: `backend/migrations/019_hsn_sac_user_phones.sql`.
+  - Backend:
+    - `backend/app/modules/quotations/scope.py`;
+    - `backend/app/modules/products/{schemas,service}.py`;
+    - `PATCH /auth/me` and `PATCH /auth/users/{id}` in `backend/app/api/v1/endpoints/auth.py` (with `update_user_contact` in `backend/app/modules/auth/service.py`);
+    - `_sender` / `_REFRESH_SENDER` in `backend/app/modules/quotations/service.py`;
+    - `backend/app/modules/quotations/letter.py`;
+    - the `pdf_service.py` adapter.
+  - Frontend: the HSN/SAC fields on the product form, `frontend/src/pages/ProfilePage.tsx` and `frontend/src/pages/admin/UsersPage.tsx`.
+  - Tests: `backend/tests/test_phase5a.py`, `backend/tests/test_quotation_scope.py` and the e2e test `test_contact_numbers_hsn_sac_and_quotation_signature`.
+
+**Decision.** A quotation has one or more parts (Part A, Part B, …). Each part has its own sale type, title, items, terms snapshot, totals, optional note and, for Rental, its own Scope of Work. A quotation saved before Phase 5 is one part and keeps working unchanged.
+
+**Rules.**
+1. **Rental Scope of Work wording (supersedes DD-013 rule 1).**
+   - New Rental scopes use the 24 clauses of the formats verbatim, with `{customer}` standing for "Client Company Name". Only whitespace and apostrophes are normalised ("2working" becomes "2 working", "it`s" becomes "it’s").
+   - The old Security Deposit refund clause is not in the formats. It is appended as the last clause only when the part's security deposit is above 0. It is dropped again when the deposit becomes 0, as in DD-013 rule 3.
+   - Saved quotations keep their `scope_json` snapshot.
+2. **Damage table.**
+   - Rates come from the formats. Row 22 (N-male / T connector) is 425.
+   - Rows 16–24 read "Base Station" when the items include a base station and no amplifier (the Walkie+Base format). Otherwise they read "Base Station/Amplifier".
+   - Row filtering is unchanged (DD-013 rule 2).
+3. **HSN / SAC.**
+   - Products have optional `hsn_code` (goods) and `sac_code` (services), up to 20 characters each. They are edited by Store Manager and Admin and are in the Excel import and export, as the last two columns (`hsn_code`, `sac_code`; headers `HSN` and `SAC` are accepted).
+   - A quotation line copies them when a product is picked, and they stay editable on the line.
+   - The PDF prints them in bold after the description, as "HSN Code: …" and/or "SAC Code: …".
+4. **User contact numbers.**
+   - Users have optional `mobile` and `tel`.
+   - Any active user may change their own numbers with `PATCH /auth/me`. Admin may change anyone's with `PATCH /auth/users/{id}`. Name, email and role cannot be changed there.
+   - Each change writes old and new values to `user_profile_audit`.
+5. **Sender snapshot and closing block.**
+   - `quotations.sender_name`, `sender_mobile` and `sender_tel` are copied from the creating user when the quotation is created. For a revision, they are copied from the user who creates the revision.
+   - Every Draft save refreshes them from the creator's current profile. Outside Draft they never change.
+   - The PDF prints the formats' closing block after the last part:
+     > Thanking & assuring you of our best attention and services at all time, we remain.
+     >
+     > With Regards,
+     > **Airtech Solutions India Private Limited.**
+     > **<sender>**
+     > Mob. No: <mobile>
+     > Tel No. <tel>
+   - The default email body ends with the same signature, taken from the snapshot. A quotation saved before the snapshot existed falls back to its creator's name (PDF) or to the sending user (email).
+6. **Letter body.**
+   - For new quotations, the generated body adds the formats' line "We take this opportunity to thank you very much for keeping trust and confidence in our products and service and giving us an opportunity to participate in your enquiry." after the reference line.
+   - Saved `body_text` snapshots are not changed.
+   - With two or more parts, the PDF lists them after the body ("Part A: <title>", "Part B: <title>").
+7. **Parts (5b).**
+   - Each part stores its own values:
+     - sale type (`category`) and `title`;
+     - `show_tax` and an optional `note`;
+     - `groups`;
+     - `tax_percent`, `freight` (Outright) and `security_deposit` (Rental);
+     - totals;
+     - terms snapshot (`terms_json`, `payment_terms`, `billing_terms`, `master_terms_snapshot`; DD-011 per part);
+     - scope (`scope_json`, `scope_subtitle`; DD-013 per Rental part).
+   - The tax type (GST, meaning CGST + SGST, or IGST) stays on the quotation, because it depends on the customer.
+   - A request without `parts` is read as one part built from the flat fields, so existing clients keep working.
+   - The header keeps Part A's sale type, terms and scope (for older readers), and the sum of all parts' totals.
+8. **Totals and approval.**
+   - Per part:
+     - Total Basic Amount = items + freight + deposit, as before;
+     - GST is the part's `tax_percent` on (items + freight);
+     - Grand Total = Total Basic Amount + GST.
+   - The quotation's `total_amount` is the sum of the parts' Grand Totals. Approval rules, the PO amount check and reports use this overall total.
+   - A rule's category filter matches when any part has one of its sale types.
+9. **GST rows on a part.**
+   - `show_tax` decides whether the part prints its GST rows and Grand Total. It defaults to off for Outright Sale, which then prints only "Total Basic Amount of part A", with GST stated in its terms as in the formats. It defaults to on for every other sale type.
+   - GST is always calculated, and the quotation summary always shows it.
+10. **Groups and numbering.**
+    - Items belong to numbered groups within their part.
+    - A part with one group numbers its lines 01., 02., ….
+    - A part with several groups numbers them 1a., 1b., … 2a., 2b., ….
+    - Group titles (for example "Base Station items") appear only in the form and on the detail page. The formats print no group headings.
+11. **Remark, locations, units.**
+    - Each line may carry a `remark`. In the PDF, consecutive lines of a part with the same remark share one merged cell. The Remark column appears only when some line in that part has a remark.
+    - A line may carry `locations` (a list) under a `locations_title` (default "Locations:"). They print highlighted under the description.
+    - Quantities print zero-padded with the unit, singular for 1 ("01 No.", "02 Nos.", "300 Mtrs.").
+12. **Part note.**
+    - The note is optional free text printed under the part's totals.
+    - Presets come from Admin configuration key `quotation.part_note_presets`, seeded with the Airtalk airtime note for Rental.
+    - The saved text is a snapshot.
+13. **Unchanged behaviour.**
+    - Revisions copy every part with its snapshots.
+    - Approval, send (Outlook .eml) and PO behave as before.
+    - The SOR form pre-fills items from all parts, each with an optional `part` label.
+    - The F23 draft history records part changes.

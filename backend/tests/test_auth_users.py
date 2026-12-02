@@ -19,7 +19,7 @@ def test_assigning_roles_can_list_users(client_as, monkeypatch, role):
     response = client_as(role).get(f"{API}/auth/users")
 
     assert response.status_code == 200, response.text
-    assert response.json() == USERS
+    assert response.json() == [{**u, "mobile": None, "tel": None} for u in USERS]
 
 
 @pytest.mark.parametrize("role", ["Sales", "Store Team", "Order / Store", "Accounts"])
