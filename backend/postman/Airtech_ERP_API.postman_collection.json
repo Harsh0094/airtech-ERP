@@ -2603,6 +2603,294 @@
             },
             "description": "As Sales. Phase 2 picker search: active products only, model-number prefix matches first. Quotation items may then carry product_id."
           }
+        },
+        {
+          "name": "22. My contact numbers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "pm.test(\"mobile is 8108100693\", () => pm.expect(data.mobile).to.eql(\"8108100693\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobile\": \"8108100693\",\n  \"tel\": \"+91 22 27895038 / 39\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. Printed under the sender's name in the quotation closing block and the email signature."
+          }
+        },
+        {
+          "name": "23. Part note presets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/part-note-presets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "part-note-presets"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "As Sales. Notes offered under a part, by sale type (Admin configuration key quotation.part_note_presets)."
+          }
+        },
+        {
+          "name": "24. Create enquiry for a two-part offer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.expect([201]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"partsEnquiryId\", data.enquiry_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{managerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_name\": \"Zen Atlantis\",\n  \"company_name\": \"Zen Atlantis\",\n  \"phone\": \"+91 98200 11111\",\n  \"enquiry_type\": \"New Client\",\n  \"enquiry_category\": \"Rental\",\n  \"requirement\": \"Walkie-talkie, Base Station & Amplifier and its accessories\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales Manager."
+          }
+        },
+        {
+          "name": "24a. Assign it to Sales",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.expect([200]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enquiries/{{partsEnquiryId}}/assign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "enquiries",
+                "{{partsEnquiryId}}",
+                "assign"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{managerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assigned_to_user_id\": \"{{salesUserId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales Manager."
+          }
+        },
+        {
+          "name": "25. Create two-part quotation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.expect([201]).to.include(pm.response.code));",
+                  "const data = pm.response.code < 300 ? pm.response.json() : {};",
+                  "if (pm.response.code < 300) pm.collectionVariables.set(\"partsQuotationId\", data.quotation_id);",
+                  "pm.test(\"total_amount is 139004\", () => pm.expect(data.total_amount).to.eql(139004));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{salesToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enquiry_id\": \"{{partsEnquiryId}}\",\n  \"subject\": \"Offer for Walkie-talkie, Base Station & Amplifier and its accessories\",\n  \"parts\": [\n    {\n      \"category\": \"Outright Sale\",\n      \"title\": \"Outright offer for accessories of Public Mobile Radio Trunking System\",\n      \"groups\": [\n        {\n          \"group_no\": 1,\n          \"title\": \"Base Station items\"\n        },\n        {\n          \"group_no\": 2,\n          \"title\": \"Amplifier items\"\n        }\n      ],\n      \"items\": [\n        {\n          \"description\": \"Antenna for Base Station\",\n          \"quantity\": 1,\n          \"rate\": 4200,\n          \"group_no\": 1,\n          \"hsn_code\": \"852560111\",\n          \"remark\": \"You need to buy these items because these items cannot be reused.\"\n        },\n        {\n          \"description\": \"Installation charges for Amplifier\",\n          \"quantity\": 2,\n          \"rate\": 10000,\n          \"group_no\": 2,\n          \"sac_code\": \"998716\"\n        }\n      ]\n    },\n    {\n      \"category\": \"Rental\",\n      \"title\": \"Rental offer for Walkie-talkie and Amplifier\",\n      \"note\": \"Please note that the above offer is for Rental only.\",\n      \"items\": [\n        {\n          \"description\": \"Rental Charges for Walkie-talkie\",\n          \"quantity\": 2,\n          \"rate\": 900,\n          \"duration\": 12,\n          \"sac_code\": \"997316\"\n        },\n        {\n          \"description\": \"Rental Charges for Special Amplifier\",\n          \"quantity\": 2,\n          \"rate\": 3000,\n          \"duration\": 12,\n          \"sac_code\": \"997316\",\n          \"locations_title\": \"Locations of Amplifier:\",\n          \"locations\": [\n            \"Basement 1 = 01 No.\",\n            \"Terrace = 01 No.\"\n          ]\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "As Sales. Part A: 24200 + 18% = 28556 (prints only its Total Basic Amount). Part B: 93600 + 18% = 110448. The quotation total is the sum, 139004."
+          }
         }
       ]
     },
@@ -3575,7 +3863,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"category\": \"Outright Sale\",\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 30,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    {\n      \"text\": \"Postman test\",\n      \"damage_table\": [\n        {\n          \"sr\": 1,\n          \"description\": \"Postman test\",\n          \"rate\": \"Postman test\",\n          \"equipment\": \"Postman test\"\n        }\n      ],\n      \"table_note\": \"Postman test\"\n    }\n  ],\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"body_text\": \"Postman test\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"category\": \"Outright Sale\",\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 30,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    {\n      \"text\": \"Postman test\",\n      \"damage_table\": [\n        {\n          \"sr\": 1,\n          \"description\": \"Postman test\",\n          \"rate\": \"Postman test\",\n          \"equipment\": \"Postman test\"\n        }\n      ],\n      \"table_note\": \"Postman test\"\n    }\n  ],\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"body_text\": \"Postman test\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1,\n      \"group_no\": 1,\n      \"hsn_code\": \"Postman test\",\n      \"sac_code\": \"Postman test\",\n      \"remark\": \"Postman test\",\n      \"locations_title\": \"Postman test\",\n      \"locations\": [\n        \"Postman test\"\n      ]\n    }\n  ],\n  \"parts\": [\n    {\n      \"part_id\": \"{{testId}}\",\n      \"category\": \"Outright Sale\",\n      \"title\": \"Postman test\",\n      \"show_tax\": true,\n      \"note\": \"Postman test\",\n      \"groups\": [\n        {\n          \"group_no\": 1.0,\n          \"title\": \"Postman test\"\n        }\n      ],\n      \"tax_percent\": 0.0,\n      \"freight\": 0.0,\n      \"security_deposit\": 0.0,\n      \"terms\": [\n        \"Postman test\"\n      ],\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"scope_clauses\": [\n        {\n          \"text\": \"Postman test\",\n          \"damage_table\": [\n            null\n          ],\n          \"table_note\": \"Postman test\"\n        }\n      ],\n      \"items\": [\n        {\n          \"description\": \"Postman test\",\n          \"product_id\": \"{{testId}}\",\n          \"product_code\": \"Postman test\",\n          \"quantity\": 1,\n          \"unit\": \"Nos\",\n          \"rate\": 0.0,\n          \"rate_unit\": \"Postman test\",\n          \"duration\": 1,\n          \"payment_terms\": \"Postman test\",\n          \"billing_terms\": \"Postman test\",\n          \"position\": 1,\n          \"group_no\": 1,\n          \"hsn_code\": \"Postman test\",\n          \"sac_code\": \"Postman test\",\n          \"remark\": \"Postman test\",\n          \"locations_title\": \"Postman test\",\n          \"locations\": [\n            null\n          ]\n        }\n      ]\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3812,6 +4100,30 @@
           ]
         },
         {
+          "name": "Part Note Presets",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/part-note-presets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "part-note-presets"
+              ]
+            }
+          }
+        },
+        {
           "name": "Scope Preview",
           "request": {
             "method": "POST",
@@ -3914,7 +4226,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 1.0,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    {\n      \"text\": \"Postman test\",\n      \"damage_table\": [\n        {\n          \"sr\": 1,\n          \"description\": \"Postman test\",\n          \"rate\": \"Postman test\",\n          \"equipment\": \"Postman test\"\n        }\n      ],\n      \"table_note\": \"Postman test\"\n    }\n  ],\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"body_text\": \"Postman test\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 1.0,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    {\n      \"text\": \"Postman test\",\n      \"damage_table\": [\n        {\n          \"sr\": 1,\n          \"description\": \"Postman test\",\n          \"rate\": \"Postman test\",\n          \"equipment\": \"Postman test\"\n        }\n      ],\n      \"table_note\": \"Postman test\"\n    }\n  ],\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"body_text\": \"Postman test\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1,\n      \"group_no\": 1,\n      \"hsn_code\": \"Postman test\",\n      \"sac_code\": \"Postman test\",\n      \"remark\": \"Postman test\",\n      \"locations_title\": \"Postman test\",\n      \"locations\": [\n        \"Postman test\"\n      ]\n    }\n  ],\n  \"parts\": [\n    {\n      \"part_id\": \"{{testId}}\",\n      \"category\": \"Outright Sale\",\n      \"title\": \"Postman test\",\n      \"show_tax\": true,\n      \"note\": \"Postman test\",\n      \"groups\": [\n        {\n          \"group_no\": 1.0,\n          \"title\": \"Postman test\"\n        }\n      ],\n      \"tax_percent\": 0.0,\n      \"freight\": 0.0,\n      \"security_deposit\": 0.0,\n      \"terms\": [\n        \"Postman test\"\n      ],\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"scope_clauses\": [\n        {\n          \"text\": \"Postman test\",\n          \"damage_table\": [\n            null\n          ],\n          \"table_note\": \"Postman test\"\n        }\n      ],\n      \"items\": [\n        {\n          \"description\": \"Postman test\",\n          \"product_id\": \"{{testId}}\",\n          \"product_code\": \"Postman test\",\n          \"quantity\": 1,\n          \"unit\": \"Nos\",\n          \"rate\": 0.0,\n          \"rate_unit\": \"Postman test\",\n          \"duration\": 1,\n          \"payment_terms\": \"Postman test\",\n          \"billing_terms\": \"Postman test\",\n          \"position\": 1,\n          \"group_no\": 1,\n          \"hsn_code\": \"Postman test\",\n          \"sac_code\": \"Postman test\",\n          \"remark\": \"Postman test\",\n          \"locations_title\": \"Postman test\",\n          \"locations\": [\n            null\n          ]\n        }\n      ]\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4707,7 +5019,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"customer_id\": \"{{customerId}}\",\n  \"purchase_document_id\": \"{{purchaseDocumentId}}\",\n  \"quotation_id\": \"{{quotationId}}\",\n  \"previous_sor_id\": \"{{sorId}}\",\n  \"change_request_id\": \"{{changeRequestId}}\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0\n    }\n  ],\n  \"notes\": \"Postman test\",\n  \"delivery_date\": \"2026-11-30\",\n  \"delivery_address\": \"Postman test\",\n  \"payment_terms\": \"Postman test\"\n}",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"customer_id\": \"{{customerId}}\",\n  \"purchase_document_id\": \"{{purchaseDocumentId}}\",\n  \"quotation_id\": \"{{quotationId}}\",\n  \"previous_sor_id\": \"{{sorId}}\",\n  \"change_request_id\": \"{{changeRequestId}}\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"part\": \"Postman test\"\n    }\n  ],\n  \"notes\": \"Postman test\",\n  \"delivery_date\": \"2026-11-30\",\n  \"delivery_address\": \"Postman test\",\n  \"payment_terms\": \"Postman test\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

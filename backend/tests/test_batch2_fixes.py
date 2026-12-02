@@ -896,7 +896,7 @@ def test_edit_page_full_payload_through_endpoint(client_as, fake_db, monkeypatch
 
 def test_schema_and_service_fields_match():
     from app.modules.quotations.schemas import QuotationDraftUpdate
-    assert set(QuotationDraftUpdate.model_fields) == set(quotation_service._DRAFT_COLUMNS) | {"items"}
+    assert set(QuotationDraftUpdate.model_fields) == set(quotation_service._DRAFT_COLUMNS) | {"items", "parts"}
 
 
 def test_validity_change_recalculates_valid_until(fake_db, monkeypatch):

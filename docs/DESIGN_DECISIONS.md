@@ -419,6 +419,16 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
     - the `pdf_service.py` adapter.
   - Frontend: the HSN/SAC fields on the product form, `frontend/src/pages/ProfilePage.tsx` and `frontend/src/pages/admin/UsersPage.tsx`.
   - Tests: `backend/tests/test_phase5a.py`, `backend/tests/test_quotation_scope.py` and the e2e test `test_contact_numbers_hsn_sac_and_quotation_signature`.
+- **Implemented in (5b):**
+  - Migration: `backend/migrations/020_quotation_parts.sql`. It adds the `quotation_parts` table and the item columns `part_id`, `group_no`, `hsn_code`, `sac_code`, `remark`, `locations_title` and `locations`. It backfills one part per existing quotation, using `part_id = quotation_id`.
+  - Backend:
+    - `backend/app/modules/quotations/parts.py` (totals, numbering, groups);
+    - `_build_part`, `_insert_parts`, `_update_draft_parts`, `_parts_changes` and `_copy_parts` in `backend/app/modules/quotations/service.py`;
+    - `QuotationPartIn` in `schemas.py`;
+    - `GET /quotations/part-note-presets`;
+    - `SorItem.part`.
+  - Tests: `backend/tests/test_quotation_parts.py` and the e2e test `test_two_part_quotation`.
+  - Postman demo: steps 22–25.
 
 **Decision.** A quotation has one or more parts (Part A, Part B, …). Each part has its own sale type, title, items, terms snapshot, totals, optional note and, for Rental, its own Scope of Work. A quotation saved before Phase 5 is one part and keeps working unchanged.
 
@@ -465,8 +475,10 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
      - terms snapshot (`terms_json`, `payment_terms`, `billing_terms`, `master_terms_snapshot`; DD-011 per part);
      - scope (`scope_json`, `scope_subtitle`; DD-013 per Rental part).
    - The tax type (GST, meaning CGST + SGST, or IGST) stays on the quotation, because it depends on the customer.
-   - A request without `parts` is read as one part built from the flat fields, so existing clients keep working.
-   - The header keeps Part A's sale type, terms and scope (for older readers), and the sum of all parts' totals.
+   - A request without `parts` is read as one part built from the flat fields, so existing clients keep working. Sending `parts` together with a flat part field (`category`, `items`, `terms`, `freight`, …) returns 422.
+   - The header keeps Part A's sale type, tax rate, terms and scope (for older readers). Its freight, deposit and totals are the sums over all parts.
+   - **Draft edit.** `parts` replaces every part and its items. A part sent with its stored `part_id` keeps its terms and scope snapshot when `terms` / `scope_clauses` are omitted and its sale type is unchanged. A new part, or one whose sale type changed, gets the master terms and default scope, as on create. An unknown `part_id` counts as a new part.
+   - On a multi-part draft, flat part fields return 422. Header fields (subject, validity, letter body, …) stay editable without `parts`.
 8. **Totals and approval.**
    - Per part:
      - Total Basic Amount = items + freight + deposit, as before;
@@ -475,7 +487,7 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
    - The quotation's `total_amount` is the sum of the parts' Grand Totals. Approval rules, the PO amount check and reports use this overall total.
    - A rule's category filter matches when any part has one of its sale types.
 9. **GST rows on a part.**
-   - `show_tax` decides whether the part prints its GST rows and Grand Total. It defaults to off for Outright Sale, which then prints only "Total Basic Amount of part A", with GST stated in its terms as in the formats. It defaults to on for every other sale type.
+   - `show_tax` decides whether the part prints its GST rows and Grand Total. When it is not sent, an Outright Sale part of a multi-part quotation defaults to off: it prints only "Total Basic Amount of part A", with GST stated in its terms as in the formats. Every other part, and every single-part quotation, defaults to on.
    - GST is always calculated, and the quotation summary always shows it.
 10. **Groups and numbering.**
     - Items belong to numbered groups within their part.
@@ -488,10 +500,13 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
     - Quantities print zero-padded with the unit, singular for 1 ("01 No.", "02 Nos.", "300 Mtrs.").
 12. **Part note.**
     - The note is optional free text printed under the part's totals.
-    - Presets come from Admin configuration key `quotation.part_note_presets`, seeded with the Airtalk airtime note for Rental.
+    - Presets come from `GET /quotations/part-note-presets`. It returns the Admin configuration key `quotation.part_note_presets` (`{sale type: [note, …]}`). When that key is not set, it returns the built-in Airtalk airtime note for Rental. `{equipment}` in a preset is filled in by the form.
     - The saved text is a snapshot.
 13. **Unchanged behaviour.**
     - Revisions copy every part with its snapshots.
     - Approval, send (Outlook .eml) and PO behave as before.
     - The SOR form pre-fills items from all parts, each with an optional `part` label.
-    - The F23 draft history records part changes.
+    - The F23 draft history records part changes:
+      - A quotation that has one part before and after the edit keeps the pre-Phase-5 field names (`terms`, `items`, `note`, …).
+      - Otherwise the fields are named `part_B.terms`, `part_B.items` and so on.
+      - An added or removed part is recorded as `part_C`, with its sale type and title.

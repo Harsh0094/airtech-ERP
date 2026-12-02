@@ -22,6 +22,28 @@ class QuotationItemIn(BaseModel):
     payment_terms: str | None = None
     billing_terms: str | None = None
     position: int = Field(default=1, ge=1)
+    # DD-014: group within the part (numbering 1a, 1b, 2a … when a part has several groups),
+    # HSN / SAC codes, a remark and the installation locations printed under the description.
+    group_no: int = Field(default=1, ge=1, le=26)
+    hsn_code: str | None = Field(default=None, max_length=20)
+    sac_code: str | None = Field(default=None, max_length=20)
+    remark: str | None = Field(default=None, max_length=1000)
+    locations_title: str | None = Field(default=None, max_length=200)
+    locations: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("hsn_code", "sac_code", "remark", "locations_title")
+    @classmethod
+    def _blank_is_none(cls, value):
+        value = (value or "").strip()
+        return value or None
+
+    @field_validator("locations")
+    @classmethod
+    def _clean_locations(cls, value):
+        cleaned = [str(v).strip() for v in value or [] if str(v).strip()]
+        if any(len(v) > 200 for v in cleaned):
+            raise ValueError("each location must be at most 200 characters")
+        return cleaned
 
 class DamageRow(BaseModel):
     """DD-013: one row of the rental damage-charge table."""
@@ -52,9 +74,56 @@ class ScopePreviewIn(BaseModel):
     items: list[ScopePreviewItem] = Field(default_factory=list, max_length=500)
 
 
+class QuotationGroupIn(BaseModel):
+    """DD-014: a group of items within a part. The title is shown in the form only."""
+    group_no: int = Field(ge=1, le=26)
+    title: str | None = Field(default=None, max_length=200)
+
+
+# Fields that belong to a part. On create / draft edit they are either sent flat (a
+# single-part quotation, as before Phase 5) or inside `parts`, never both.
+PART_FIELDS = ("category", "tax_percent", "freight", "security_deposit", "terms", "payment_terms",
+               "billing_terms", "scope_clauses", "items")
+
+
+class QuotationPartIn(BaseModel):
+    """DD-014: one part (Part A, Part B, …) of a quotation."""
+    # An existing part's id on a draft edit: its terms / scope snapshot are kept when
+    # `terms` / `scope_clauses` are omitted and the sale type is unchanged.
+    part_id: UUID | None = None
+    category: QuotationCategory
+    title: str | None = Field(default=None, max_length=500)
+    # Print GST rows and Grand Total under the part (default: off for Outright Sale).
+    show_tax: bool | None = None
+    note: str | None = Field(default=None, max_length=3000)
+    groups: list[QuotationGroupIn] = Field(default_factory=list, max_length=26)
+    tax_percent: Decimal = Field(default=Decimal("18"), ge=0, le=100)
+    freight: Decimal = Field(default=Decimal("0"), ge=0)
+    security_deposit: Decimal = Field(default=Decimal("0"), ge=0)
+    terms: list[str] | None = None
+    payment_terms: str | None = Field(default=None, max_length=120)
+    billing_terms: str | None = Field(default=None, max_length=120)
+    scope_clauses: list[ScopeClause | str] | None = None
+    items: list[QuotationItemIn] = Field(min_length=1)
+
+
+def _check_parts_or_flat(model, require_flat: bool):
+    if model.parts is None:
+        if require_flat:
+            missing = [f for f in ("category", "items") if getattr(model, f) is None]
+            if missing:
+                raise ValueError("Send either parts or " + " and ".join(missing))
+        return model
+    mixed = sorted(f for f in PART_FIELDS if f in model.model_fields_set)
+    if mixed:
+        raise ValueError("When parts are sent, these belong inside a part: " + ", ".join(mixed))
+    return model
+
+
 class QuotationCreate(BaseModel):
     enquiry_id: UUID
-    category: QuotationCategory
+    # Flat single-part fields (the only form before Phase 5). With `parts`, leave them out.
+    category: QuotationCategory | None = None
     subject: str = Field(min_length=1, max_length=1000)
     requirement: str | None = None
     validity_days: int = Field(default=30, ge=1, le=365)
@@ -73,7 +142,13 @@ class QuotationCreate(BaseModel):
     # DD-012: Airtech users who met the customer, and the letter body (generated when omitted).
     attendees: list[UUID] = Field(default_factory=list)
     body_text: str | None = Field(default=None, max_length=5000)
-    items: list[QuotationItemIn] = Field(min_length=1)
+    items: list[QuotationItemIn] | None = Field(default=None, min_length=1)
+    # DD-014: Part A, Part B, … (at most 8).
+    parts: list[QuotationPartIn] | None = Field(default=None, min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def _parts_or_flat(self):
+        return _check_parts_or_flat(self, require_flat=True)
 
 class QuotationDraftUpdate(BaseModel):
     subject: str | None = Field(default=None, max_length=1000)
@@ -90,6 +165,12 @@ class QuotationDraftUpdate(BaseModel):
     attendees: list[UUID] | None = None
     body_text: str | None = Field(default=None, max_length=5000)
     items: list[QuotationItemIn] | None = None
+    # DD-014: replaces every part (and its items) of the draft.
+    parts: list[QuotationPartIn] | None = Field(default=None, min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def _parts_or_flat(self):
+        return _check_parts_or_flat(self, require_flat=False)
 
 class SentConfirmation(BaseModel):
     recipient: str = Field(min_length=1, max_length=320)

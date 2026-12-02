@@ -30,6 +30,8 @@ class SorItem(BaseModel):
     quantity: Decimal = Field(gt=0)
     unit: str = "Nos"
     rate: Decimal = Field(ge=0)
+    # DD-014: the quotation part the line came from ("Part A", "Part B", …), if any.
+    part: str | None = Field(default=None, max_length=40)
 
 
 class SorCreate(BaseModel):

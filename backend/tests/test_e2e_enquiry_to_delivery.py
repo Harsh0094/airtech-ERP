@@ -811,3 +811,68 @@ def test_contact_numbers_hsn_sac_and_quotation_signature(e2e_client, e2e_databas
     assert edited["sender_mobile"] == "9999999999"
     draft = _ok(client.get(f"{API}/quotations/{quotation['quotation_id']}/email-draft", headers=sales))
     assert draft["body"].endswith("Demo Sales\nMob. No: 9999999999\nTel No. +91 22 27895038 / 39")
+
+
+def test_two_part_quotation(e2e_client, e2e_database_url):
+    """Phase 5b (DD-014): Part A Outright (two groups) + Part B Rental, per-part totals and
+    snapshots, a parts draft edit with history, approval on the overall total, and a
+    revision that copies every part. Mirrors Postman demo steps 24-25."""
+    client, run = e2e_client, uuid4().hex[:6].upper()
+    users = _setup_users(client, e2e_database_url, run.lower())
+    manager, sales = users["manager"]["headers"], users["sales"]["headers"]
+
+    enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
+        "customer_name": "Zen Atlantis", "company_name": "Zen Atlantis", "phone": "+91 98200 11111",
+        "enquiry_type": "New Client", "enquiry_category": "Rental",
+        "requirement": "Walkie-talkie, Base Station & Amplifier"}), 201)["enquiry_id"]
+    _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,
+                     json={"assigned_to_user_id": users["sales"]["id"]}))
+    outright = {"category": "Outright Sale", "title": "Outright offer for accessories",
+                "groups": [{"group_no": 1, "title": "Base Station items"}, {"group_no": 2, "title": "Amplifier items"}],
+                "items": [
+                    {"description": "Antenna for Base Station", "quantity": 1, "rate": 4200, "group_no": 1,
+                     "hsn_code": "852560111", "remark": "Cannot be reused."},
+                    {"description": "Installation charges for Amplifier", "quantity": 2, "rate": 10000,
+                     "group_no": 2, "sac_code": "998716"}]}
+    rental = {"category": "Rental", "title": "Rental offer for Walkie-talkie and Amplifier",
+              "note": "Please note that the above offer is for Rental only.", "security_deposit": 1000,
+              "items": [
+                  {"description": "Rental Charges for Walkie-talkie", "quantity": 2, "rate": 900, "duration": 12},
+                  {"description": "Rental Charges for Special Amplifier", "quantity": 2, "rate": 3000, "duration": 12,
+                   "locations": ["Basement 1 = 01 No.", "Terrace = 01 No."]}]}
+    q = _ok(client.post(f"{API}/quotations/", headers=sales, json={
+        "enquiry_id": enquiry_id, "subject": "Two-part offer", "parts": [outright, rental]}), 201)
+    qid = q["quotation_id"]
+    a, b = q["parts"]
+    assert (a["letter"], a["category"], a["show_tax"], b["letter"], b["show_tax"]) == ("A", "Outright Sale", False, "B", True)
+    assert a["item_numbers"] == ["1a.", "2a."] and b["item_numbers"] == ["01.", "02."]
+    assert float(a["total_amount"]) == 28556 and float(b["total_basic_amount"]) == 94600
+    assert float(b["total_amount"]) == 94600 + 16848
+    assert float(q["total_amount"]) == 28556 + 111448 and q["category"] == "Outright Sale"
+    assert len(b["scope_clauses"]) == 25 and a["scope_clauses"] == []  # deposit clause on the Rental part
+    assert b["items"][1]["locations"] == ["Basement 1 = 01 No.", "Terrace = 01 No."]
+    assert a["items"][0]["hsn_code"] == "852560111" and a["groups"][1]["title"] == "Amplifier items"
+    assert [i["part_letter"] for i in q["items"]] == ["A", "A", "B", "B"]
+
+    # A flat part edit is refused on a multi-part draft. A parts edit keeps the snapshots.
+    assert client.patch(f"{API}/quotations/{qid}", headers=sales, json={"freight": 10}).status_code == 422
+    edited = _ok(client.patch(f"{API}/quotations/{qid}", headers=sales, json={"parts": [
+        {"part_id": a["part_id"], **outright},
+        {"part_id": b["part_id"], **rental, "note": "Airtime is offered separately."}]}))
+    assert [p["part_id"] for p in edited["parts"]] == [a["part_id"], b["part_id"]]
+    assert edited["parts"][1]["scope_clauses"] == b["scope_clauses"] and edited["parts"][1]["terms"] == b["terms"]
+    history = _ok(client.get(f"{API}/quotations/{qid}/history", headers=sales))
+    edit = next(h for h in history if (h.get("note") or "").startswith("Draft edited"))
+    assert [c["field"] for c in edit["changes"]] == ["part_B.note"]
+
+    # Approval, send and a revision that copies both parts with their snapshots.
+    _ok(client.post(f"{API}/quotations/{qid}/status", headers=sales, json={"status": "Pending Approval"}))
+    _ok(client.post(f"{API}/quotations/{qid}/approval", headers=manager, json={"decision": "Approved"}))
+    _ok(client.post(f"{API}/quotations/{qid}/sent", headers=sales, json={"recipient": "buyer@zen.example"}))
+    revision = _ok(client.post(f"{API}/quotations/{qid}/customer-response", headers=sales, json={
+        "outcome": "Revision Requested", "revision_details": "Fewer radios"}))["revision"]
+    ra, rb = revision["parts"]
+    assert {ra["part_id"], rb["part_id"]}.isdisjoint({a["part_id"], b["part_id"]})
+    assert (ra["title"], rb["note"]) == (a["title"], "Airtime is offered separately.")
+    assert rb["scope_clauses"] == b["scope_clauses"] and rb["master_terms_snapshot"] == b["master_terms_snapshot"]
+    assert float(revision["total_amount"]) == float(q["total_amount"]) and len(revision["items"]) == 4

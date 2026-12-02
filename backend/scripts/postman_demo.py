@@ -219,6 +219,48 @@ STEPS = [
      "path": "/api/v1/products/search", "query": {"q": "DEMO-K9", "category_id": "{{handsetCategoryId}}", "limit": "10"},
      "description": "Phase 2 picker search: active products only, model-number prefix matches first. "
                     "Quotation items may then carry product_id."},
+
+    # -- 7. Multi-part quotation (DD-014): Part A Outright accessories, Part B Rental.
+    {"name": "22. My contact numbers", "as": "Sales", "method": "PATCH", "path": "/api/v1/auth/me",
+     "body": {"mobile": "8108100693", "tel": "+91 22 27895038 / 39"}, "check": {"mobile": "8108100693"},
+     "description": "Printed under the sender's name in the quotation closing block and the email signature."},
+    {"name": "23. Part note presets", "as": "Sales", "method": "GET", "path": "/api/v1/quotations/part-note-presets",
+     "description": "Notes offered under a part, by sale type (Admin configuration key quotation.part_note_presets)."},
+    {"name": "24. Create enquiry for a two-part offer", "as": "Sales Manager", "method": "POST",
+     "path": "/api/v1/enquiries/",
+     "body": {"customer_name": "Zen Atlantis", "company_name": "Zen Atlantis", "phone": "+91 98200 11111",
+              "enquiry_type": "New Client", "enquiry_category": "Rental",
+              "requirement": "Walkie-talkie, Base Station & Amplifier and its accessories"},
+     "expect": [201], "capture": {"partsEnquiryId": "enquiry_id"}},
+    {"name": "24a. Assign it to Sales", "as": "Sales Manager", "method": "PATCH",
+     "path": "/api/v1/enquiries/{enquiry_id}/assign", "path_vars": {"enquiry_id": "partsEnquiryId"},
+     "body": {"assigned_to_user_id": "{{salesUserId}}"}},
+    {"name": "25. Create two-part quotation", "as": "Sales", "method": "POST", "path": "/api/v1/quotations/",
+     "body": {"enquiry_id": "{{partsEnquiryId}}",
+              "subject": "Offer for Walkie-talkie, Base Station & Amplifier and its accessories",
+              "parts": [
+                  {"category": "Outright Sale",
+                   "title": "Outright offer for accessories of Public Mobile Radio Trunking System",
+                   "groups": [{"group_no": 1, "title": "Base Station items"},
+                              {"group_no": 2, "title": "Amplifier items"}],
+                   "items": [
+                       {"description": "Antenna for Base Station", "quantity": 1, "rate": 4200, "group_no": 1,
+                        "hsn_code": "852560111",
+                        "remark": "You need to buy these items because these items cannot be reused."},
+                       {"description": "Installation charges for Amplifier", "quantity": 2, "rate": 10000,
+                        "group_no": 2, "sac_code": "998716"}]},
+                  {"category": "Rental", "title": "Rental offer for Walkie-talkie and Amplifier",
+                   "note": "Please note that the above offer is for Rental only.",
+                   "items": [
+                       {"description": "Rental Charges for Walkie-talkie", "quantity": 2, "rate": 900,
+                        "duration": 12, "sac_code": "997316"},
+                       {"description": "Rental Charges for Special Amplifier", "quantity": 2, "rate": 3000,
+                        "duration": 12, "sac_code": "997316", "locations_title": "Locations of Amplifier:",
+                        "locations": ["Basement 1 = 01 No.", "Terrace = 01 No."]}]}]},
+     "expect": [201], "capture": {"partsQuotationId": "quotation_id"},
+     "check": {"total_amount": 139004},
+     "description": "Part A: 24200 + 18% = 28556 (prints only its Total Basic Amount). "
+                    "Part B: 93600 + 18% = 110448. The quotation total is the sum, 139004."},
 ]
 
 

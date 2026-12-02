@@ -83,6 +83,16 @@ def attendee_options(
     return service.attendee_options(db)
 
 
+@router.get('/part-note-presets')
+def part_note_presets(
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    """DD-014: preset notes printed under a part, by sale type (Admin configuration key
+    quotation.part_note_presets, else the built-in Airtalk airtime note for Rental)."""
+    return service.part_note_presets(db)
+
+
 @router.get('/approval-rules')
 def list_approval_rules(db: Session = Depends(get_db), user: dict = Depends(require_roles('Admin'))):
     return service.list_approval_rules(db)

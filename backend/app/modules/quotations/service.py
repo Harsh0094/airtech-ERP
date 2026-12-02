@@ -12,10 +12,12 @@ from app.modules.activities import outcomes as follow_up_rules
 from app.modules.activities.service import cancel_scheduled_follow_ups, schedule_follow_up
 from app.modules.auth.names import add_names
 from app.modules.auth.scoping import is_store, store_quotation_clause
+from app.modules.configuration.service import get_config_value
 from app.modules.enquiries.service import mark_enquiry_lost, sync_enquiry_status
 from app.modules.quotation_terms.engine import build_quotation_terms, snapshot_for
 from app.modules.quotations import letter
 from app.modules.quotations import scope as scope_of_work
+from app.modules.quotations import parts as quotation_parts
 
 
 Q = Decimal("0.01")
@@ -63,7 +65,9 @@ def _approval_rule_for(db, quote):
             continue
         if rule["maximum_amount"] is not None and amount > Decimal(str(rule["maximum_amount"])):
             continue
-        if categories and quote.get("category") not in categories:
+        # DD-014: a rule's sale types match when any part has one of them.
+        sale_types = {p.get("category") for p in quote.get("parts") or []} or {quote.get("category")}
+        if categories and not sale_types & set(categories):
             continue
         if customers and str(quote.get("customer_id")) not in {str(customer) for customer in customers}:
             continue
@@ -145,8 +149,65 @@ def _fetch(db, qid):
     # DD-013: older quotations stored plain strings, newer ones {text, damage_table?, table_note?}.
     h["scope_clauses"] = scope_of_work.normalize_clauses(_decode_json_value(h.get("scope_json"), []))
     h["attendees"] = [str(a) for a in (_decode_json_value(h.get("attendees"), []) or [])]
+    for item in h["items"]:
+        item["locations"] = [str(v) for v in (_decode_json_value(item.get("locations"), []) or [])]
+        item["group_no"] = int(item.get("group_no") or 1)
+
+    # DD-014: the parts, each with its own items. A quotation without part rows is one part.
+    part_rows = [
+        dict(x)
+        for x in db.execute(
+            text("SELECT * FROM quotation_parts WHERE quotation_id=:id ORDER BY position"),
+            {"id": qid},
+        ).mappings()
+    ]
+    h["parts"] = _assemble_parts(h, part_rows)
 
     return h
+
+
+def _assemble_parts(h, rows):
+    """Decode stored part rows and hand each its items (items without a known part go to
+    Part A). With no rows, the header is the single part (part_id = quotation_id, the id
+    migration 020 gives backfilled parts)."""
+    items = h.get("items") or []
+    if not rows:
+        part = quotation_parts.legacy_part(h, items)
+        part["part_id"] = str(h["quotation_id"])
+        parts = [part]
+    else:
+        parts = []
+        for row in rows:
+            position = int(row.get("position") or len(parts) + 1)
+            parts.append({
+                "part_id": str(row["part_id"]),
+                "position": position,
+                "letter": quotation_parts.letter(position),
+                "category": row.get("category"),
+                "title": row.get("title"),
+                "show_tax": bool(row.get("show_tax")) if row.get("show_tax") is not None else True,
+                "note": row.get("note"),
+                "groups": _decode_json_value(row.get("groups"), []) or [],
+                **{k: row.get(k) for k in ("tax_percent", "freight", "security_deposit")},
+                **{k: row.get(k) for k in quotation_parts.TOTAL_FIELDS},
+                "terms": _decode_json_value(row.get("terms_json"), []),
+                "payment_terms": row.get("payment_terms"),
+                "billing_terms": row.get("billing_terms"),
+                "master_terms_snapshot": _decode_json_value(row.get("master_terms_snapshot"), {}) or None,
+                "scope_clauses": scope_of_work.normalize_clauses(_decode_json_value(row.get("scope_json"), [])),
+                "scope_subtitle": row.get("scope_subtitle"),
+                "items": [],
+            })
+        by_id = {p["part_id"]: p for p in parts}
+        for item in items:
+            by_id.get(str(item.get("part_id") or ""), parts[0])["items"].append(item)
+    for part in parts:
+        part["groups"] = quotation_parts.normalize_groups(part["groups"], part["items"])
+        part["item_numbers"] = quotation_parts.item_numbers(part["items"])
+        for item, number in zip(part["items"], part["item_numbers"]):
+            item["part_letter"] = part["letter"]
+            item["sr"] = number
+    return parts
 
 
 def _last_submission(approval_history):
@@ -226,9 +287,20 @@ def _check_products(db, items):
         raise HTTPException(status_code=422, detail="Unknown product: " + ", ".join(missing))
 
 
-def _insert_items(db, qid, items):
+_ITEM_DEFAULTS = {"group_no": 1, "hsn_code": None, "sac_code": None, "remark": None,
+                  "locations_title": None, "locations": []}
+
+
+def _insert_items(db, qid, items, part_id=None):
     for n, item in enumerate(items, 1):
         d = dict(item.model_dump() if hasattr(item, "model_dump") else item)
+        for key, default in _ITEM_DEFAULTS.items():
+            if d.get(key) is None:
+                d[key] = default
+        d["locations"] = json.dumps(list(d["locations"] or []))
+        d["part_id"] = str(part_id) if part_id else None
+        # Stored rows passed through by a revision copy carry their old ids.
+        d.pop("item_id", None)
         # product_id links the line to the product master. Revision copies pass the
         # stored rows through, so the link is kept.
         d["product_id"] = str(d["product_id"]) if d.get("product_id") else None
@@ -257,7 +329,14 @@ def _insert_items(db, qid, items):
                     payment_terms,
                     billing_terms,
                     line_total,
-                    position
+                    position,
+                    part_id,
+                    group_no,
+                    hsn_code,
+                    sac_code,
+                    remark,
+                    locations_title,
+                    locations
                 )
                 VALUES (
                     :id,
@@ -274,7 +353,14 @@ def _insert_items(db, qid, items):
                     :payment_terms,
                     :billing_terms,
                     :line_total,
-                    :position
+                    :position,
+                    :part_id,
+                    :group_no,
+                    :hsn_code,
+                    :sac_code,
+                    :remark,
+                    :locations_title,
+                    CAST(:locations AS jsonb)
                 )
                 """
             ),
@@ -340,6 +426,184 @@ def get_quotation(db, qid):
     return data
 
 
+# ---------------------------------------------------------------------------
+# DD-014: parts
+# ---------------------------------------------------------------------------
+
+def _flat_spec(payload) -> dict:
+    """The single part of a request sent without `parts` (the pre-Phase-5 form)."""
+    return {
+        "part_id": None, "category": payload.category, "title": None, "show_tax": None, "note": None,
+        "groups": [], "tax_percent": payload.tax_percent, "freight": payload.freight,
+        "security_deposit": payload.security_deposit, "terms": payload.terms,
+        "payment_terms": payload.payment_terms, "billing_terms": payload.billing_terms,
+        "scope_clauses": payload.scope_clauses, "items": [i.model_dump() for i in payload.items],
+    }
+
+
+def _part_specs(parts) -> list[dict]:
+    specs = []
+    for part in parts:
+        spec = part.model_dump()
+        # Keep the clause models: normalize_clauses reads them with exclude_none.
+        spec["scope_clauses"] = part.scope_clauses
+        specs.append(spec)
+    return specs
+
+
+def _build_part(db, enquiry, spec, position, previous=None, multi=False):
+    """One part ready to store: terms snapshot (DD-011), scope (DD-013), totals and groups.
+
+    `previous` is the stored part with the same part_id on a draft edit. While its sale
+    type is unchanged, omitted terms / scope keep its snapshot. Otherwise they are built
+    from the master and the defaults, as on create."""
+    category = spec["category"]
+    items = [dict(i) for i in spec["items"]]
+    _check_products(db, items)
+    same = previous is not None and previous.get("category") == category
+    payment_terms = _clean_option(spec.get("payment_terms"))
+    billing_terms = _clean_option(spec.get("billing_terms"))
+    previous_lines = ((previous or {}).get("master_terms_snapshot") or {}).get("terms") or []
+    if same and spec.get("terms") is None:
+        terms = _clean_terms(previous.get("terms"))
+        generated = previous_lines
+    elif same:
+        terms = _clean_terms(spec["terms"])
+        generated = previous_lines
+    else:
+        generated = build_quotation_terms(db, category, payment_terms, billing_terms)
+        terms = _clean_terms(spec["terms"] if spec.get("terms") is not None else [t["text"] for t in generated])
+    snapshot = snapshot_for(terms, category, payment_terms, billing_terms, generated)
+
+    deposit = spec.get("security_deposit") or 0
+    if spec.get("scope_clauses") is not None:
+        scope = scope_of_work.normalize_clauses(spec["scope_clauses"])
+    elif same:
+        scope = list(previous.get("scope_clauses") or [])
+    else:
+        scope = scope_of_work.build_scope(db, category, scope_of_work.customer_for(enquiry), items, deposit)
+    if category == "Rental":
+        scope = scope_of_work.without_unused_deposit_clause(scope, deposit)
+    subtitle = (previous.get("scope_subtitle") if same else None) or scope_of_work.scope_subtitle(category)
+
+    if spec.get("show_tax") is not None:
+        show_tax = bool(spec["show_tax"])
+    elif same:
+        show_tax = bool(previous.get("show_tax", True))
+    else:
+        # DD-014 rule 9: only an Outright Sale part of a multi-part quotation hides its GST rows.
+        show_tax = quotation_parts.default_show_tax(category) if multi else True
+
+    return {
+        # A stored part keeps its id. Any other id sent by a client is not trusted.
+        "part_id": str(previous["part_id"]) if previous and previous.get("part_id") else str(uuid4()),
+        "position": position,
+        "letter": quotation_parts.letter(position),
+        "category": category,
+        "title": (spec.get("title") or "").strip() or None,
+        "show_tax": show_tax,
+        "note": (spec.get("note") or "").strip() or None,
+        "groups": quotation_parts.normalize_groups(spec.get("groups"), items),
+        "tax_percent": spec.get("tax_percent"),
+        "freight": spec.get("freight") or 0,
+        "security_deposit": deposit,
+        **quotation_parts.part_totals(items, spec.get("freight"), spec.get("tax_percent"), deposit),
+        "terms": terms,
+        "payment_terms": payment_terms,
+        "billing_terms": billing_terms,
+        "master_terms_snapshot": snapshot,
+        "scope_clauses": scope,
+        "scope_subtitle": subtitle,
+        "items": items,
+    }
+
+
+def _header_from_parts(parts) -> dict:
+    """Header columns: Part A's sale type, tax rate, terms and scope (read by pre-Phase-5
+    code) and the sums over all parts."""
+    first = parts[0]
+    return {
+        "category": first["category"],
+        "tax_percent": first["tax_percent"],
+        "terms": first["terms"],
+        "payment_terms": first["payment_terms"],
+        "billing_terms": first["billing_terms"],
+        "master_terms_snapshot": first["master_terms_snapshot"],
+        "scope_clauses": first["scope_clauses"],
+        "scope_subtitle": first["scope_subtitle"],
+        **quotation_parts.header_totals(parts),
+    }
+
+
+_PART_COLUMNS = ("part_id", "position", "category", "title", "show_tax", "note", "tax_percent", "freight",
+                 "security_deposit", "payment_terms", "billing_terms", "scope_subtitle")
+
+
+def _insert_parts(db, qid, parts):
+    """Store the parts and their items. Item positions run across the whole quotation."""
+    position = 0
+    for part in parts:
+        db.execute(text("""
+            INSERT INTO quotation_parts (
+                part_id, quotation_id, position, category, title, show_tax, note, groups,
+                tax_percent, freight, security_deposit, subtotal, taxable_amount, tax_amount,
+                total_basic_amount, total_amount, terms_json, payment_terms, billing_terms,
+                master_terms_snapshot, scope_json, scope_subtitle, created_at)
+            VALUES (
+                :part_id, :qid, :position, :category, :title, :show_tax, :note, CAST(:groups AS jsonb),
+                :tax_percent, :freight, :security_deposit, :subtotal, :taxable_amount, :tax_amount,
+                :total_basic_amount, :total_amount, CAST(:terms AS jsonb), :payment_terms, :billing_terms,
+                CAST(:snapshot AS jsonb), CAST(:scope AS jsonb), :scope_subtitle, CURRENT_TIMESTAMP)
+        """), {
+            "qid": str(qid),
+            **{k: part.get(k) for k in _PART_COLUMNS},
+            **{k: money(part.get(k)) for k in quotation_parts.TOTAL_FIELDS},
+            "groups": json.dumps(part.get("groups") or []),
+            "terms": _json(part.get("terms")),
+            "snapshot": json.dumps(part["master_terms_snapshot"]) if part.get("master_terms_snapshot") else None,
+            "scope": _json(part.get("scope_clauses")),
+        })
+        items = []
+        for item in quotation_parts.ordered_items(part["items"]):
+            position += 1
+            items.append({**item, "position": position})
+        _insert_items(db, qid, items, part["part_id"])
+
+
+# DD-014: notes offered under a part, by sale type. "{equipment}" is replaced in the form
+# with the part's equipment (for example "Walkie-talkie & Base Station").
+DEFAULT_PART_NOTE_PRESETS = {
+    "Rental": [
+        "Please note that the above offer is for Rental of Public Mobile Radio Trunking {equipment} only. "
+        "We hereby request you to consider the another offer of Airtime, for Public Mobile Radio Trunking "
+        "{equipment} from \u201cAirtalk Solutions and Services Private Limited\u201d.",
+    ],
+}
+PART_NOTE_PRESETS_KEY = "quotation.part_note_presets"
+
+
+def part_note_presets(db) -> dict:
+    """{sale type: [note, …]} from Admin configuration, else the built-in defaults."""
+    value = get_config_value(db, PART_NOTE_PRESETS_KEY, DEFAULT_PART_NOTE_PRESETS)
+    if not isinstance(value, dict):
+        return DEFAULT_PART_NOTE_PRESETS
+    return {str(k): [str(n) for n in v if str(n).strip()] for k, v in value.items() if isinstance(v, list)}
+
+
+def _parts_of(q) -> list[dict]:
+    """The stored parts of a fetched quotation, or its header as one part."""
+    if q.get("parts"):
+        return q["parts"]
+    part = quotation_parts.legacy_part(q, q.get("items") or [])
+    part["part_id"] = str(q.get("quotation_id") or "") or None
+    return [part]
+
+
+def _copy_parts(db, new_qid, parts):
+    """A revision copies every part with its snapshots as stored (new part ids)."""
+    _insert_parts(db, new_qid, [{**part, "part_id": str(uuid4())} for part in parts])
+
+
 def _sender(user) -> dict:
     """DD-014: the closing-block / email signature snapshot taken from a user."""
     return {
@@ -398,38 +662,17 @@ def create_quotation(db, payload, user):
         + uuid4().hex[:6].upper()
     )
 
-    items = [
-        i.model_dump()
-        for i in payload.items
-    ]
-    _check_products(db, items)
-
-    subtotal, taxable, tax, total = _totals(
-        items,
-        payload.freight,
-        payload.tax_percent,
-        payload.security_deposit,
-    )
-
-    # DD-011: terms come from the master for this sale type plus the chosen Payment and
-    # Billing options, unless the user sent an edited list. Either way the final list is
-    # snapshotted, so later master changes never alter this quotation.
-    payment_terms = _clean_option(payload.payment_terms)
-    billing_terms = _clean_option(payload.billing_terms)
-    generated = build_quotation_terms(db, payload.category, payment_terms, billing_terms)
-    terms = _clean_terms(payload.terms if payload.terms is not None else [t["text"] for t in generated])
-    snapshot = snapshot_for(terms, payload.category, payment_terms, billing_terms, generated)
-
-    # DD-013: the Scope of Work defaults to the standard rental clauses (customer inserted,
-    # damage table filtered by the equipment quoted) unless the user sent their own list.
-    # Either way it is stored as a snapshot and never regenerated from the defaults.
-    if payload.scope_clauses is None:
-        scope_clauses = scope_of_work.build_scope(db, payload.category, scope_of_work.customer_for(enquiry),
-                                                  items, payload.security_deposit)
-    else:
-        scope_clauses = scope_of_work.normalize_clauses(payload.scope_clauses)
-        if payload.category == "Rental":
-            scope_clauses = scope_of_work.without_unused_deposit_clause(scope_clauses, payload.security_deposit)
+    # DD-014: one part per entry of `parts`, or a single part from the flat fields.
+    # Per part (in _build_part):
+    # - DD-011: terms come from the master for its sale type plus the chosen Payment and
+    #   Billing options, unless the user sent an edited list. Either way the final list is
+    #   snapshotted, so later master changes never alter this quotation.
+    # - DD-013: the Scope of Work defaults to the standard rental clauses (customer inserted,
+    #   damage table filtered by the equipment quoted) unless the user sent their own list.
+    #   Either way it is stored as a snapshot and never regenerated from the defaults.
+    specs = _part_specs(payload.parts) if payload.parts is not None else [_flat_spec(payload)]
+    parts = [_build_part(db, enquiry, spec, n, multi=len(specs) > 1) for n, spec in enumerate(specs, 1)]
+    head = _header_from_parts(parts)
 
     # DD-012: the letter body is generated from the attendees unless the user sent their own text.
     attendees = letter.check_attendees(db, payload.attendees)
@@ -559,28 +802,26 @@ def create_quotation(db, payload, user):
             "billing_address": enquiry.get("address"),
             "site_name": enquiry.get("site_name"),
             "site_address": enquiry.get("site_address"),
-            "category": payload.category,
+            "category": head["category"],
             "subject": payload.subject,
             "requirement": payload.requirement,
             "validity": payload.validity_days,
-            "tax_percent": payload.tax_percent,
+            "tax_percent": head["tax_percent"],
             "tax_type": payload.tax_type,
-            "freight": payload.freight,
-            "deposit": payload.security_deposit,
+            "freight": head["freight"],
+            "deposit": head["security_deposit"],
             "discount": 0,
-            "subtotal": subtotal,
-            "basic": money(
-                taxable + money(payload.security_deposit)
-            ),
-            "taxable": taxable,
-            "tax": tax,
-            "total": total,
-            "terms": _json(terms),
-            "payment_terms": payment_terms,
-            "billing_terms": billing_terms,
-            "snapshot": json.dumps(snapshot),
-            "scope": _json(scope_clauses),
-            "scope_subtitle": scope_of_work.scope_subtitle(payload.category),
+            "subtotal": head["subtotal"],
+            "basic": head["total_basic_amount"],
+            "taxable": head["taxable_amount"],
+            "tax": head["tax_amount"],
+            "total": head["total_amount"],
+            "terms": _json(head["terms"]),
+            "payment_terms": head["payment_terms"],
+            "billing_terms": head["billing_terms"],
+            "snapshot": json.dumps(head["master_terms_snapshot"]),
+            "scope": _json(head["scope_clauses"]),
+            "scope_subtitle": head["scope_subtitle"],
             "attendees": json.dumps(attendees),
             "body_text": body_text,
             **_sender(user),
@@ -593,7 +834,7 @@ def create_quotation(db, payload, user):
         },
     )
 
-    _insert_items(db, qid, items)
+    _insert_parts(db, qid, parts)
 
     _history(
         db,
@@ -679,7 +920,14 @@ _TRACKED_FIELDS = ("subject", "requirement", "validity_days", "tax_percent", "ta
                    "security_deposit", "payment_terms", "billing_terms", "terms", "scope_clauses",
                    "attendees", "body_text")
 _TRACKED_TOTALS = (("subtotal", 0), ("taxable_amount", 1), ("tax_amount", 2), ("total_amount", 3))
-_ITEM_KEYS = ("description", "product_id", "quantity", "unit", "rate", "rate_unit", "duration")
+_ITEM_KEYS = ("description", "product_id", "quantity", "unit", "rate", "rate_unit", "duration",
+              "group_no", "hsn_code", "sac_code", "remark", "locations_title", "locations")
+# DD-014: part values recorded by F23 (besides its items).
+_PART_KEYS = ("category", "title", "show_tax", "note", "groups", "tax_percent", "freight", "security_deposit",
+              "payment_terms", "billing_terms", "terms", "scope_clauses")
+# Request fields that change a part (the flat single-part form of PART_FIELDS).
+_PART_LEVEL = ("tax_percent", "freight", "security_deposit", "terms", "payment_terms", "billing_terms",
+               "scope_clauses")
 
 
 def _clean_option(value):
@@ -708,7 +956,35 @@ def _plain_value(value):
 
 
 def _item_summary(items):
-    return [{k: _plain_value(i.get(k)) for k in _ITEM_KEYS} for i in items or []]
+    return [{k: _plain_value(i.get(k) if i.get(k) is not None else _ITEM_DEFAULTS.get(k)) for k in _ITEM_KEYS}
+            for i in items or []]
+
+
+def _part_summary(part):
+    out = {k: _plain_value(part.get(k)) for k in _PART_KEYS}
+    out["show_tax"] = bool(part.get("show_tax", True))
+    out["items"] = _item_summary(part.get("items"))
+    return out
+
+
+def _parts_changes(old_parts, new_parts):
+    """F23 for parts (DD-014). A single-part quotation that stays single-part records the
+    same field names as before Phase 5 ("terms", "items", …). Otherwise fields are named
+    "part_B.terms", and an added / removed part is "part_C" with its sale type and title."""
+    changes = []
+    single = len(old_parts) == 1 and len(new_parts) == 1
+    for n in range(max(len(old_parts), len(new_parts))):
+        tag = f"part_{quotation_parts.letter(n + 1)}"
+        before = _part_summary(old_parts[n]) if n < len(old_parts) else None
+        after = _part_summary(new_parts[n]) if n < len(new_parts) else None
+        if before is None or after is None:
+            brief = lambda s: None if s is None else {"category": s["category"], "title": s["title"]}  # noqa: E731
+            changes.append({"field": tag, "old": brief(before), "new": brief(after)})
+            continue
+        for key, value in after.items():
+            if before[key] != value:
+                changes.append({"field": key if single else f"{tag}.{key}", "old": before[key], "new": value})
+    return changes
 
 
 def _draft_changes(old, data, items, new_totals):
@@ -730,6 +1006,86 @@ def _draft_changes(old, data, items, new_totals):
     return changes
 
 
+_HEADER_ONLY = ("subject", "requirement", "validity_days", "tax_type", "attendees", "body_text")
+
+
+def _update_draft_parts(db, qid, old, payload, user):
+    """DD-014: a draft edit that sends `parts` replaces every part and its items. Parts
+    sent with their stored part_id keep their terms / scope snapshot when those are
+    omitted and the sale type is unchanged."""
+    data = {k: v for k, v in payload.model_dump(exclude_unset=True).items() if k != "parts"}
+    unknown = sorted(k for k in data if k not in _HEADER_ONLY)
+    if unknown:
+        raise HTTPException(status_code=422, detail="Unsupported field: " + ", ".join(unknown))
+    if "attendees" in data:
+        data["attendees"] = letter.check_attendees(db, data["attendees"])
+    if "body_text" in data:
+        data["body_text"] = (data["body_text"] or "").strip() or None
+
+    enquiry = _enquiry_row(db, old["enquiry_id"])
+    specs = _part_specs(payload.parts)
+    stored = {str(p["part_id"]): p for p in _parts_of(old) if p.get("part_id")}
+    parts, used = [], set()
+    for n, spec in enumerate(specs, 1):
+        key = str(spec.get("part_id") or "")
+        previous = stored.get(key) if key not in used else None
+        used.add(key)
+        parts.append(_build_part(db, enquiry, spec, n, previous, multi=len(specs) > 1))
+    head = _header_from_parts(parts)
+
+    changes = []
+    for field in _HEADER_ONLY:
+        if field in data:
+            before, after = _plain_value(old.get(field)), _plain_value(data[field])
+            if before != after:
+                changes.append({"field": field, "old": before, "new": after})
+    changes += _parts_changes(_parts_of(old), parts)
+    for field, _ in _TRACKED_TOTALS:
+        before, after = _plain_value(old.get(field)), _plain_value(head[field])
+        if before != after:
+            changes.append({"field": field, "old": before, "new": after})
+
+    sets, params = [], {"id": qid}
+    for key, value in data.items():
+        column, is_json = _DRAFT_COLUMNS[key]
+        sets.append(f"{column}=CAST(:v_{column} AS jsonb)" if is_json else f"{column}=:v_{column}")
+        params[f"v_{column}"] = _json(value) if is_json else value
+    if "validity_days" in data:
+        sets.append("valid_until=CAST(quotation_date + (:v_validity_days * INTERVAL '1 day') AS date)")
+    if sets:
+        db.execute(text("UPDATE quotations SET " + ", ".join(sets) + ",updated_at=CURRENT_TIMESTAMP "
+                        "WHERE quotation_id=:id"), params)
+
+    db.execute(text("DELETE FROM quotation_items WHERE quotation_id=:id"), {"id": qid})
+    db.execute(text("DELETE FROM quotation_parts WHERE quotation_id=:id"), {"id": qid})
+    _insert_parts(db, qid, parts)
+
+    db.execute(text("""
+        UPDATE quotations SET
+            category=:category, tax_percent=:tax_percent, freight=:freight,
+            security_deposit=:security_deposit, terms_json=CAST(:terms AS jsonb),
+            payment_terms=:payment_terms, billing_terms=:billing_terms,
+            master_terms_snapshot=CAST(:snapshot AS jsonb), scope_json=CAST(:scope AS jsonb),
+            scope_subtitle=:scope_subtitle, subtotal=:subtotal, total_basic_amount=:total_basic_amount,
+            taxable_amount=:taxable_amount, tax_amount=:tax_amount, total_amount=:total_amount,"""
+        + _REFRESH_SENDER + """
+            updated_at=CURRENT_TIMESTAMP
+        WHERE quotation_id=:id"""), {
+        "id": qid,
+        **{k: head[k] for k in ("category", "tax_percent", "freight", "security_deposit", "payment_terms",
+                                "billing_terms", "scope_subtitle", *quotation_parts.TOTAL_FIELDS)},
+        "terms": _json(head["terms"]),
+        "snapshot": json.dumps(head["master_terms_snapshot"]) if head.get("master_terms_snapshot") else None,
+        "scope": _json(head["scope_clauses"]),
+    })
+
+    if changes:
+        _history(db, qid, "Draft", "Draft", user,
+                 "Draft edited: " + ", ".join(c["field"] for c in changes), changes)
+    db.commit()
+    return get_quotation(db, qid)
+
+
 def update_draft(db, qid, payload, user):
     # The only in-place edit. DD-004 relies on it staying Draft-only: commercial
     # changes to a sent quotation must be made through a revision.
@@ -746,8 +1102,18 @@ def update_draft(db, qid, payload, user):
             detail="Only the latest revision can be edited",
         )
 
+    if payload.parts is not None:
+        return _update_draft_parts(db, qid, old, payload, user)
+
     data = payload.model_dump(exclude_unset=True)
+    data.pop("parts", None)
     items = data.pop("items", None)
+    part_changed = items is not None or any(key in data for key in _PART_LEVEL)
+    if part_changed and len(_parts_of(old)) > 1:
+        raise HTTPException(
+            status_code=422,
+            detail="This quotation has several parts: send them in `parts`",
+        )
     if items is not None:
         # Items are replaced as a whole, so every item needs all its fields with their defaults
         # (exclude_unset above would drop, for example, an unsent product_code).
@@ -781,18 +1147,23 @@ def update_draft(db, qid, payload, user):
         if "scope_clauses" in data or kept != current:
             data["scope_clauses"] = kept
 
-    # New totals from the merged draft (same rule as create).
+    # New totals from the merged draft (same rule as create). A header-only edit keeps the
+    # stored totals: with several parts they are sums the header alone cannot recompute.
     merged = {**old, **data}
-    new_totals = _totals(
-        items if items is not None else old["items"],
-        merged["freight"],
-        merged["tax_percent"],
-        merged["security_deposit"],
-    )
+    if part_changed:
+        new_totals = _totals(
+            items if items is not None else old["items"],
+            merged["freight"],
+            merged["tax_percent"],
+            merged["security_deposit"],
+        )
+    else:
+        new_totals = tuple(money(old.get(k)) for k in ("subtotal", "taxable_amount", "tax_amount", "total_amount"))
     changes = _draft_changes(old, data, items, new_totals)
 
     sets = []
     params = {"id": qid}
+    snapshot = old.get("master_terms_snapshot")
     if {"terms", "payment_terms", "billing_terms"} & data.keys():
         # DD-011: the snapshot always mirrors the saved terms. Line sources are kept
         # from the previous snapshot. The master is not read here.
@@ -813,16 +1184,22 @@ def update_draft(db, qid, payload, user):
         # Same rule as create: valid until the quotation date plus the validity period.
         sets.append("valid_until=CAST(quotation_date + (:v_validity_days * INTERVAL '1 day') AS date)")
 
-    if items is not None:
-        db.execute(
-            text(
-                "DELETE FROM quotation_items "
-                "WHERE quotation_id=:id"
-            ),
-            {"id": qid},
-        )
-
-        _insert_items(db, qid, items)
+    if part_changed:
+        # DD-014: the single part is rewritten from the merged draft (same values as the header).
+        part = dict(_parts_of(old)[0])
+        part_items = items if items is not None else part["items"]
+        part.update({
+            "tax_percent": merged["tax_percent"], "freight": merged["freight"],
+            "security_deposit": merged["security_deposit"], "terms": _clean_terms(merged.get("terms")),
+            "payment_terms": merged.get("payment_terms"), "billing_terms": merged.get("billing_terms"),
+            "master_terms_snapshot": snapshot, "scope_clauses": merged.get("scope_clauses") or [],
+            "groups": quotation_parts.normalize_groups(part.get("groups"), part_items), "items": part_items,
+            **quotation_parts.part_totals(part_items, merged["freight"], merged["tax_percent"],
+                                          merged["security_deposit"]),
+        })
+        db.execute(text("DELETE FROM quotation_items WHERE quotation_id=:id"), {"id": qid})
+        db.execute(text("DELETE FROM quotation_parts WHERE quotation_id=:id"), {"id": qid})
+        _insert_parts(db, qid, [part])
 
     if sets:
         db.execute(
@@ -858,7 +1235,7 @@ def update_draft(db, qid, payload, user):
             "s": subtotal,
             "basic": money(
                 taxable + money(merged["security_deposit"])
-            ),
+            ) if part_changed else money(old.get("total_basic_amount") or taxable + money(merged.get("security_deposit"))),
             "b": taxable,
             "t": tax,
             "tot": total,
@@ -1290,7 +1667,8 @@ def create_revision(db, qid, user, revision_reason=None, *, commit=True, allow_w
         },
     )
 
-    _insert_items(db, new_id, q["items"])
+    # DD-014: every part is copied with its terms / scope snapshot and items as stored.
+    _copy_parts(db, new_id, _parts_of(q))
 
     _history(
         db,
