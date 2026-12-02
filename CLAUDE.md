@@ -71,6 +71,7 @@ npm install
 npm run dev      # http://localhost:5173, calls the API at VITE_API_BASE_URL (default http://127.0.0.1:8000/api/v1)
 npm run build    # tsc -b type-check + production build; run it after every frontend change
 npm run lint     # oxlint
+npm test         # node --test tests/*.test.ts (Node strips the TS types; tests import src/lib directly)
 ```
 
 - **API calls.** All calls go through `apiFetch` in `src/api/client.ts`, with one typed module per feature in `src/api/`. Response and request shapes live in `src/api/types.ts`. When a backend schema or response changes, update the matching type.

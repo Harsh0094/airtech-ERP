@@ -145,18 +145,31 @@ export function productLabel(p: Pick<Product, 'brand' | 'model_number'>) {
   return [p.brand, p.model_number].filter(Boolean).join(' ')
 }
 
-/** "brand model — name", or just the name when it already names the model. */
+/** Lower-case letters and digits only: "R7 FKP IS (350MHz)" and "R7 FKP IS 350MHz" compare equal. */
+const squash = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
+/**
+ * The line description for a picked product. Brand and model are never repeated:
+ * the name alone when it already names the model (or is part of "brand model"),
+ * otherwise "brand model — name".
+ */
 export function productDescription(p: Pick<Product, 'brand' | 'model_number' | 'name'>) {
-  const model = p.model_number ?? ''
-  if (model && p.name.toLowerCase().includes(model.toLowerCase())) return p.name
+  const name = (p.name ?? '').trim()
   const label = productLabel(p)
-  return label && p.name ? `${label} — ${p.name}` : label || p.name
+  const model = squash(p.model_number)
+  const n = squash(name)
+  if (n && model && n.includes(model)) return name
+  if (n && squash(label).includes(n)) return label
+  return label && name ? `${label} — ${name}` : label || name
 }
 
 const rentalUnit = (p: PickedProduct, saleType: QuotationCategory | '') =>
   saleType === 'Rental' && p.rental_period_unit ? `per ${p.rental_period_unit}` : ''
 
-/** Fill a row from a picked product. Quantity and duration are left as typed. */
+/** Outright Sale has no duration: it is hidden on the form and fixed at 1. */
+export const usesDuration = (saleType: QuotationCategory | '') => saleType !== 'Outright Sale'
+
+/** Fill a row from a picked product. Quantity (and duration, where used) are left as typed. */
 export function applyProduct(row: ItemRow, p: Product, saleType: QuotationCategory | ''): ItemRow {
   const picked: PickedProduct = {
     sale_price: p.sale_price,
@@ -177,13 +190,18 @@ export function applyProduct(row: ItemRow, p: Product, saleType: QuotationCatego
     unit: p.unit || 'Nos',
     rate: rate === null ? '' : String(rate),
     rate_unit: rentalUnit(picked, saleType),
+    duration: usesDuration(saleType) ? row.duration : '1',
     rateOverridden: false,
   }
 }
 
-/** After a Sale type change: re-price product rows whose rate the user has not typed. */
+/**
+ * After a Sale type change: re-price product rows whose rate the user has not typed.
+ * Outright Sale also resets every duration to 1, since the field is hidden.
+ */
 export function repriceRows(rows: ItemRow[], saleType: QuotationCategory | ''): ItemRow[] {
-  return rows.map((r) => {
+  return rows.map((row) => {
+    const r = usesDuration(saleType) ? row : { ...row, duration: '1' }
     if (!r.product || r.rateOverridden) return r
     const rate = productRate(r.product, saleType)
     return { ...r, rate: rate === null ? '' : String(rate), rate_unit: rentalUnit(r.product, saleType) }

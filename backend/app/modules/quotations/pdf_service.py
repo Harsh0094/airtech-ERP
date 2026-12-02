@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from pathlib import Path
 
 from app.modules.quotations.service import get_quotation as _get_quote
-from app.modules.quotations.letter import paragraphs
+from app.modules.quotations.letter import clean_requirement, paragraphs
 from app.db.session import SessionLocal
 
 # Compatible helpers expected by the preserved original PDF renderer.
@@ -41,7 +41,7 @@ def _prepare_scope(payload, category):
 
 def build_offer_wording(quotation):
     subject=str(quotation.get('subject') or 'Quotation for '+str(quotation.get('category') or 'products/services'))
-    req=str(quotation.get('requirement_text') or quotation.get('requirement') or '')
+    req=clean_requirement(str(quotation.get('requirement_text') or quotation.get('requirement') or ''))
     return subject,req
 
 # The supplied renderer is retained in its original style/structure. The only

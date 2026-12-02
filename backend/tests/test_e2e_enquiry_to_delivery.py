@@ -677,8 +677,8 @@ def test_sales_picks_products_into_a_quotation(e2e_client, e2e_database_url):
         "enquiry_id": enquiry_id, "category": "Rental", "subject": "10 radios on rent",
         "items": [
             {"description": priced["name"], "product_id": priced["product_id"],
-             "product_code": priced["product_code"], "quantity": 10, "rate": 900, "duration": 12},
-            {"description": "Installation (free text)", "quantity": 1, "rate": 5000},
+             "product_code": priced["product_code"], "quantity": 10, "rate": 900, "duration": 12, "position": 1},
+            {"description": "Installation (free text)", "quantity": 1, "rate": 5000, "position": 2},
         ]}), 201)
     items = sorted(quotation["items"], key=lambda i: i["position"])
     assert [i["product_id"] for i in items] == [priced["product_id"], None]

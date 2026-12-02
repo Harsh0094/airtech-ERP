@@ -170,7 +170,7 @@ def outlook_draft(
         recipient='; '.join(to)[:320], channel='Email', follow_up_at=payload.follow_up_at,
         notes='Outlook draft generated'), user)
     eml = letter.build_eml(to, cc, payload.subject, letter.text_to_html(payload.body),
-                           pdf_bytes, q['quotation_number'])
+                           pdf_bytes, q['quotation_number'], text_body=payload.body)
     filename = letter.attachment_name(q['quotation_number'], 'eml')
     return Response(eml, media_type='message/rfc822',
                     headers={'Content-Disposition': f'attachment; filename="{filename}"',

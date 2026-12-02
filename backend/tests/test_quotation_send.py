@@ -344,3 +344,105 @@ def test_migration_018_only_adds_columns():
     sql = (Path(__file__).resolve().parents[1] / "migrations" / "018_quotation_body.sql").read_text(encoding="utf-8")
     assert "ADD COLUMN IF NOT EXISTS attendees" in sql and "ADD COLUMN IF NOT EXISTS body_text" in sql
     assert "DROP" not in sql.upper()
+
+
+# ---------------------------------------------------------------------------
+# Phase 4b: requirement full stop, CRLF .eml, rental PDF table
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("requirement", ["20 radios.", "20 radios..", "20 radios. ", " 20 radios .\n"])
+def test_letter_body_strips_trailing_full_stop_from_requirement(requirement):
+    body = letter.build_body_text("Mr. Joshi", [], requirement)
+    assert "regarding your requirement of 20 radios. We have pleasure" in body
+    assert ".." not in body
+
+
+@pytest.mark.parametrize("requirement", ["20 radios.", "20 radios..", "20 radios. "])
+def test_email_body_strips_trailing_full_stop_from_requirement(requirement):
+    body = letter.default_email_body("Mr. Joshi", ["Ravi Kumar"], requirement, "Asha")
+    assert "your discussion with Ravi Kumar, regarding your requirement of 20 radios.\n\n" in body
+    assert ".." not in body
+
+
+def test_requirement_inner_full_stops_are_kept():
+    assert letter.clean_requirement("Motorola R7 v1.2 radios.") == "Motorola R7 v1.2 radios"
+    assert letter.clean_requirement(None) == ""
+
+
+# A body long enough that quoted-printable would have wrapped it with soft line breaks.
+LONG_BODY = ("Dear Vikram,\n\nGreetings from Airtech Solutions.\n\n"
+             + "This is with reference to your discussion with Ravi Kumar, regarding your requirement of "
+             + "Motorola R7 FKP IS 350MHz radios for the StarLine Events annual show. " * 3
+             + "\n\nWith Regards,\nAirtech Solutions India Private Limited.")
+
+
+def _long_eml():
+    html = letter.text_to_html(LONG_BODY)
+    return html, letter.build_eml(["vikram@example.com"], [], "Quotation for radios", html, PDF,
+                                  "QT-202612-82E976", text_body=LONG_BODY)
+
+
+def test_eml_uses_crlf_line_endings_only():
+    _, eml = _long_eml()
+    assert b"\r\n" in eml
+    assert b"\n" not in eml.replace(b"\r\n", b"")
+    assert b"\r" not in eml.replace(b"\r\n", b"")
+
+
+def test_eml_html_part_is_base64_and_decodes_to_exact_body():
+    html, eml = _long_eml()
+    part = _parse(eml).get_body(preferencelist=("html",))
+    assert part["Content-Transfer-Encoding"] == "base64"
+    assert part.get_payload(decode=True).decode("utf-8") == html
+    assert "quoted-printable" not in eml.decode("ascii").lower()
+
+
+def test_eml_plain_part_is_the_body_text():
+    _, eml = _long_eml()
+    part = _parse(eml).get_body(preferencelist=("plain",))
+    plain = part.get_payload(decode=True).decode("utf-8")
+    assert plain.replace("\r\n", "\n") == LONG_BODY
+    assert "HTML-capable" not in plain
+
+
+def test_eml_pdf_attachment_bytes_are_unchanged():
+    pdf = bytes(range(256)) * 50 + b"\r\n\n\r%%EOF"
+    msg = _parse(letter.build_eml(["a@b.test"], [], "S", "<p>x</p>", pdf, "QT-1", text_body="x"))
+    (attachment,) = list(msg.iter_attachments())
+    assert attachment.get_payload(decode=True) == pdf
+
+
+def test_outlook_draft_plain_part_is_request_body(client_as, fake_db, monkeypatch, pdf_calls):
+    monkeypatch.setattr(quotation_service, "get_quotation", lambda d, qid: _quote())
+    response = client_as("Sales Manager").post(f"{API}/quotations/{QID}/outlook-draft", json=DRAFT_REQUEST)
+    assert response.status_code == 200, response.text
+    assert b"\n" not in response.content.replace(b"\r\n", b"")
+    plain = _parse(response.content).get_body(preferencelist=("plain",)).get_payload(decode=True).decode()
+    assert plain.replace("\r\n", "\n") == DRAFT_REQUEST["body"]
+
+
+def _render_items_table(category, items):
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
+    folder = Path(quotation_service.__file__).with_name("templates")
+    env = Environment(loader=FileSystemLoader(str(folder)), autoescape=select_autoescape(["html"]))
+    part = {"title": "Offer", "category": category, "groups": [{"items": items}], "subtotal": "1,000.00",
+            "total_basic_amount": "1,000.00", "taxable_amount": "1,000.00", "tax_amount": "180.00",
+            "total": "1,180.00", "tax_type": "CGST/SGST", "tax_percent": "18", "freight": 0,
+            "security_deposit": 0, "terms_html": ""}
+    return env.get_template("quotation.html").render(
+        parts=[part], body_paragraphs=[], master_terms_snapshot=[], customer_company="StarLine Events",
+        customer_name="", category=category)
+
+
+def test_rental_pdf_table_labels_and_months_cell():
+    html = _render_items_table("Rental", [{
+        "description": "Motorola R7", "quantity": 2, "unit": "Nos", "rate": "500.00",
+        "rate_unit": "per month", "duration": 1, "duration_display": "1", "line_total": "1,000.00"}])
+    table = html[html.index('class="items-table'):]
+    head = table[table.index("<thead>"):table.index("</thead>")]
+    assert "Amount</th>" in head and "Per Year" not in head
+    assert "No. of<br>Months" in head
+    body = html[html.index('<tbody class="items">'):]
+    months_cell = body.split('<td class="center">')[3].split("</td>")[0]
+    assert months_cell.strip() == "1"
+    assert "per month" not in body.split("</tbody>")[0]

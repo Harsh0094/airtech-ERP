@@ -264,7 +264,7 @@
                     <th>Basic Rate<br>Per Month /<br>Per Unit</th>
                     <th>Qty.</th>
                     <th>No. of<br>Months</th>
-                    <th>Amount<br>Per Year</th>
+                    <th>Amount</th>
                   {% else %}
                     <th>Required Quantity</th>
                     <th>Unit Rate</th>
@@ -333,7 +333,7 @@
                       {% if show_duration %}
                         <td class="center">
                           {% if is_rental_part %}
-                            {{ item.duration_display }} {{ item.rate_unit }}
+                            {{ item.duration_display }}
                           {% else %}
                             {{ item.duration_display }} {{ item.rate_unit }}
                           {% endif %}

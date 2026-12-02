@@ -1,7 +1,6 @@
 // Small shared UI primitives styled with Tailwind.
 import {
   useEffect,
-  type ButtonHTMLAttributes,
   type ComponentProps,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -30,7 +29,7 @@ export function Button({
   children,
   disabled,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md'; loading?: boolean }) {
+}: ComponentProps<'button'> & { variant?: Variant; size?: 'sm' | 'md'; loading?: boolean }) {
   return (
     <button
       type="button"

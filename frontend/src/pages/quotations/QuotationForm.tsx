@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { ApiError } from '../../api/client'
 import { QUOTATION_CATEGORIES, TAX_TYPES, type QuotationCategory, type TaxType, type TermType } from '../../api/constants'
 import { productsApi } from '../../api/products'
@@ -16,6 +16,7 @@ import {
   productRate,
   repriceRows,
   unlinkProduct,
+  usesDuration,
   type ItemRow,
   type QuotationFormValues,
 } from '../../lib/quotationForm'
@@ -65,6 +66,26 @@ export function QuotationForm({
 
   const replaceRow = (index: number, row: ItemRow) =>
     setV((current) => ({ ...current, items: current.items.map((r, i) => (i === index ? row : r)) }))
+
+  // ---- Item keyboard flow (Phase 4b) ----------------------------------------------------
+  // The end of a row tabs to the next row's category, or to "+ Add item" on the last row.
+  const categoryInputs = useRef<(HTMLInputElement | null)[]>([])
+  const addItemButton = useRef<HTMLButtonElement>(null)
+  const focusRow = useRef<number | null>(null)
+  useEffect(() => {
+    if (focusRow.current === null) return
+    categoryInputs.current[focusRow.current]?.focus()
+    focusRow.current = null
+  }, [v.items.length])
+  const nextRow = (index: number) => {
+    const next = categoryInputs.current[index + 1]
+    if (next) next.focus()
+    else addItemButton.current?.focus()
+  }
+  const addItem = () => {
+    focusRow.current = v.items.length
+    set('items', [...v.items, emptyItem()])
+  }
 
   const changeSaleType = (saleType: QuotationCategory) => {
     setV((current) => ({ ...current, category: saleType, items: repriceRows(current.items, saleType) }))
@@ -259,7 +280,7 @@ export function QuotationForm({
       <Card
         title="Items"
         actions={
-          <Button size="sm" variant="secondary" onClick={() => set('items', [...v.items, emptyItem()])}>
+          <Button ref={addItemButton} size="sm" variant="secondary" onClick={addItem}>
             + Add item
           </Button>
         }
@@ -271,7 +292,7 @@ export function QuotationForm({
             <span className="col-span-1">Qty</span>
             <span className="col-span-2">Rate (₹)</span>
             <span className="col-span-1">Unit</span>
-            <span className="col-span-1">Duration</span>
+            <span className="col-span-1">{usesDuration(v.category) ? 'Duration' : ''}</span>
             <span className="col-span-2 text-right">Line total</span>
           </div>
           {v.items.map((row, i) => (
@@ -283,11 +304,16 @@ export function QuotationForm({
               canRemove={v.items.length > 1}
               onChange={(next) => replaceRow(i, next)}
               onRemove={() => set('items', v.items.filter((_, j) => j !== i))}
+              categoryRef={(el) => {
+                categoryInputs.current[i] = el
+              }}
+              onNextRow={() => nextRow(i)}
             />
           ))}
           <p className="text-xs text-slate-500">
             Pick a category and product with the keyboard (type, ↑/↓, Enter), or leave Product empty and type a free-text
-            description.
+            description. After a product, Tab goes Qty → {usesDuration(v.category) ? 'Duration → ' : ''}next row (Rate
+            first when the price is missing).
           </p>
         </div>
 
@@ -440,6 +466,8 @@ function ItemEditor({
   canRemove,
   onChange,
   onRemove,
+  categoryRef,
+  onNextRow,
 }: {
   row: ItemRow
   saleType: QuotationCategory | ''
@@ -447,18 +475,47 @@ function ItemEditor({
   canRemove: boolean
   onChange: (row: ItemRow) => void
   onRemove: () => void
+  categoryRef: (el: HTMLInputElement | null) => void
+  onNextRow: () => void
 }) {
   const productRef = useRef<HTMLInputElement>(null)
   const qtyRef = useRef<HTMLInputElement>(null)
   const rateRef = useRef<HTMLInputElement>(null)
+  const durationRef = useRef<HTMLInputElement>(null)
+  const descriptionRef = useRef<HTMLInputElement>(null)
+  // True while the row is in the "price missing" flow: Rate first, then Qty.
+  const rateFirst = useRef(false)
   const field = (key: keyof ItemRow) => (ev: { target: { value: string } }) => onChange({ ...row, [key]: ev.target.value })
+  const hasDuration = usesDuration(saleType)
 
   function pickProduct(product: Product) {
     const next = applyProduct(row, product, saleType)
     onChange(next)
     // DD-010: a missing price is never filled in, so send the user to the rate.
-    const target = next.rate === '' ? rateRef : qtyRef
+    rateFirst.current = next.rate === ''
+    const target = rateFirst.current ? rateRef : qtyRef
     requestAnimationFrame(() => target.current?.focus())
+  }
+
+  // Phase 4b Tab order: [Rate →] Qty → Duration (not for Outright Sale) → next row.
+  // A free-text line also visits an empty Rate and the Description. Unit is click-only.
+  const afterRow = () => {
+    if (!row.description.trim()) descriptionRef.current?.focus()
+    else onNextRow()
+  }
+  const afterQty = () => {
+    if (hasDuration) durationRef.current?.focus()
+    else afterRow()
+  }
+  function tabFrom(ev: KeyboardEvent<HTMLInputElement>, from: 'quantity' | 'rate' | 'duration') {
+    if (ev.key !== 'Tab' || ev.shiftKey) return
+    ev.preventDefault()
+    if (from === 'duration') afterRow()
+    else if (from === 'quantity' && row.rate === '' && !rateFirst.current) rateRef.current?.focus()
+    else if (from === 'rate' && rateFirst.current) {
+      rateFirst.current = false
+      qtyRef.current?.focus()
+    } else afterQty()
   }
 
   const master = row.product ? productRate(row.product, saleType) : null
@@ -471,6 +528,7 @@ function ItemEditor({
         <div className="col-span-2">
           <CategoryPicker
             categories={categories}
+            inputRef={categoryRef}
             value={row.category_id}
             onSelect={(c) => {
               onChange({ ...row, category_id: c.category_id })
@@ -508,6 +566,7 @@ function ItemEditor({
           step="any"
           value={row.quantity}
           onChange={field('quantity')}
+          onKeyDown={(ev) => tabFrom(ev, 'quantity')}
           aria-label="Quantity"
           required
         />
@@ -519,6 +578,7 @@ function ItemEditor({
             step="0.01"
             value={row.rate}
             onChange={(ev) => onChange({ ...row, rate: ev.target.value, rateOverridden: row.product !== null })}
+            onKeyDown={(ev) => tabFrom(ev, 'rate')}
             aria-label="Rate"
             required
           />
@@ -528,17 +588,23 @@ function ItemEditor({
           {overridden && <span className="mt-0.5 block text-xs text-slate-500">Master price {formatMoney(master)}</span>}
           {row.rate_unit && <span className="mt-0.5 block text-xs text-slate-500">{row.rate_unit}</span>}
         </div>
-        <Input className="col-span-1 px-2" value={row.unit} onChange={field('unit')} aria-label="Unit" />
-        <Input
-          className="col-span-1 px-2"
-          type="number"
-          min="0"
-          step="any"
-          value={row.duration}
-          onChange={field('duration')}
-          aria-label="Duration"
-          title="Months/periods for rental or AMC; 1 for outright sale"
-        />
+        <Input className="col-span-1 px-2" value={row.unit} onChange={field('unit')} aria-label="Unit" tabIndex={-1} />
+        {hasDuration ? (
+          <Input
+            ref={durationRef}
+            className="col-span-1 px-2"
+            type="number"
+            min="0"
+            step="any"
+            value={row.duration}
+            onChange={field('duration')}
+            onKeyDown={(ev) => tabFrom(ev, 'duration')}
+            aria-label="Duration"
+            title="Months/periods for rental or AMC"
+          />
+        ) : (
+          <span className="col-span-1" />
+        )}
         <div className="col-span-2 flex items-center justify-end gap-2 pt-2">
           <span className="text-sm tabular-nums text-slate-900">{formatMoney(lineTotal(row))}</span>
           <button
@@ -556,6 +622,7 @@ function ItemEditor({
         <Input
           className="col-span-9"
           value={row.description}
+          ref={descriptionRef}
           onChange={field('description')}
           placeholder="Description"
           aria-label="Description"

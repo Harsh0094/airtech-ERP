@@ -3,6 +3,7 @@
 Pure helpers: the letter body printed on the quotation, the default email text and the
 .eml draft. The ERP never sends mail itself; Outlook opens the .eml as an unsent draft.
 """
+from email import policy
 from email.message import EmailMessage
 from html import escape
 
@@ -22,11 +23,16 @@ def join_names(names):
     return ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def clean_requirement(requirement):
+    """The requirement without trailing full stops, so "... of X." never becomes "X..". """
+    return (requirement or "").rstrip(". \t\r\n").strip()
+
+
 def _reference_line(attendee_names, requirement):
     who = (f"your discussion with {join_names(attendee_names)}" if any(attendee_names)
            else "our verbal discussion")
     line = f"This is with reference to {who}"
-    requirement = (requirement or "").strip()
+    requirement = clean_requirement(requirement)
     if requirement:
         line += f", regarding your requirement of {requirement}"
     return line + "."
@@ -79,20 +85,30 @@ def attachment_name(quotation_number, ext="pdf"):
     return f"Quotation_{safe}.{ext}"
 
 
-def build_eml(to, cc, subject, html_body, pdf_bytes, quotation_number):
+# RFC 5322 needs CRLF line endings: with bare LF, Outlook misreads quoted-printable soft
+# line breaks and drops a character every ~76 ("Dea= Vikram").
+EML_POLICY = policy.SMTP
+
+
+def build_eml(to, cc, subject, html_body, pdf_bytes, quotation_number, text_body=""):
     """An unsent Outlook draft (X-Unsent: 1) with the quotation PDF attached. No From header:
-    Outlook uses the user's default account."""
-    msg = EmailMessage()
+    Outlook uses the user's default account. text_body is the plain-text alternative; the
+    HTML part is base64-encoded so no line wrapping can alter it."""
+    msg = EmailMessage(policy=EML_POLICY)
     msg["To"] = ", ".join(to)
     if cc:
         msg["Cc"] = ", ".join(cc)
     msg["Subject"] = subject
     msg["X-Unsent"] = "1"
-    msg.set_content("Please view this message in an HTML-capable mail client.")
-    msg.add_alternative(html_body, subtype="html")
+    # Bytes, so each part decodes to exactly this text (str content gains a trailing newline).
+    plain = "\r\n".join((text_body or "").replace("\r\n", "\n").split("\n"))
+    msg.set_content(plain.encode("utf-8"), maintype="text", subtype="plain", cte="base64",
+                    params={"charset": "utf-8"})
+    msg.add_alternative(html_body.encode("utf-8"), maintype="text", subtype="html", cte="base64",
+                        params={"charset": "utf-8"})
     msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf",
                        filename=attachment_name(quotation_number))
-    return msg.as_bytes()
+    return msg.as_bytes(policy=EML_POLICY)
 
 
 def attendee_names(db, ids):
