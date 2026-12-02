@@ -1,7 +1,13 @@
 import type { QuotationCategory, TaxType } from '../api/constants'
-import type { Quotation, QuotationItemIn } from '../api/types'
+import type { Product, ProductCategory, Quotation, QuotationItemIn } from '../api/types'
 
 // Form values and conversions for the quotation create and edit pages (F19).
+
+/** Master prices kept on a row picked from the product master (not sent to the API). */
+export type PickedProduct = Pick<
+  Product,
+  'sale_price' | 'rental_price' | 'sale_price_missing' | 'rental_price_missing' | 'rental_period_unit'
+>
 
 export interface ItemRow {
   description: string
@@ -9,7 +15,17 @@ export interface ItemRow {
   quantity: string
   unit: string
   rate: string
+  rate_unit: string
   duration: string
+  /** Phase 2 product link. Empty for free-text lines. */
+  category_id: string
+  product_id: string
+  /** Text shown in the product picker, e.g. "Kenwood K90T". */
+  productLabel: string
+  /** Master prices, known only for products picked on this page. */
+  product: PickedProduct | null
+  /** True once the user types a rate: a later Sale type change leaves it alone. */
+  rateOverridden: boolean
 }
 
 export interface QuotationFormValues {
@@ -25,7 +41,20 @@ export interface QuotationFormValues {
   scope: string
 }
 
-export const emptyItem = (): ItemRow => ({ description: '', product_code: '', quantity: '1', unit: 'Nos', rate: '', duration: '1' })
+export const emptyItem = (): ItemRow => ({
+  description: '',
+  product_code: '',
+  quantity: '1',
+  unit: 'Nos',
+  rate: '',
+  rate_unit: '',
+  duration: '1',
+  category_id: '',
+  product_id: '',
+  productLabel: '',
+  product: null,
+  rateOverridden: false,
+})
 
 export const EMPTY_QUOTATION: QuotationFormValues = {
   category: '',
@@ -39,6 +68,88 @@ export const EMPTY_QUOTATION: QuotationFormValues = {
   terms: '',
   scope: '',
 }
+
+// ---- Product auto-fill (Phase 2) --------------------------------------------------
+
+/**
+ * The master price for the sale type: sale_price for Outright Sale, rental_price for
+ * Rental. Null when the price is missing (DD-010: never auto-fill a missing price) or
+ * the sale type has no product price (Airtime/Frequency, CAMC, NAMC).
+ */
+export function productRate(p: PickedProduct, saleType: QuotationCategory | ''): number | null {
+  if (saleType === 'Outright Sale') return p.sale_price_missing ? null : p.sale_price
+  if (saleType === 'Rental') return p.rental_price_missing ? null : p.rental_price
+  return null
+}
+
+/** True when the sale type uses a master price and that price is missing. */
+export function priceMissing(p: PickedProduct, saleType: QuotationCategory | '') {
+  return (saleType === 'Outright Sale' && p.sale_price_missing) || (saleType === 'Rental' && p.rental_price_missing)
+}
+
+/** Category picker matches: prefix first ("H" → Handset), then substring. Active only. */
+export function matchCategories(categories: ProductCategory[], text: string) {
+  const t = text.trim().toLowerCase()
+  const active = categories.filter((c) => c.active)
+  if (!t) return active
+  const starts = active.filter((c) => c.name.toLowerCase().startsWith(t))
+  const contains = active.filter((c) => !c.name.toLowerCase().startsWith(t) && c.name.toLowerCase().includes(t))
+  return [...starts, ...contains]
+}
+
+export function productLabel(p: Pick<Product, 'brand' | 'model_number'>) {
+  return [p.brand, p.model_number].filter(Boolean).join(' ')
+}
+
+/** "brand model — name", or just the name when it already names the model. */
+export function productDescription(p: Pick<Product, 'brand' | 'model_number' | 'name'>) {
+  const model = p.model_number ?? ''
+  if (model && p.name.toLowerCase().includes(model.toLowerCase())) return p.name
+  const label = productLabel(p)
+  return label && p.name ? `${label} — ${p.name}` : label || p.name
+}
+
+const rentalUnit = (p: PickedProduct, saleType: QuotationCategory | '') =>
+  saleType === 'Rental' && p.rental_period_unit ? `per ${p.rental_period_unit}` : ''
+
+/** Fill a row from a picked product. Quantity and duration are left as typed. */
+export function applyProduct(row: ItemRow, p: Product, saleType: QuotationCategory | ''): ItemRow {
+  const picked: PickedProduct = {
+    sale_price: p.sale_price,
+    rental_price: p.rental_price,
+    sale_price_missing: p.sale_price_missing,
+    rental_price_missing: p.rental_price_missing,
+    rental_period_unit: p.rental_period_unit,
+  }
+  const rate = productRate(picked, saleType)
+  return {
+    ...row,
+    category_id: p.category_id,
+    product_id: p.product_id,
+    productLabel: productLabel(p),
+    product: picked,
+    description: productDescription(p),
+    product_code: p.product_code,
+    unit: p.unit || 'Nos',
+    rate: rate === null ? '' : String(rate),
+    rate_unit: rentalUnit(picked, saleType),
+    rateOverridden: false,
+  }
+}
+
+/** After a Sale type change: re-price product rows whose rate the user has not typed. */
+export function repriceRows(rows: ItemRow[], saleType: QuotationCategory | ''): ItemRow[] {
+  return rows.map((r) => {
+    if (!r.product || r.rateOverridden) return r
+    const rate = productRate(r.product, saleType)
+    return { ...r, rate: rate === null ? '' : String(rate), rate_unit: rentalUnit(r.product, saleType) }
+  })
+}
+
+/** Unlink a row from the product master, keeping its text and numbers as free text. */
+export const unlinkProduct = (row: ItemRow): ItemRow => ({ ...row, product_id: '', productLabel: '', product: null })
+
+// ---- Conversions ------------------------------------------------------------------
 
 /** Form values from a saved quotation, for the edit page (F19). */
 export function valuesFromQuotation(q: Quotation): QuotationFormValues {
@@ -54,12 +165,18 @@ export function valuesFromQuotation(q: Quotation): QuotationFormValues {
       ? [...q.items]
           .sort((a, b) => a.position - b.position)
           .map((i) => ({
+            ...emptyItem(),
             description: i.description,
             product_code: i.product_code ?? '',
             quantity: String(i.quantity),
             unit: i.unit ?? 'Nos',
             rate: String(i.rate),
+            rate_unit: i.rate_unit ?? '',
             duration: String(i.duration ?? 1),
+            product_id: i.product_id ?? '',
+            productLabel: i.product_id ? i.product_code || 'Linked product' : '',
+            // A saved rate is never re-priced silently.
+            rateOverridden: true,
           }))
       : [emptyItem()],
     terms: q.terms.join('\n'),
@@ -76,10 +193,12 @@ export const lines = (text: string) =>
 export const itemsPayload = (items: ItemRow[]): QuotationItemIn[] =>
   items.map((r, i) => ({
     description: r.description.trim(),
+    product_id: r.product_id || null,
     product_code: r.product_code.trim() || null,
     quantity: r.quantity,
     unit: r.unit.trim() || 'Nos',
     rate: r.rate || '0',
+    rate_unit: r.rate_unit.trim() || null,
     duration: r.duration || '1',
     position: i + 1,
   }))

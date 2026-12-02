@@ -201,9 +201,30 @@ def _totals(items, freight, tax_percent, security_deposit=0):
     return subtotal, taxable, tax, total
 
 
+def _check_products(db, items):
+    """Every product_id on a line must exist in the product master (Phase 2).
+    Inactive products are accepted so an older draft can still be saved."""
+    ids = sorted({str(i["product_id"]) for i in items if i.get("product_id")})
+    if not ids:
+        return
+    found = {
+        str(r["product_id"])
+        for r in db.execute(
+            text("SELECT product_id FROM products WHERE CAST(product_id AS text) = ANY(:ids)"),
+            {"ids": ids},
+        ).mappings().all()
+    }
+    missing = [i for i in ids if i not in found]
+    if missing:
+        raise HTTPException(status_code=422, detail="Unknown product: " + ", ".join(missing))
+
+
 def _insert_items(db, qid, items):
     for n, item in enumerate(items, 1):
-        d = item.model_dump() if hasattr(item, "model_dump") else item
+        d = dict(item.model_dump() if hasattr(item, "model_dump") else item)
+        # product_id links the line to the product master. Revision copies pass the
+        # stored rows through, so the link is kept.
+        d["product_id"] = str(d["product_id"]) if d.get("product_id") else None
 
         line = money(
             Decimal(str(d["quantity"]))
@@ -218,6 +239,7 @@ def _insert_items(db, qid, items):
                     item_id,
                     quotation_id,
                     description,
+                    product_id,
                     product_code,
                     product_name,
                     quantity,
@@ -234,6 +256,7 @@ def _insert_items(db, qid, items):
                     :id,
                     :qid,
                     :description,
+                    :product_id,
                     :product_code,
                     :product_name,
                     :quantity,
@@ -349,6 +372,7 @@ def create_quotation(db, payload, user):
         i.model_dump()
         for i in payload.items
     ]
+    _check_products(db, items)
 
     subtotal, taxable, tax, total = _totals(
         items,
@@ -586,6 +610,7 @@ def update_draft(db, qid, payload, user):
         # Items are replaced as a whole, so every item needs all its fields with their defaults
         # (exclude_unset above would drop, for example, an unsent product_code).
         items = [item.model_dump() for item in payload.items]
+        _check_products(db, items)
 
     # Check every field before writing anything.
     unknown = sorted(k for k in data if k not in _DRAFT_COLUMNS)

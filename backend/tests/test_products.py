@@ -45,6 +45,8 @@ class CatalogDB(FakeDB):
                                if p["brand"].lower() == params["brand"].lower()
                                and p["model_number"].lower() == params["model"].lower()
                                and p["product_id"] != params.get("exclude")])
+        if "p.status = 'Active'" in sql and "ORDER BY" in sql:
+            return FakeResult([p for p in self.products if p["status"] == "Active"])
         if "WHERE p.product_id = :id" in sql:
             return FakeResult([p for p in self.products if p["product_id"] == params["id"]])
         if "COUNT(*)" in sql:
@@ -89,7 +91,8 @@ def upload(client, data, dry_run=True):
 # --- Permissions ------------------------------------------------------------------
 
 DENIED = ["Sales", "Sales Manager", "SDE", "Order / Store", "Store Team", "Accounts"]
-ROUTES = [("get", BASE), ("get", f"{BASE}/categories"), ("get", f"{BASE}/export"),
+# /categories and /search are open to the quotation roles (Phase 2), tested below.
+ROUTES = [("get", BASE), ("get", f"{BASE}/export"),
           ("get", f"{BASE}/{PRODUCT}"), ("post", BASE), ("patch", f"{BASE}/{PRODUCT}"),
           ("post", f"{BASE}/{PRODUCT}/deactivate"), ("post", f"{BASE}/{PRODUCT}/activate"),
           ("post", f"{BASE}/import")]
@@ -295,3 +298,56 @@ def test_seed_mapping_suffixes_band_on_duplicates_and_flags_unbranded():
     assert mapped[1]["description"] == "UHF, Digital, Intrinsically Safe"
     assert mapped[2]["brand"] == "Unbranded" and mapped[2]["name"] == "Unbranded BDA"
     assert len(notes) == 1 and "M3" in notes[0]
+
+
+# --- Phase 2: picker endpoints for the quotation roles --------------------------------
+
+PICKERS = ["Admin", "Sales", "Sales Manager", "SDE", "Store Manager"]
+NOT_PICKERS = ["Order / Store", "Store Team", "Accounts"]
+
+
+@pytest.mark.parametrize("role", PICKERS)
+def test_quotation_roles_can_search_and_list_categories(catalog, role):
+    client = catalog(role)
+    assert client.get(f"{BASE}/categories").status_code == 200
+    response = client.get(f"{BASE}/search", params={"q": "nx"})
+    assert response.status_code == 200, response.text
+    assert [p["model_number"] for p in response.json()] == ["NX-420K"]
+
+
+@pytest.mark.parametrize("role", NOT_PICKERS)
+def test_other_roles_cannot_search_or_list_categories(catalog, role):
+    client = catalog(role)
+    assert client.get(f"{BASE}/categories").status_code == 403
+    assert client.get(f"{BASE}/search", params={"q": "nx"}).status_code == 403
+
+
+@pytest.mark.parametrize("role", ["Sales", "Sales Manager", "SDE"])
+def test_quotation_roles_still_cannot_manage_products(catalog, role):
+    client = catalog(role)
+    assert client.get(BASE).status_code == 403
+    assert client.post(BASE, json=VALID).status_code == 403
+
+
+def test_search_sql_active_only_prefix_first(catalog):
+    catalog("Sales").get(f"{BASE}/search", params={"q": " K9 ", "category_id": HANDSET})
+    sql, params = catalog.db.sql("ORDER BY CASE")[0]
+    assert "p.status = 'Active'" in sql and "c.status = 'Active'" in sql
+    assert sql.index("p.model_number ILIKE :prefix THEN 0") < sql.index("ELSE 2")
+    assert params == {"q": "%K9%", "prefix": "K9%", "limit": 10, "category_id": HANDSET}
+
+
+def test_search_excludes_inactive(catalog):
+    catalog.db.products[0]["status"] = "Inactive"
+    assert catalog("Sales").get(f"{BASE}/search", params={"q": "nx"}).json() == []
+
+
+def test_search_without_query_lists_category(catalog):
+    catalog("Sales").get(f"{BASE}/search", params={"category_id": HANDSET})
+    sql, params = [(s, p) for s, p in catalog.db.statements if "LIMIT :limit" in s][0]
+    assert "ILIKE" not in sql and "q" not in params
+
+
+@pytest.mark.parametrize("query", [{"limit": 26}, {"limit": 0}, {"category_id": "nope"}])
+def test_search_rejects_bad_parameters(catalog, query):
+    assert catalog("Sales").get(f"{BASE}/search", params=query).status_code == 422

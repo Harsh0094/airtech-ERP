@@ -17,8 +17,12 @@ from app.modules.products.schemas import (
 router = APIRouter(prefix="/products", tags=["Products"])
 
 # DD-010: the product master is managed only by Store Manager and Admin.
-# Sales and every other role get 403 on every route here.
+# Sales and every other role get 403 on every route here, except /search and
+# /categories, which the quotation roles use to pick products (Phase 2).
 MANAGERS = ("Admin", "Store Manager")
+# Phase 2: the quotation roles may search and pick products (read-only).
+QUOTE = ("Admin", "Sales", "Sales Manager", "SDE")
+PICKERS = MANAGERS + QUOTE[1:]
 
 
 @router.get("", response_model=ProductPage)
@@ -36,8 +40,19 @@ def list_products(
 
 
 @router.get("/categories", response_model=list[CategoryResponse])
-def list_categories(db: Session = Depends(get_db), user: dict = Depends(require_roles(*MANAGERS))):
+def list_categories(db: Session = Depends(get_db), user: dict = Depends(require_roles(*PICKERS))):
     return service.list_categories(db)
+
+
+@router.get("/search", response_model=list[ProductResponse])
+def search_products(
+    q: str | None = Query(default=None, max_length=100),
+    category_id: str | None = None,
+    limit: int = Query(default=10, ge=1, le=25),
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*PICKERS)),
+):
+    return service.search_products(db, q, category_id, limit)
 
 
 @router.get("/export")

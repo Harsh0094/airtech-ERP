@@ -11,6 +11,8 @@ QuotationStatus = Literal["Draft", "Pending Approval", "Sent", "Under Negotiatio
 
 class QuotationItemIn(BaseModel):
     description: str = Field(min_length=1, max_length=2000)
+    # Optional link to the product master (Phase 2). Free-text lines leave it empty.
+    product_id: UUID | None = None
     product_code: str | None = Field(default=None, max_length=120)
     quantity: Decimal = Field(gt=0)
     unit: str = Field(default="Nos", max_length=60)

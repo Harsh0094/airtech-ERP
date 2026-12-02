@@ -144,6 +144,32 @@ def list_products(db: Session, q=None, category_id=None, active=None, price_miss
             "page": page, "page_size": page_size}
 
 
+def search_products(db: Session, q=None, category_id=None, limit=10):
+    """Quotation picker search (Phase 2): active products in active categories only.
+    Model-number prefix matches first, then other prefix matches, then substring matches."""
+    where = ["p.status = 'Active'", "c.status = 'Active'"]
+    params = {"limit": limit}
+    term = (q or "").strip()
+    if term:
+        where.append("""(p.brand ILIKE :q OR p.model_number ILIKE :q OR p.name ILIKE :q
+            OR p.product_code ILIKE :q OR (p.brand || ' ' || p.model_number) ILIKE :q)""")
+        params.update({"q": f"%{term}%", "prefix": f"{term}%"})
+        order = """CASE WHEN p.model_number ILIKE :prefix THEN 0
+            WHEN p.brand ILIKE :prefix OR p.name ILIKE :prefix OR p.product_code ILIKE :prefix
+                 OR (p.brand || ' ' || p.model_number) ILIKE :prefix THEN 1
+            ELSE 2 END, p.model_number"""
+    else:
+        order = "p.brand, p.model_number"
+    if category_id:
+        if not _valid_uuid(category_id):
+            raise HTTPException(422, "category_id must be a UUID")
+        where.append("p.category_id = :category_id")
+        params["category_id"] = str(category_id)
+    rows = db.execute(text(SELECT + " WHERE " + " AND ".join(where) + " ORDER BY " + order + " LIMIT :limit"),
+                      params).mappings().all()
+    return [_out(r) for r in rows]
+
+
 def get_product(db: Session, product_id):
     row = _fetch(db, product_id)
     if not row:

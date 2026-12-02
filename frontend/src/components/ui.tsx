@@ -2,7 +2,7 @@
 import {
   useEffect,
   type ButtonHTMLAttributes,
-  type InputHTMLAttributes,
+  type ComponentProps,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -88,7 +88,8 @@ export function Field({
   )
 }
 
-export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+// ComponentProps includes `ref` (React 19 passes it as a prop), so pickers can focus inputs.
+export function Input({ className, ...props }: ComponentProps<'input'>) {
   return <input {...props} className={cx(inputBase, className)} />
 }
 

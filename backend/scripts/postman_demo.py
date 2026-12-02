@@ -215,6 +215,10 @@ STEPS = [
     {"name": "20. Search products", "as": "Store Manager", "method": "GET", "path": "/api/v1/products",
      "query": {"q": "DEMO-K90T"},
      "description": "Search on brand / model / name / code, with category, active and price_missing filters."},
+    {"name": "21. Sales searches products for a quotation", "as": "Sales", "method": "GET",
+     "path": "/api/v1/products/search", "query": {"q": "DEMO-K9", "category_id": "{{handsetCategoryId}}", "limit": "10"},
+     "description": "Phase 2 picker search: active products only, model-number prefix matches first. "
+                    "Quotation items may then carry product_id."},
 ]
 
 

@@ -1,10 +1,30 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import type { ApiError } from '../../api/client'
 import { QUOTATION_CATEGORIES, TAX_TYPES, type QuotationCategory, type TaxType } from '../../api/constants'
+import { productsApi } from '../../api/products'
+import type { Product, ProductCategory } from '../../api/types'
 import { Button, Card, ErrorBanner, Field, Input, Select, Textarea } from '../../components/ui'
 import { formatMoney } from '../../lib/format'
-import { emptyItem, type ItemRow, type QuotationFormValues } from '../../lib/quotationForm'
+import {
+  applyProduct,
+  emptyItem,
+  priceMissing,
+  productRate,
+  repriceRows,
+  unlinkProduct,
+  type ItemRow,
+  type QuotationFormValues,
+} from '../../lib/quotationForm'
 import { computeTotals, lineTotal } from '../../lib/totals'
+import { useAsync } from '../../lib/useAsync'
+import { CategoryPicker, ProductPicker } from './ItemPickers'
+
+// Outright Sale and Rental first: they are the sale types that use master prices (Phase 2).
+const SALE_TYPES = [
+  'Outright Sale',
+  'Rental',
+  ...QUOTATION_CATEGORIES.filter((c) => c !== 'Outright Sale' && c !== 'Rental'),
+]
 
 /** The quotation builder shared by the create and edit pages. */
 export function QuotationForm({
@@ -30,11 +50,14 @@ export function QuotationForm({
     setV((current) => ({ ...current, [key]: value }))
   const totals = computeTotals({ items: v.items, freight: v.freight, taxPercent: v.taxPercent, securityDeposit: v.deposit })
 
-  const update = (index: number, key: keyof ItemRow, value: string) =>
-    set(
-      'items',
-      v.items.map((r, i) => (i === index ? { ...r, [key]: value } : r)),
-    )
+  // The pickers degrade to free text if categories cannot be loaded.
+  const categories = useAsync(() => productsApi.categories(), [])
+
+  const replaceRow = (index: number, row: ItemRow) =>
+    setV((current) => ({ ...current, items: current.items.map((r, i) => (i === index ? row : r)) }))
+
+  const changeSaleType = (saleType: QuotationCategory) =>
+    setV((current) => ({ ...current, category: saleType, items: repriceRows(current.items, saleType) }))
 
   function submit(ev: FormEvent) {
     ev.preventDefault()
@@ -47,18 +70,27 @@ export function QuotationForm({
       <ErrorBanner error={error} />
       <Card title="Header">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Field label="Subject" required className="md:col-span-2">
-            <Input value={v.subject} onChange={(ev) => set('subject', ev.target.value)} required maxLength={1000} />
-          </Field>
-          <Field label="Category" required hint={categoryLocked ? 'Cannot be changed after the quotation is created.' : undefined}>
+          <Field
+            label="Sale type"
+            required
+            hint={
+              categoryLocked
+                ? 'Cannot be changed after the quotation is created.'
+                : 'Sets the product price used: sale price or rental price.'
+            }
+          >
             <Select
               value={v.category}
-              onChange={(ev) => set('category', ev.target.value as QuotationCategory)}
-              options={QUOTATION_CATEGORIES}
+              onChange={(ev) => changeSaleType(ev.target.value as QuotationCategory)}
+              options={SALE_TYPES}
               placeholder="Select…"
               disabled={categoryLocked}
               required
+              autoFocus={!categoryLocked}
             />
+          </Field>
+          <Field label="Subject" required className="md:col-span-2">
+            <Input value={v.subject} onChange={(ev) => set('subject', ev.target.value)} required maxLength={1000} />
           </Field>
           <Field label="Validity (days)" required>
             <Input type="number" min="1" max="365" value={v.validity} onChange={(ev) => set('validity', ev.target.value)} required />
@@ -88,62 +120,31 @@ export function QuotationForm({
           </Button>
         }
       >
-        <div className="space-y-2">
+        <div className="space-y-3">
           <div className="grid grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            <span className="col-span-4">Description</span>
-            <span className="col-span-1">Code</span>
+            <span className="col-span-2">Category</span>
+            <span className="col-span-3">Product</span>
             <span className="col-span-1">Qty</span>
-            <span className="col-span-1">Unit</span>
             <span className="col-span-2">Rate (₹)</span>
+            <span className="col-span-1">Unit</span>
             <span className="col-span-1">Duration</span>
             <span className="col-span-2 text-right">Line total</span>
           </div>
           {v.items.map((row, i) => (
-            <div key={i} className="grid grid-cols-12 items-center gap-2">
-              <Input className="col-span-4" value={row.description} onChange={(ev) => update(i, 'description', ev.target.value)} required />
-              <Input className="col-span-1 px-2" value={row.product_code} onChange={(ev) => update(i, 'product_code', ev.target.value)} />
-              <Input
-                className="col-span-1 px-2"
-                type="number"
-                min="0"
-                step="any"
-                value={row.quantity}
-                onChange={(ev) => update(i, 'quantity', ev.target.value)}
-                required
-              />
-              <Input className="col-span-1 px-2" value={row.unit} onChange={(ev) => update(i, 'unit', ev.target.value)} />
-              <Input
-                className="col-span-2"
-                type="number"
-                min="0"
-                step="0.01"
-                value={row.rate}
-                onChange={(ev) => update(i, 'rate', ev.target.value)}
-                required
-              />
-              <Input
-                className="col-span-1 px-2"
-                type="number"
-                min="0"
-                step="any"
-                value={row.duration}
-                onChange={(ev) => update(i, 'duration', ev.target.value)}
-                title="Months/periods for rental or AMC; 1 for outright sale"
-              />
-              <div className="col-span-2 flex items-center justify-end gap-2">
-                <span className="text-sm tabular-nums text-slate-900">{formatMoney(lineTotal(row))}</span>
-                <button
-                  type="button"
-                  aria-label="Remove item"
-                  disabled={v.items.length === 1}
-                  onClick={() => set('items', v.items.filter((_, j) => j !== i))}
-                  className="rounded px-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 disabled:opacity-30"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
+            <ItemEditor
+              key={i}
+              row={row}
+              saleType={v.category}
+              categories={categories.data ?? []}
+              canRemove={v.items.length > 1}
+              onChange={(next) => replaceRow(i, next)}
+              onRemove={() => set('items', v.items.filter((_, j) => j !== i))}
+            />
           ))}
+          <p className="text-xs text-slate-500">
+            Pick a category and product with the keyboard (type, ↑/↓, Enter), or leave Product empty and type a free-text
+            description.
+          </p>
         </div>
 
         <div className="mt-6 flex flex-col gap-6 border-t border-slate-100 pt-4 md:flex-row md:justify-between">
@@ -198,6 +199,147 @@ function Row({ label, value }: { label: string; value: number }) {
     <div className="flex justify-between text-slate-600">
       <dt>{label}</dt>
       <dd className="tabular-nums text-slate-900">{formatMoney(value)}</dd>
+    </div>
+  )
+}
+
+/** One quotation line: category → product → qty → rate, then description and code. */
+function ItemEditor({
+  row,
+  saleType,
+  categories,
+  canRemove,
+  onChange,
+  onRemove,
+}: {
+  row: ItemRow
+  saleType: QuotationCategory | ''
+  categories: ProductCategory[]
+  canRemove: boolean
+  onChange: (row: ItemRow) => void
+  onRemove: () => void
+}) {
+  const productRef = useRef<HTMLInputElement>(null)
+  const qtyRef = useRef<HTMLInputElement>(null)
+  const rateRef = useRef<HTMLInputElement>(null)
+  const field = (key: keyof ItemRow) => (ev: { target: { value: string } }) => onChange({ ...row, [key]: ev.target.value })
+
+  function pickProduct(product: Product) {
+    const next = applyProduct(row, product, saleType)
+    onChange(next)
+    // DD-010: a missing price is never filled in, so send the user to the rate.
+    const target = next.rate === '' ? rateRef : qtyRef
+    requestAnimationFrame(() => target.current?.focus())
+  }
+
+  const master = row.product ? productRate(row.product, saleType) : null
+  const missing = row.product ? priceMissing(row.product, saleType) : false
+  const overridden = row.product !== null && row.rateOverridden && master !== null && Number(row.rate) !== master
+
+  return (
+    <div className="space-y-1.5 rounded-md border border-slate-100 p-2">
+      <div className="grid grid-cols-12 items-start gap-2">
+        <div className="col-span-2">
+          <CategoryPicker
+            categories={categories}
+            value={row.category_id}
+            onSelect={(c) => {
+              onChange({ ...row, category_id: c.category_id })
+              requestAnimationFrame(() => productRef.current?.focus())
+            }}
+          />
+        </div>
+        <div className="col-span-3 flex items-center gap-1">
+          <div className="flex-1">
+            <ProductPicker
+              categoryId={row.category_id}
+              label={row.productLabel}
+              saleType={saleType}
+              onSelect={pickProduct}
+              inputRef={productRef}
+            />
+          </div>
+          {row.product_id && (
+            <button
+              type="button"
+              tabIndex={-1}
+              title="Unlink product (keep the text as a free-text line)"
+              onClick={() => onChange(unlinkProduct(row))}
+              className="rounded px-1 text-xs text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              unlink
+            </button>
+          )}
+        </div>
+        <Input
+          ref={qtyRef}
+          className="col-span-1 px-2"
+          type="number"
+          min="0"
+          step="any"
+          value={row.quantity}
+          onChange={field('quantity')}
+          aria-label="Quantity"
+          required
+        />
+        <div className="col-span-2">
+          <Input
+            ref={rateRef}
+            type="number"
+            min="0"
+            step="0.01"
+            value={row.rate}
+            onChange={(ev) => onChange({ ...row, rate: ev.target.value, rateOverridden: row.product !== null })}
+            aria-label="Rate"
+            required
+          />
+          {missing && row.rate === '' && (
+            <span className="mt-0.5 block text-xs font-medium text-amber-700">Price missing — enter manually</span>
+          )}
+          {overridden && <span className="mt-0.5 block text-xs text-slate-500">Master price {formatMoney(master)}</span>}
+          {row.rate_unit && <span className="mt-0.5 block text-xs text-slate-500">{row.rate_unit}</span>}
+        </div>
+        <Input className="col-span-1 px-2" value={row.unit} onChange={field('unit')} aria-label="Unit" />
+        <Input
+          className="col-span-1 px-2"
+          type="number"
+          min="0"
+          step="any"
+          value={row.duration}
+          onChange={field('duration')}
+          aria-label="Duration"
+          title="Months/periods for rental or AMC; 1 for outright sale"
+        />
+        <div className="col-span-2 flex items-center justify-end gap-2 pt-2">
+          <span className="text-sm tabular-nums text-slate-900">{formatMoney(lineTotal(row))}</span>
+          <button
+            type="button"
+            aria-label="Remove item"
+            disabled={!canRemove}
+            onClick={onRemove}
+            className="rounded px-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 disabled:opacity-30"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+      <div className="grid grid-cols-12 gap-2">
+        <Input
+          className="col-span-9"
+          value={row.description}
+          onChange={field('description')}
+          placeholder="Description"
+          aria-label="Description"
+          required
+        />
+        <Input
+          className="col-span-3 px-2"
+          value={row.product_code}
+          onChange={field('product_code')}
+          placeholder="Code"
+          aria-label="Product code"
+        />
+      </div>
     </div>
   )
 }

@@ -21,6 +21,9 @@ export interface ProductFilters {
 export const productsApi = {
   list: (filters: ProductFilters = {}) => apiFetch<ProductPage>('/products', { query: { ...filters } }),
   categories: () => apiFetch<ProductCategory[]>('/products/categories'),
+  /** Quotation picker search (Phase 2): active products, prefix matches first. */
+  search: (q: string, categoryId?: string, limit = 10) =>
+    apiFetch<Product[]>('/products/search', { query: { q: q.trim() || undefined, category_id: categoryId || undefined, limit } }),
   get: (id: string) => apiFetch<Product>(`/products/${id}`),
   history: (id: string) => apiFetch<ProductHistoryEntry[]>(`/products/${id}/history`),
   create: (body: ProductInput) => apiFetch<Product>('/products', { method: 'POST', body }),

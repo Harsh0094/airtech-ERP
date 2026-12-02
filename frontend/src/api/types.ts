@@ -179,10 +179,13 @@ export interface ActivityComplete {
 // ---- Quotations ------------------------------------------------------------
 export interface QuotationItemIn {
   description: string
+  /** Link to the product master (Phase 2); null for free-text lines. */
+  product_id?: string | null
   product_code?: string | null
   quantity: Num
   unit?: string
   rate: Num
+  rate_unit?: string | null
   duration?: Num
   position?: number
 }

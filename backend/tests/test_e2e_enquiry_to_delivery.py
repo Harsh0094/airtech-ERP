@@ -638,3 +638,62 @@ def test_store_manager_manages_products(e2e_client, e2e_database_url):
     assert history[2]["before_data"] == {"sale_price": None} and history[2]["actor_name"] == "Demo Store Manager"
     # Idempotent: a second import changes nothing and creates no duplicate.
     assert upload(True)["summary"] == {"create": 0, "update": 2, "error": 0}
+
+
+def test_sales_picks_products_into_a_quotation(e2e_client, e2e_database_url):
+    """Phase 2: Sales searches active products (prefix matches first) and saves a quotation
+    whose line carries product_id. A revision keeps the link."""
+    client, run = e2e_client, uuid4().hex[:6].upper()
+    users = _setup_users(client, e2e_database_url, run.lower())
+    store_manager, manager, sales = (users[k]["headers"] for k in ("store_manager", "manager", "sales"))
+
+    handset = next(c["category_id"] for c in _ok(client.get(f"{API}/products/categories", headers=sales))
+                   if c["name"] == "Handset")
+
+    def product(model, **extra):
+        return _ok(client.post(f"{API}/products", headers=store_manager, json={
+            "category_id": handset, "brand": "Kenwood", "model_number": model, "name": f"Kenwood {model}",
+            **extra}), 201)
+
+    # The run id keeps these products apart from other runs on the same database.
+    priced = product(f"Q{run}K90T", sale_price=12500, rental_price=900)
+    unpriced = product(f"XQ{run}K9")
+    inactive = product(f"Q{run}K95")
+    _ok(client.post(f"{API}/products/{inactive['product_id']}/deactivate", headers=store_manager))
+
+    # "q…k9" is a prefix of Q…K90T and only a substring of XQ…K9. The inactive Q…K95 is left out.
+    found = _ok(client.get(f"{API}/products/search", headers=sales,
+                           params={"q": f"q{run.lower()}k9", "category_id": handset}))
+    assert [p["product_id"] for p in found] == [priced["product_id"], unpriced["product_id"]]
+    assert found[1]["sale_price_missing"] is True and found[0]["rental_price"] == 900
+    assert client.get(f"{API}/products/search", headers=users["store"]["headers"]).status_code == 403
+
+    enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
+        "customer_name": "Harbour Port", "phone": "+91 98200 22222", "enquiry_type": "New Client",
+        "enquiry_category": "Rental", "requirement": "10 radios on rent"}), 201)["enquiry_id"]
+    _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,
+                     json={"assigned_to_user_id": users["sales"]["id"]}))
+    quotation = _ok(client.post(f"{API}/quotations/", headers=sales, json={
+        "enquiry_id": enquiry_id, "category": "Rental", "subject": "10 radios on rent",
+        "items": [
+            {"description": priced["name"], "product_id": priced["product_id"],
+             "product_code": priced["product_code"], "quantity": 10, "rate": 900, "duration": 12},
+            {"description": "Installation (free text)", "quantity": 1, "rate": 5000},
+        ]}), 201)
+    items = sorted(quotation["items"], key=lambda i: i["position"])
+    assert [i["product_id"] for i in items] == [priced["product_id"], None]
+
+    # Unknown products are refused.
+    bad = client.post(f"{API}/quotations/", headers=sales, json={
+        "enquiry_id": enquiry_id, "category": "Rental", "subject": "x",
+        "items": [{"description": "x", "product_id": str(uuid4()), "quantity": 1, "rate": 1}]})
+    assert bad.status_code == 422
+
+    # A revision keeps the link.
+    qid = quotation["quotation_id"]
+    _ok(client.post(f"{API}/quotations/{qid}/status", headers=sales, json={"status": "Pending Approval"}))
+    _ok(client.post(f"{API}/quotations/{qid}/approval", headers=manager, json={"decision": "Approved"}))
+    _ok(client.post(f"{API}/quotations/{qid}/sent", headers=sales, json={"recipient": "buyer@harbour.example"}))
+    revision = _ok(client.post(f"{API}/quotations/{qid}/customer-response", headers=sales, json={
+        "outcome": "Revision Requested", "revision_details": "12 radios"}))["revision"]
+    assert sorted(i["product_id"] or "" for i in revision["items"]) == sorted(["", priced["product_id"]])
