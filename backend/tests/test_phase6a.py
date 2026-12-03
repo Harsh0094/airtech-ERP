@@ -46,28 +46,40 @@ def test_single_part_letter_has_no_intro_line(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 4. Sender = the user who created / last saved, fallback enquiry owner
+# 4. Sender = creator of the quotation (or revision), fallback enquiry owner
 # ---------------------------------------------------------------------------
 
-SAVER = {"user_id": "00000000-0000-0000-0000-000000000009", "role": "Sales", "name": "Prince Bajwa",
-         "mobile": "8108100693", "tel": None}
+CREATOR = {"user_id": "00000000-0000-0000-0000-000000000009", "role": "Sales", "name": "Prince Bajwa",
+           "mobile": "8108100693", "tel": None}
+MANAGER = {"user_id": "00000000-0000-0000-0000-000000000005", "role": "Sales Manager", "name": "Manager",
+           "mobile": "9999999999", "tel": "+91 22 0000"}
 
 
-def test_draft_save_makes_the_saving_user_the_sender(monkeypatch):
+def _save_as(monkeypatch, user):
     old = _draft([_stored_part(PART_A, 1, OUTRIGHT)])
     payload = QuotationDraftUpdate(parts=[{"part_id": PART_A, **{k: v for k, v in OUTRIGHT.items()
                                                                   if k != "terms"}}])
-    db = _save_as(monkeypatch, old, payload, SAVER)
-    [params] = [p for s, p in db.statements if "sender_name=COALESCE(:sender_name" in s]
-    assert (params["sender_name"], params["sender_mobile"], params["sender_tel"]) == (
-        "Prince Bajwa", "8108100693", None)
-
-
-def _save_as(monkeypatch, old, payload, user):
     db = ScopeDB()
     monkeypatch.setattr(quotation_service, "get_quotation", lambda d, qid: old)
     quotation_service.update_draft(db, old["quotation_id"], payload, user)
-    return db
+    [(sql, params)] = [(s, p) for s, p in db.statements if ":saver_id" in s]
+    return sql, params
+
+
+def test_draft_save_by_the_creator_refreshes_the_sender(monkeypatch):
+    sql, params = _save_as(monkeypatch, CREATOR)
+    assert params["saver_id"] == CREATOR["user_id"]
+    assert (params["sender_name"], params["sender_mobile"], params["sender_tel"]) == (
+        "Prince Bajwa", "8108100693", None)
+    # The new values apply only when the saver created the quotation (or the revision).
+    assert "sender_name=CASE WHEN CAST(created_by_user_id AS TEXT)=:saver_id" in sql
+
+
+def test_draft_save_by_a_manager_keeps_the_sender(monkeypatch):
+    sql, params = _save_as(monkeypatch, MANAGER)
+    assert params["saver_id"] == MANAGER["user_id"]
+    for column in ("sender_name", "sender_mobile", "sender_tel"):
+        assert f"ELSE {column} END" in sql
 
 
 class OwnerDB(FakeDB):

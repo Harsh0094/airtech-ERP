@@ -470,7 +470,7 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
    - Each change writes old and new values to `user_profile_audit`.
 5. **Sender snapshot and closing block.**
    - `quotations.sender_name`, `sender_mobile` and `sender_tel` are copied from the creating user when the quotation is created. For a revision, they are copied from the user who creates the revision.
-   - Every Draft save refreshes them from the creator's current profile. Outside Draft they never change. *(Amended by Phase 6a: every Draft save snapshots **the user who saves it**, so the sender is the creator or the last saver.)*
+   - Every Draft save refreshes them from the creator's current profile. Outside Draft they never change. *(Amended by Phase 6a: the sender is the **creator of the quotation, or of the revision**. A Draft save refreshes name, mobile and tel from the saver's current profile **only when the saver is that creator**. Saves by a Sales Manager, Admin or approver never change the sender.)*
    - The PDF prints the formats' closing block after the last part:
      > Thanking & assuring you of our best attention and services at all time, we remain.
      >

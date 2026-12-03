@@ -632,12 +632,21 @@ def resolved_sender(db, q, enquiry=None) -> dict:
     return {"sender_name": q.get("created_by_name") or None, "sender_mobile": None, "sender_tel": None}
 
 
-# Phase 6a: a draft save makes the user who saved it the sender (closing block and email
-# signature), keeping the stored name only when the saving user has none.
+# Phase 6a: the sender is the creator of the quotation (or of the revision). A draft save
+# refreshes it from the saver's current profile only when the saver is that creator, so
+# saves by a Sales Manager, Admin or approver never change the sender.
 _REFRESH_SENDER = """
-                sender_name=COALESCE(:sender_name, sender_name),
-                sender_mobile=:sender_mobile,
-                sender_tel=:sender_tel,"""
+                sender_name=CASE WHEN CAST(created_by_user_id AS TEXT)=:saver_id
+                    THEN COALESCE(:sender_name, sender_name) ELSE sender_name END,
+                sender_mobile=CASE WHEN CAST(created_by_user_id AS TEXT)=:saver_id
+                    THEN :sender_mobile ELSE sender_mobile END,
+                sender_tel=CASE WHEN CAST(created_by_user_id AS TEXT)=:saver_id
+                    THEN :sender_tel ELSE sender_tel END,"""
+
+
+def _saver(user) -> dict:
+    """Parameters of _REFRESH_SENDER for the user saving a draft."""
+    return {"saver_id": str(user.get("user_id")), **_sender(user)}
 
 
 def create_quotation(db, payload, user):
@@ -1085,7 +1094,7 @@ def _update_draft_parts(db, qid, old, payload, user):
             updated_at=CURRENT_TIMESTAMP
         WHERE quotation_id=:id"""), {
         "id": qid,
-        **_sender(user),
+        **_saver(user),
         **{k: head[k] for k in ("category", "tax_percent", "freight", "security_deposit", "payment_terms",
                                 "billing_terms", "scope_subtitle", *quotation_parts.TOTAL_FIELDS)},
         "terms": _json(head["terms"]),
@@ -1246,7 +1255,7 @@ def update_draft(db, qid, payload, user):
         ),
         {
             "id": qid,
-            **_sender(user),
+            **_saver(user),
             "s": subtotal,
             "basic": money(
                 taxable + money(merged["security_deposit"])

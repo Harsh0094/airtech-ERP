@@ -768,7 +768,7 @@ def test_terms_engine_snapshot(e2e_client, e2e_database_url):
 def test_contact_numbers_hsn_sac_and_quotation_signature(e2e_client, e2e_database_url):
     """Phase 5a (DD-014): users keep a mobile / tel (own via /auth/me, others by Admin),
     products carry HSN / SAC codes, and a quotation snapshots its sender's signature,
-    refreshed from the creator's profile on each draft save."""
+    refreshed from the creator's profile only on the creator's own draft saves (Phase 6a)."""
     client, run = e2e_client, uuid4().hex[:6].upper()
     users = _setup_users(client, e2e_database_url, run.lower())
     admin, manager, sales = (users[k]["headers"] for k in ("admin", "manager", "sales"))
@@ -811,6 +811,11 @@ def test_contact_numbers_hsn_sac_and_quotation_signature(e2e_client, e2e_databas
     assert edited["sender_mobile"] == "9999999999"
     draft = _ok(client.get(f"{API}/quotations/{quotation['quotation_id']}/email-draft", headers=sales))
     assert draft["body"].endswith("Demo Sales\nMob. No: 9999999999\nTel No. +91 22 27895038 / 39")
+
+    # Phase 6a: a Sales Manager's draft save never changes the sender.
+    managed = _ok(client.patch(f"{API}/quotations/{quotation['quotation_id']}", headers=manager,
+                               json={"validity_days": 60}))
+    assert (managed["sender_name"], managed["sender_mobile"]) == ("Demo Sales", "9999999999")
 
 
 def test_two_part_quotation(e2e_client, e2e_database_url):

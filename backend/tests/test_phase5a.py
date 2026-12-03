@@ -187,10 +187,11 @@ def test_create_snapshots_the_sender(monkeypatch):
         "Prince Bajwa", "8108100693", "+91 22 27895038 / 39")
 
 
-def test_draft_save_refreshes_the_sender_from_the_saving_user():
-    # Phase 6a: the user who last saved the draft becomes the sender (see test_phase6a.py).
-    assert "sender_name=COALESCE(:sender_name, sender_name)" in quotation_service._REFRESH_SENDER
-    assert "sender_mobile=:sender_mobile" in quotation_service._REFRESH_SENDER
+def test_draft_save_refreshes_the_sender_only_for_the_creator():
+    # Phase 6a: see test_phase6a.py for the saver parameters.
+    sql = quotation_service._REFRESH_SENDER
+    assert sql.count("WHEN CAST(created_by_user_id AS TEXT)=:saver_id") == 3
+    assert "ELSE sender_name END" in sql and "ELSE sender_mobile END" in sql and "ELSE sender_tel END" in sql
 
 
 def test_pdf_prints_the_closing_block_of_the_formats(monkeypatch):
