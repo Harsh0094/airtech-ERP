@@ -1,0 +1,61 @@
+{#- Variables (all optional except quotations):
+      contact_name   -> "Dear Sir,"            (falls back to "Sir / Madam")
+      discussed_with -> "your discussion with Mr. Suratchand Bajwa"  (falls back to "our verbal discussion")
+      requirement    -> "Walkie-talkie & Amplifier (Including Damages)"
+                        (falls back to the quotation's offer_for / enquiry_subject / subject)
+      sender_name, sender_mobile, sender_tel
+-#}
+{% set first = quotations[0] if quotations else {} %}
+{% set what = requirement or first.offer_for or enquiry_subject or first.subject or first.title or first.category %}
+<div style="font-family: Calibri, Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.6; color: #222222;">
+
+    <p style="margin: 0 0 14px 0;">
+        Dear {{ contact_name or 'Sir / Madam' }},
+    </p>
+
+    <p style="margin: 0 0 14px 0;">
+        Greetings from Airtech Solutions.
+    </p>
+
+    <p style="margin: 0 0 14px 0;">
+        This is with reference to {% if discussed_with %}your discussion with {{ discussed_with }}{% else %}our verbal discussion{% endif %}{% if what %}, regarding your requirement for {{ what }}{% endif %}.
+    </p>
+
+    <p style="margin: 0 0 14px 0;">
+        {% if quotations | length > 1 %}
+            The quotations for the same are attached herewith for your kind consideration:
+        {% else %}
+            The quotation for the same is attached herewith for your kind consideration.
+        {% endif %}
+    </p>
+
+    {% if quotations | length > 1 %}
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0"
+               style="border-collapse: collapse; margin: 0 0 14px 0; font-size: 14px;">
+            {% for q in quotations %}
+            <tr>
+                <td style="padding: 4px 14px 4px 0; white-space: nowrap;"><strong>{{ q.quotation_number }}</strong></td>
+                <td style="padding: 4px 0;">{{ q.subject or q.title or q.category }}</td>
+            </tr>
+            {% endfor %}
+        </table>
+    {% endif %}
+
+    <p style="margin: 0 0 14px 0;">
+        Further if you need any clarification, please feel free to contact us.
+        Expecting valuable long-lasting business relationship with your esteemed organization.
+    </p>
+
+    <p style="margin: 0 0 14px 0;">
+        Thanking &amp; assuring you of our best attention and services at all time, we remain.
+    </p>
+
+    <p style="margin: 0;">
+        With Regards,<br>
+        <strong>Airtech Solutions India Private Limited.</strong><br>
+        {% if sender_name %}<strong>{{ sender_name }}</strong><br>{% endif %}
+        {% if sender_mobile %}Mob. No: {{ sender_mobile }}<br>{% endif %}
+        {% if sender_tel %}Tel No.{{ sender_tel }}{% endif %}
+    </p>
+
+</div>

@@ -1,0 +1,582 @@
+import type { QuotationCategory, TaxType, TermType } from '../api/constants'
+import type {
+  DamageRow,
+  LineOrigin,
+  Product,
+  ProductCategory,
+  Quotation,
+  QuotationItem,
+  QuotationInclusion,
+  QuotationItemIn,
+  QuotationPart,
+  QuotationPartIn,
+  ScopeClause,
+  ScopePreviewRequest,
+  TermOption,
+} from '../api/types'
+
+// Form values and conversions for the quotation create and edit pages (F19).
+// DD-014: a quotation has one or more parts (Part A, Part B, …). The header holds what is
+// shared (subject, validity, tax type, letter); each part holds its sale type, items,
+// terms, scope, money and note.
+
+/** Master prices kept on a row picked from the product master (not sent to the API). */
+export type PickedProduct = Pick<
+  Product,
+  'sale_price' | 'rental_price' | 'sale_price_missing' | 'rental_price_missing' | 'rental_period_unit'
+>
+
+export interface ItemRow {
+  description: string
+  product_code: string
+  quantity: string
+  unit: string
+  rate: string
+  rate_unit: string
+  duration: string
+  /** Phase 2 product link. Empty for free-text lines. */
+  category_id: string
+  product_id: string
+  /** Text shown in the product picker, e.g. "Kenwood K90T". */
+  productLabel: string
+  /** Master prices, known only for products picked on this page. */
+  product: PickedProduct | null
+  /** True once the user types a rate: a later Sale type change leaves it alone. */
+  rateOverridden: boolean
+  /** DD-014: group within the part, HSN / SAC codes, remark and locations (one per line). */
+  group_no: number
+  hsn_code: string
+  sac_code: string
+  remark: string
+  locations_title: string
+  locations: string
+  /** DD-015 (6c): accessories printed in "along with …" (a snapshot), see lib/accessoryForm.ts. */
+  inclusions: QuotationInclusion[]
+  /** Where the line came from (standard set, kit, extra) and its default values, for the "changed" tag. */
+  origin: LineOrigin | null
+  /** Ties kit and extra lines to their main line. '' for an ordinary line. */
+  linkKey: string
+}
+
+export interface GroupValues {
+  group_no: number
+  /** Shown in the form only (the PDF prints just the 1a / 2a numbering). */
+  title: string
+}
+
+/** DD-014: one part of the quotation being edited. */
+export interface PartValues {
+  /** React key; stable for the life of the form. */
+  key: string
+  /** The stored part's id (edit page), '' for a part added in this form. */
+  part_id: string
+  category: QuotationCategory | ''
+  title: string
+  /** Print GST rows and Grand Total under the part. null = the default for its sale type. */
+  showTax: boolean | null
+  note: string
+  groups: GroupValues[]
+  taxPercent: string
+  freight: string
+  deposit: string
+  items: ItemRow[]
+  /** One term per line. Auto-filled from the terms master until the user edits it (DD-011). */
+  terms: string
+  /** True once the user typed in the terms box: auto-fill then only swaps the Payment/Billing lines. */
+  termsEdited: boolean
+  paymentTerms: string
+  billingTerms: string
+  /** DD-013: Scope of Work clauses, one per line. Auto-filled for Rental until the user edits it. */
+  scope: string
+  /** DD-013: the damage-charge table printed under its clause. Follows the items; not typed by hand. */
+  scopeTable: ScopeTable | null
+  scopeSubtitle: string
+  /** True once the user typed in the scope box (or opened a saved quotation): auto-fill stops. */
+  scopeEdited: boolean
+}
+
+export interface QuotationFormValues {
+  subject: string
+  validity: string
+  taxType: TaxType
+  /** DD-012: user ids of the Airtech people who met the customer. */
+  attendees: string[]
+  /** DD-012: the letter body. Generated until the user edits it. */
+  bodyText: string
+  bodyEdited: boolean
+  parts: PartValues[]
+}
+
+export const emptyItem = (group_no = 1): ItemRow => ({
+  description: '',
+  product_code: '',
+  quantity: '1',
+  unit: 'Nos',
+  rate: '',
+  rate_unit: '',
+  duration: '1',
+  category_id: '',
+  product_id: '',
+  productLabel: '',
+  product: null,
+  rateOverridden: false,
+  group_no,
+  hsn_code: '',
+  sac_code: '',
+  remark: '',
+  locations_title: '',
+  locations: '',
+  inclusions: [],
+  origin: null,
+  linkKey: '',
+})
+
+let partKeys = 0
+const newPartKey = () => `part-${++partKeys}`
+
+export const emptyPart = (category: QuotationCategory | '' = '', title = ''): PartValues => ({
+  key: newPartKey(),
+  part_id: '',
+  category,
+  title,
+  showTax: null,
+  note: '',
+  groups: [{ group_no: 1, title: '' }],
+  taxPercent: '18',
+  freight: '0',
+  deposit: '0',
+  items: [emptyItem()],
+  terms: '',
+  termsEdited: false,
+  paymentTerms: '',
+  billingTerms: '',
+  scope: '',
+  scopeTable: null,
+  scopeSubtitle: '',
+  scopeEdited: false,
+})
+
+export const emptyQuotation = (category: QuotationCategory | '' = ''): QuotationFormValues => ({
+  subject: '',
+  validity: '30',
+  taxType: 'GST',
+  attendees: [],
+  bodyText: '',
+  bodyEdited: false,
+  parts: [emptyPart(category)],
+})
+
+export const EMPTY_QUOTATION: QuotationFormValues = emptyQuotation()
+
+// QUOTATION_CATEGORIES (api/constants.ts) with Outright Sale and Rental first: they are the
+// sale types that use master prices (Phase 2). Spelled out because this module only takes
+// type imports (node --test runs it directly).
+export const SALE_TYPES: QuotationCategory[] = ['Outright Sale', 'Rental', 'Airtime/Frequency', 'CAMC', 'NAMC']
+
+/** Active preset values of one type, plus the saved value if it is no longer an active preset. */
+export function optionValues(options: TermOption[] | null | undefined, type: TermType, current: string) {
+  const values = (options ?? []).filter((o) => o.term_type === type).map((o) => o.term_value)
+  return current && !values.includes(current) ? [...values, current] : values
+}
+
+// ---- Parts and groups (DD-014) --------------------------------------------------------
+
+export const partLetter = (index: number) => 'ABCDEFGH'[index] ?? String(index + 1)
+
+/** Default of "Print GST & Grand Total": off only for an Outright Sale part of a multi-part quotation. */
+export const defaultShowTax = (category: QuotationCategory | '', multi: boolean) =>
+  !(multi && category === 'Outright Sale')
+
+export const effectiveShowTax = (part: Pick<PartValues, 'showTax' | 'category'>, multi: boolean) =>
+  part.showTax ?? defaultShowTax(part.category, multi)
+
+/** Item indexes in printed order: by group number, keeping the order within a group. */
+export function orderedIndexes(items: Pick<ItemRow, 'group_no'>[]) {
+  return items
+    .map((item, index) => ({ group: item.group_no || 1, index }))
+    .sort((a, b) => a.group - b.group || a.index - b.index)
+    .map((x) => x.index)
+}
+
+/** Printed Sr. No. per item index (backend quotations/parts.py `item_numbers`, on printed order). */
+export function itemNumbers(items: Pick<ItemRow, 'group_no'>[]): string[] {
+  const order = orderedIndexes(items)
+  const groups = [...new Set(order.map((i) => items[i].group_no || 1))]
+  const out: string[] = new Array(items.length)
+  if (groups.length <= 1) {
+    order.forEach((index, n) => (out[index] = `${String(n + 1).padStart(2, '0')}.`))
+    return out
+  }
+  const seen = new Map<number, number>()
+  for (const index of order) {
+    const g = items[index].group_no || 1
+    const n = seen.get(g) ?? 0
+    seen.set(g, n + 1)
+    out[index] = `${groups.indexOf(g) + 1}${suffix(n)}.`
+  }
+  return out
+}
+
+function suffix(n: number): string {
+  let out = ''
+  let i = n + 1
+  while (i > 0) {
+    const rest = (i - 1) % 26
+    out = String.fromCharCode(97 + rest) + out
+    i = Math.floor((i - 1) / 26)
+  }
+  return out
+}
+
+/** The groups a part uses (its items' group numbers), with their titles. */
+export function partGroups(part: Pick<PartValues, 'groups' | 'items'>): GroupValues[] {
+  const titles = new Map(part.groups.map((g) => [g.group_no, g.title]))
+  const used = [...new Set([...part.groups.map((g) => g.group_no), ...part.items.map((i) => i.group_no || 1)])]
+  return used.sort((a, b) => a - b).map((group_no) => ({ group_no, title: titles.get(group_no) ?? '' }))
+}
+
+/** Equipment named in a part's lines, for the {equipment} placeholder of a note preset. */
+export function equipmentText(items: Pick<ItemRow, 'description' | 'productLabel'>[], categoryNames: string[] = []) {
+  const text = [...items.map((i) => `${i.description} ${i.productLabel}`), ...categoryNames].join(' ').toLowerCase()
+  const found: string[] = []
+  if (/walkie|handset|portable/.test(text)) found.push('Walkie-talkie')
+  if (/base station|base radio/.test(text)) found.push('Base Station')
+  if (/amplifier/.test(text)) found.push('Amplifier')
+  if (found.length <= 1) return found[0] ?? 'equipment'
+  return `${found.slice(0, -1).join(', ')} and ${found[found.length - 1]}`
+}
+
+export const fillPreset = (preset: string, equipment: string) => preset.replaceAll('{equipment}', equipment)
+
+/** Phase 6a: the preset notes of a part, each with its complete text ready to insert. */
+export const presetChoices = (presets: string[], equipment: string) =>
+  presets.map((preset, index) => ({ index, text: fillPreset(preset, equipment) }))
+
+// ---- Terms (DD-011) ------------------------------------------------------------------
+
+/** Same wording as the backend engine's format_selected_term: "Payment: <value>." */
+export function formatSelectedTerm(label: 'Payment' | 'Billing', value: string) {
+  const v = value
+    .trim()
+    .replace(new RegExp(`^${label}\\s*:\\s*`, 'i'), '')
+    .replace(/[\s.;:]+$/, '')
+  return v ? `${label}: ${v}.` : ''
+}
+
+/**
+ * Swap the "Payment: …" (or "Billing: …") line of edited terms for the new choice.
+ * Without such a line the new one is appended. An empty choice removes it.
+ */
+export function replaceSelectedTerm(terms: string, label: 'Payment' | 'Billing', value: string) {
+  const next = formatSelectedTerm(label, value)
+  const rows = lines(terms)
+  const at = rows.findIndex((r) => new RegExp(`^${label}\\s*:`, 'i').test(r))
+  if (at >= 0) {
+    if (next) rows[at] = next
+    else rows.splice(at, 1)
+  } else if (next) {
+    rows.push(next)
+  }
+  return rows.join('\n')
+}
+
+// ---- Scope of Work (DD-013) ---------------------------------------------------------
+
+export interface ScopeTable {
+  rows: DamageRow[]
+  note: string
+  /** The clause text the table was attached to. */
+  anchor: string
+}
+
+/** The standard damage clause says "... the charges mentioned below table shall be paid ...". */
+const DAMAGE_CLAUSE = /below table/i
+
+/** Form fields from saved or generated clauses. */
+export function scopeFromClauses(clauses: ScopeClause[]): Pick<PartValues, 'scope' | 'scopeTable'> {
+  // An empty table still marks its clause, so rows can appear later when equipment is added.
+  const withTable = clauses.find((c) => Array.isArray(c.damage_table))
+  return {
+    scope: clauses.map((c) => c.text).join('\n'),
+    scopeTable: withTable
+      ? { rows: withTable.damage_table ?? [], note: withTable.table_note ?? '', anchor: withTable.text }
+      : null,
+  }
+}
+
+/** Line that carries the damage table: its original clause, else the "below table" clause, else -1. */
+export function damageClauseIndex(scope: string, table: ScopeTable | null) {
+  if (!table) return -1
+  const rows = lines(scope)
+  const exact = rows.indexOf(table.anchor.trim())
+  return exact >= 0 ? exact : rows.findIndex((r) => DAMAGE_CLAUSE.test(r))
+}
+
+/** The scope_clauses sent to the API: one clause per line, the table on its clause. */
+export function scopePayload(scope: string, table: ScopeTable | null): ScopeClause[] {
+  const at = damageClauseIndex(scope, table)
+  return lines(scope).map((text, i) =>
+    i === at && table
+      ? { text, damage_table: table.rows, ...(table.note ? { table_note: table.note } : {}) }
+      : { text },
+  )
+}
+
+/** Inputs of the scope preview: only the fields that decide the equipment. */
+export const scopePreviewItems = (items: ItemRow[]): ScopePreviewRequest['items'] =>
+  items
+    .filter((r) => r.product_id || r.description.trim() || r.product_code.trim())
+    .map((r) => ({
+      description: r.description.trim() || null,
+      product_id: r.product_id || null,
+      product_code: r.product_code.trim() || null,
+    }))
+
+/** Changes when the default scope could change: sale type, equipment, or whether there is a deposit. */
+export const scopeKey = (v: Pick<PartValues, 'category' | 'items' | 'deposit'>) =>
+  JSON.stringify([v.category, scopePreviewItems(v.items), Number(v.deposit || 0) > 0])
+
+// ---- Product auto-fill (Phase 2) --------------------------------------------------
+
+/**
+ * The master price for the sale type: sale_price for Outright Sale, rental_price for
+ * Rental. Null when the price is missing (DD-010: never auto-fill a missing price) or
+ * the sale type has no product price (Airtime/Frequency, CAMC, NAMC).
+ */
+export function productRate(p: PickedProduct, saleType: QuotationCategory | ''): number | null {
+  if (saleType === 'Outright Sale') return p.sale_price_missing ? null : p.sale_price
+  if (saleType === 'Rental') return p.rental_price_missing ? null : p.rental_price
+  return null
+}
+
+/** True when the sale type uses a master price and that price is missing. */
+export function priceMissing(p: PickedProduct, saleType: QuotationCategory | '') {
+  return (saleType === 'Outright Sale' && p.sale_price_missing) || (saleType === 'Rental' && p.rental_price_missing)
+}
+
+/** Category picker matches: prefix first ("H" → Handset), then substring. Active only. */
+export function matchCategories(categories: ProductCategory[], text: string) {
+  const t = text.trim().toLowerCase()
+  const active = categories.filter((c) => c.active)
+  if (!t) return active
+  const starts = active.filter((c) => c.name.toLowerCase().startsWith(t))
+  const contains = active.filter((c) => !c.name.toLowerCase().startsWith(t) && c.name.toLowerCase().includes(t))
+  return [...starts, ...contains]
+}
+
+export function productLabel(p: Pick<Product, 'brand' | 'model_number'>) {
+  return [p.brand, p.model_number].filter(Boolean).join(' ')
+}
+
+/** Lower-case letters and digits only: "R7 FKP IS (350MHz)" and "R7 FKP IS 350MHz" compare equal. */
+const squash = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
+/**
+ * The line description for a picked product. Brand and model are never repeated:
+ * the name alone when it already names the model (or is part of "brand model"),
+ * otherwise "brand model — name".
+ */
+export function productDescription(p: Pick<Product, 'brand' | 'model_number' | 'name'>) {
+  const name = (p.name ?? '').trim()
+  const label = productLabel(p)
+  const model = squash(p.model_number)
+  const n = squash(name)
+  if (n && model && n.includes(model)) return name
+  if (n && squash(label).includes(n)) return label
+  return label && name ? `${label} — ${name}` : label || name
+}
+
+const rentalUnit = (p: PickedProduct, saleType: QuotationCategory | '') =>
+  saleType === 'Rental' && p.rental_period_unit ? `per ${p.rental_period_unit}` : ''
+
+/** Outright Sale has no duration: it is hidden on the form and fixed at 1. */
+export const usesDuration = (saleType: QuotationCategory | '') => saleType !== 'Outright Sale'
+
+/** Fill a row from a picked product. Quantity (and duration, where used) are left as typed. */
+export function applyProduct(row: ItemRow, p: Product, saleType: QuotationCategory | ''): ItemRow {
+  const picked: PickedProduct = {
+    sale_price: p.sale_price,
+    rental_price: p.rental_price,
+    sale_price_missing: p.sale_price_missing,
+    rental_price_missing: p.rental_price_missing,
+    rental_period_unit: p.rental_period_unit,
+  }
+  const rate = productRate(picked, saleType)
+  return {
+    ...row,
+    category_id: p.category_id,
+    product_id: p.product_id,
+    productLabel: productLabel(p),
+    product: picked,
+    description: productDescription(p),
+    product_code: p.product_code,
+    unit: p.unit || 'Nos',
+    rate: rate === null ? '' : String(rate),
+    rate_unit: rentalUnit(picked, saleType),
+    duration: usesDuration(saleType) ? row.duration : '1',
+    rateOverridden: false,
+    // DD-014: the product's HSN / SAC codes; a code typed on a free-text line is kept otherwise.
+    hsn_code: p.hsn_code ?? row.hsn_code,
+    sac_code: p.sac_code ?? row.sac_code,
+  }
+}
+
+/**
+ * After a Sale type change: re-price product rows whose rate the user has not typed.
+ * Outright Sale also resets every duration to 1, since the field is hidden.
+ */
+export function repriceRows(rows: ItemRow[], saleType: QuotationCategory | ''): ItemRow[] {
+  return rows.map((row) => {
+    const r = usesDuration(saleType) ? row : { ...row, duration: '1' }
+    if (!r.product || r.rateOverridden) return r
+    const rate = productRate(r.product, saleType)
+    // DD-015 (6c): the snapshot follows the master price the line now shows.
+    const origin = r.origin ? { ...r.origin, default: { ...r.origin.default, rate } } : r.origin
+    return { ...r, rate: rate === null ? '' : String(rate), rate_unit: rentalUnit(r.product, saleType), origin }
+  })
+}
+
+/** Unlink a row from the product master, keeping its text and numbers as free text. */
+export const unlinkProduct = (row: ItemRow): ItemRow => ({ ...row, product_id: '', productLabel: '', product: null })
+
+// ---- Conversions ------------------------------------------------------------------
+
+function itemRowFromSaved(i: QuotationItem): ItemRow {
+  return {
+    ...emptyItem(i.group_no ?? 1),
+    description: i.description,
+    product_code: i.product_code ?? '',
+    quantity: String(i.quantity),
+    unit: i.unit ?? 'Nos',
+    // DD-015 (6c): a blank rate stays blank.
+    rate: i.rate === null || i.rate === undefined ? '' : String(i.rate),
+    rate_unit: i.rate_unit ?? '',
+    duration: String(i.duration ?? 1),
+    product_id: i.product_id ?? '',
+    productLabel: i.product_id ? i.product_code || 'Linked product' : '',
+    // A saved rate is never re-priced silently.
+    rateOverridden: true,
+    hsn_code: i.hsn_code ?? '',
+    sac_code: i.sac_code ?? '',
+    remark: i.remark ?? '',
+    locations_title: i.locations_title ?? '',
+    locations: (i.locations ?? []).join('\n'),
+    inclusions: i.inclusions ?? [],
+    origin: i.origin ?? null,
+    linkKey: i.link_key ?? '',
+  }
+}
+
+/** Form values of a saved part. Its terms and scope are snapshots: marked edited, never refilled silently. */
+export function partFromSaved(p: Pick<QuotationPart, 'category' | 'items' | 'terms' | 'scope_clauses'> &
+  Partial<QuotationPart>): PartValues {
+  const items = [...(p.items ?? [])].sort((a, b) => a.position - b.position)
+  return {
+    ...emptyPart(p.category, p.title ?? ''),
+    part_id: p.part_id ?? '',
+    showTax: p.show_tax ?? null,
+    note: p.note ?? '',
+    groups: (p.groups ?? []).map((g) => ({ group_no: g.group_no, title: g.title ?? '' })),
+    taxPercent: String(p.tax_percent ?? 18),
+    freight: String(p.freight ?? 0),
+    deposit: String(p.security_deposit ?? 0),
+    items: items.length ? items.map(itemRowFromSaved) : [emptyItem()],
+    terms: (p.terms ?? []).join('\n'),
+    termsEdited: true,
+    paymentTerms: p.payment_terms ?? '',
+    billingTerms: p.billing_terms ?? '',
+    ...scopeFromClauses(p.scope_clauses ?? []),
+    scopeSubtitle: p.scope_subtitle ?? '',
+    scopeEdited: true,
+  }
+}
+
+/** Form values from a saved quotation, for the edit page (F19). */
+export function valuesFromQuotation(q: Quotation): QuotationFormValues {
+  const parts = q.parts?.length
+    ? q.parts.map(partFromSaved)
+    : // A quotation read before Phase 5 has no parts: its header is the single part.
+      [
+        partFromSaved({
+          category: q.category,
+          items: q.items,
+          terms: q.terms,
+          scope_clauses: q.scope_clauses,
+          scope_subtitle: q.scope_subtitle,
+          tax_percent: q.tax_percent,
+          freight: q.freight,
+          security_deposit: q.security_deposit,
+          payment_terms: q.payment_terms,
+          billing_terms: q.billing_terms,
+        }),
+      ]
+  return {
+    subject: q.subject,
+    validity: String(q.validity_days ?? 30),
+    taxType: q.tax_type ?? 'GST',
+    attendees: q.attendees ?? [],
+    bodyText: q.body_text ?? '',
+    // A saved body is a snapshot: never regenerate it silently.
+    bodyEdited: !!q.body_text,
+    parts,
+  }
+}
+
+export const lines = (text: string) =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+
+export const itemsPayload = (items: ItemRow[]): QuotationItemIn[] =>
+  orderedIndexes(items).map((index, n) => {
+    const r = items[index]
+    return {
+      description: r.description.trim(),
+      product_id: r.product_id || null,
+      product_code: r.product_code.trim() || null,
+      quantity: r.quantity,
+      unit: r.unit.trim() || 'Nos',
+      // DD-015 (6c): a blank rate is sent as blank, never as 0. It blocks Submit for approval.
+      rate: r.rate.trim() === '' ? null : r.rate,
+      rate_unit: r.rate_unit.trim() || null,
+      duration: r.duration || '1',
+      position: n + 1,
+      group_no: r.group_no || 1,
+      hsn_code: r.hsn_code.trim() || null,
+      sac_code: r.sac_code.trim() || null,
+      remark: r.remark.trim() || null,
+      locations_title: r.locations_title.trim() || null,
+      locations: lines(r.locations),
+      inclusions: r.inclusions,
+      origin: r.origin,
+      link_key: r.linkKey || null,
+    }
+  })
+
+/**
+ * The `parts` sent to the API. On create an untouched scope is left to the server (it
+ * generates it from the saved items, DD-013). On edit the scope is always sent.
+ */
+export function partsPayload(parts: PartValues[], mode: 'create' | 'edit'): QuotationPartIn[] {
+  return parts.map((p) => {
+    const category = p.category as QuotationPartIn['category']
+    const used = partGroups(p)
+    return {
+      ...(p.part_id ? { part_id: p.part_id } : {}),
+      category,
+      title: p.title.trim() || null,
+      show_tax: p.showTax,
+      note: p.note.trim() || null,
+      groups: used.map((g) => ({ group_no: g.group_no, title: g.title.trim() || null })),
+      tax_percent: Number(p.taxPercent || 0),
+      freight: Number(p.freight || 0),
+      security_deposit: Number(p.deposit || 0),
+      terms: lines(p.terms),
+      payment_terms: p.paymentTerms || null,
+      billing_terms: p.billingTerms || null,
+      scope_clauses: mode === 'edit' || p.scopeEdited ? scopePayload(p.scope, p.scopeTable) : undefined,
+      items: itemsPayload(p.items),
+    }
+  })
+}

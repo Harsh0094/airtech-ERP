@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Quotation {{ quotation_number }}</title>
+  <link rel="stylesheet" href="quotation.css">
+</head>
+<body>
+{#
+  ============================================================
+  AIRTECH QUOTATION TEMPLATE (Jinja2)
+  One quotation = one PDF = a list of PARTS.
+  Single-offer quotation -> parts has 1 entry
+  Multi-offer quotation -> parts has 2+ entries
+  ============================================================
+#}
+
+{% macro damage_table(rows, note) %}
+{% set half = (rows | length + 1) // 2 %}
+<table class="damage-table">
+  <thead>
+    <tr>
+      <th class="c-sr">Sr. No.</th>
+      <th>Description</th>
+      <th class="c-rate">Basic Rate</th>
+      <th class="c-sr">Sr. No.</th>
+      <th>Description</th>
+      <th class="c-rate">Basic Rate</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for i in range(half) %}
+    {% set left = rows[i] %}
+    {% set right = rows[i + half] if (i + half) < (rows | length) else none %}
+    <tr>
+      <td class="c-sr">{{ left.sr if left.sr is defined else i + 1 }}</td>
+      <td>{{ left.description }}</td>
+      <td class="c-rate">{{ left.rate }}</td>
+      {% if right %}
+      <td class="c-sr">{{ right.sr if right.sr is defined else i + half + 1 }}</td>
+      <td>{{ right.description }}</td>
+      <td class="c-rate">{{ right.rate }}</td>
+      {% else %}
+      <td></td><td></td><td></td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% if note %}<p class="table-note">{{ note }}</p>{% endif %}
+{% endmacro %}
+
+{% macro clauses(list) %}
+<ol class="clauses">
+  {% for c in list %}
+    {% if c is string %}
+      <li>{{ c | safe }}</li>
+    {% else %}
+      <li>
+        {% if c.highlight %}
+          <mark>{{ c.text | safe }}</mark>
+        {% else %}
+          {{ c.text | safe }}
+        {% endif %}
+        {% if c.damage_table %}
+          {{ damage_table(c.damage_table, c.table_note) }}
+        {% endif %}
+      </li>
+    {% endif %}
+  {% endfor %}
+</ol>
+{% endmacro %}
+
+{# Legacy adapter: old flat data -> one part #}
+{% if parts is not defined %}
+{% set parts = [{
+  'title': offer_title,
+  'category': category | default(''),
+  'frequency_details': frequency_details,
+  'maintenance_coverage': maintenance_coverage,
+  'contract_months': contract_months,
+  'groups': [{'items': items or []}],
+  'subtotal': subtotal,
+  'security_deposit': security_deposit | default(0),
+  'total_basic_amount': total_basic_amount | default(subtotal),
+  'freight': freight | default(0),
+  'taxable_amount': taxable_amount | default(subtotal),
+  'tax_type': tax_type,
+  'tax_percent': tax_percent,
+  'tax_amount': tax_amount,
+  'total': total,
+  'terms_html': terms,
+  'terms_heading': 'Terms & Conditions:'
+}] %}
+{% endif %}
+
+{# Letterhead #}
+<div class="letterhead-top">
+  <img class="letterhead-logo"
+       src="airtech-logo.png"
+       alt="Airtech Solutions India Pvt. Ltd.">
+  <p class="letterhead-cin">CIN NO. U64204MH2011PTC216098</p>
+  {% if letterhead_tagline %}
+    <p class="letterhead-tagline">{{ letterhead_tagline }}</p>
+  {% endif %}
+</div>
+
+<div class="letterhead-bottom">
+  <img src="airtech-footer.png"
+       alt="Airtech address, phone, email and website">
+</div>
+
+<table class="page-frame">
+  <thead>
+    <tr><td><div class="header-space"></div></td></tr>
+  </thead>
+  <tfoot>
+    <tr><td><div class="footer-space"></div></td></tr>
+  </tfoot>
+  <tbody>
+    <tr>
+      <td class="page-body">
+        <main class="quotation-document">
+
+          {# Date (and optional quotation reference) #}
+          {% set show_quotation_ref = true %}
+          <div class="ref-row">
+            <p><strong>Date:</strong> {{ quotation_date }}</p>
+            {% if show_quotation_ref and quotation_number %}
+              <p class="ref-no">
+                <strong>Quotation No:</strong> {{ quotation_number }}{% if revision_number %} (Rev {{ revision_number }}){% endif %}
+              </p>
+            {% endif %}
+          </div>
+
+          {# Customer and site #}
+          {% set client = customer_company or customer_name %}
+          <section class="recipient-section">
+            <p>To,</p>
+            <p><strong>{% if client[:4] | lower != 'm/s.' %}M/s. {% endif %}{{ client }}</strong></p>
+            {% if customer_address %}
+              <p class="multiline">{{ customer_address }}</p>
+            {% endif %}
+            {% if site_name or site_address %}
+              <p>
+                <strong>Site:</strong>
+                {{ site_name or '' }}{% if site_name and site_address %}, {% endif %}{{ site_address or '' }}
+              </p>
+            {% endif %}
+          </section>
+
+          {# Subject and introduction #}
+          <section class="subject-section">
+            <p class="subject"><strong>Subject:</strong> {{ subject }}</p>
+            {% if body_paragraphs %}
+              {# DD-012: the quotation's own letter body (snapshot) #}
+              {% for para in body_paragraphs %}
+                <p class="multiline">{{ para }}</p>
+              {% endfor %}
+            {% else %}
+            <p>Dear {{ contact_person or 'Sir/ Madam' }},</p>
+            {% if greeting_text %}<p>{{ greeting_text }}</p>{% endif %}
+            {% if introduction %}<p>{{ introduction }}</p>{% endif %}
+            {% if thanks_text %}<p>{{ thanks_text }}</p>{% endif %}
+
+            {% if discussed_with %}
+              <p>
+                This is with reference to your discussion with {{ discussed_with }},
+                regarding your requirement for {{ offer_for or requirement_text }}.
+                The quotation for the same is furnished below for your kind consideration:
+              </p>
+            {% else %}
+              <p>
+                This is with reference to our verbal discussion, regarding your
+                requirement of {{ requirement_text }}.
+                We have pleasure in quoting for the same as under:
+              </p>
+            {% endif %}
+            {% endif %}
+
+            {% if parts | length > 1 %}
+              <p class="part-intro">Further in continuation to your requirement, we are pleased to quote for:</p>
+              <ul class="part-index">
+                {% for part in parts %}
+                  <li>
+                    <strong>Part {{ 'ABCDEFGH'[loop.index0] }}:</strong>
+                    {{ part.summary or part.title }}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          </section>
+
+          {# Parts, products, totals and terms (DD-014: columns and totals as in the 10-10-2026 formats) #}
+          {% for part in parts %}
+          {% set letter = part.letter | default('ABCDEFGH'[loop.index0]) %}
+          {% set multi = parts | length > 1 %}
+
+          <section class="part">
+
+            {% if multi %}
+              <h3 class="part-title">
+                Part {{ letter }}: {{ part.title or part.category }}:
+              </h3>
+            {% endif %}
+
+            {% if part.frequency_details %}
+              <section class="detail-block">
+                <h4>Airtime / Frequency Details</h4>
+                <p class="multiline">{{ part.frequency_details }}</p>
+              </section>
+            {% endif %}
+
+            {% if part.maintenance_coverage %}
+              <section class="detail-block">
+                <h4>Maintenance Contract</h4>
+                <p>
+                  <strong>Coverage:</strong>
+                  {{ part.maintenance_coverage }}
+                  {% if part.contract_months %}
+                    &nbsp;|&nbsp;
+                    <strong>Period:</strong>
+                    {{ part.contract_months }} months
+                  {% endif %}
+                </p>
+              </section>
+            {% endif %}
+
+            {% set part_category = part.category | default(category | default('')) %}
+            {% set is_rental_part = (part_category | lower | trim == 'rental') %}
+            {% set all_items = part.groups | map(attribute='items') | sum(start=[]) %}
+            {% set show_duration = is_rental_part or (all_items | selectattr('rate_unit') | list | length) > 0 %}
+            {% set pre_amount_cols = 4 + (1 if show_duration else 0) %}
+            {% set multi_group = part.groups | length > 1 %}
+            {% set has_remark = part.has_remark | default(false) %}
+            {% set show_tax = part.show_tax | default(true) %}
+            {% set part_tax_rows = part.tax_rows if part.tax_rows is defined else tax_rows %}
+
+            {% if part.remark %}
+              <p class="part-remark">
+                <strong>Remark:</strong> {{ part.remark }}
+              </p>
+            {% endif %}
+
+            {# Product table #}
+            <table class="items-table{{ ' rental-items-table' if is_rental_part else ' sale-items-table' }}{{ ' with-remark' if has_remark }}">
+              <colgroup>
+                <col class="col-sr">
+                <col class="col-desc">
+                <col class="col-rate">
+                <col class="col-qty">
+                {% if show_duration %}
+                  <col class="col-dur">
+                {% endif %}
+                <col class="col-amt">
+                {% if has_remark %}
+                  <col class="col-remark">
+                {% endif %}
+              </colgroup>
+
+              <thead>
+                <tr>
+                  <th>Sr. No.</th>
+                  {% if is_rental_part %}
+                    <th>Product Description</th>
+                    <th>Basic Rate<br>Per month /<br>Per Unit</th>
+                    <th>Quantity</th>
+                    <th>No. of<br>Months</th>
+                    <th>Amount</th>
+                  {% else %}
+                    <th>Description</th>
+                    <th>Unit / Rate</th>
+                    <th>Qty</th>
+                    {% if show_duration %}
+                      <th>Duration</th>
+                    {% endif %}
+                    <th>Basic Amount</th>
+                  {% endif %}
+                  {% if has_remark %}
+                    <th>Remark</th>
+                  {% endif %}
+                </tr>
+              </thead>
+
+              <tbody class="items">
+                {% for group in part.groups %}
+                  {% set g = loop.index %}
+                  {% for item in group['items'] %}
+                    <tr>
+                      <td class="center">
+                        {{ item.sr or ((g ~ 'abcdefghijklmnopqrstuvwxyz'[loop.index0] ~ '.') if multi_group else ('%02d.' % loop.index)) }}
+                      </td>
+
+                      <td class="desc">
+                        {% set d = (item.description or '') | trim %}
+                        {% if is_rental_part and not (d | lower).startswith('rental charges') %}Rental Charges for {% endif %}{{ d }}{{ '.' if d and d[-1] not in '.!?' }}
+
+                        {% for code in item.codes | default([]) %}
+                          <div class="item-code"><strong>{{ code }}.</strong></div>
+                        {% else %}
+                          {% if item.sac_code %}<div class="item-code"><strong>SAC Code: {{ item.sac_code }}.</strong></div>{% endif %}
+                        {% endfor %}
+
+                        {% if item.locations_list %}
+                          <div class="item-locations">
+                            <mark><strong>{{ item.locations_title or 'Locations:' }}</strong></mark>
+                            <ul>
+                              {% for place in item.locations_list %}
+                                <li>{{ place }}</li>
+                              {% endfor %}
+                            </ul>
+                          </div>
+                        {% endif %}
+
+                        {% if item.note %}
+                          <div class="item-note">
+                            <mark><strong>Note:</strong> {{ item.note }}</mark>
+                          </div>
+                        {% endif %}
+
+                        {% if item.product_code %}
+                          <div class="code">
+                            Product Code: {{ item.product_code }}
+                          </div>
+                        {% endif %}
+
+                      </td>
+
+                      <td class="num">{{ item.rate }}</td>
+                      <td class="center">
+                        {% if item.qty_display is defined %}
+                          {{ item.qty_display }}
+                        {% else %}
+                          {% set qty = item.quantity | float %}
+                          {{ ('%02d' % qty | int) if qty == (qty | int) else qty }}
+                          {% if item.unit %} {{ item.unit }}{{ '.' if item.unit | lower == 'nos' }}{% endif %}
+                        {% endif %}
+                      </td>
+
+                      {% if show_duration %}
+                        <td class="center">
+                          {% if is_rental_part %}
+                            {# DD-014: "12 Months" as in the formats #}
+                            {{ item.duration_display }}{% if item.duration_display %} Month{{ '' if item.duration_display == '1' else 's' }}{% endif %}
+                          {% else %}
+                            {{ item.duration_display }} {{ item.rate_unit }}
+                          {% endif %}
+                        </td>
+                      {% endif %}
+
+                      <td class="num">{{ item.line_total }}</td>
+
+                      {% if has_remark and item.remark_rowspan %}
+                        <td class="remark" rowspan="{{ item.remark_rowspan }}">{{ item.remark or '' }}</td>
+                      {% endif %}
+                    </tr>
+                  {% endfor %}
+                {% endfor %}
+              </tbody>
+
+              {# Commercial totals #}
+              {% set freight_amt = part.freight | default(0) | string | replace(',', '') | float %}
+              {% set deposit_amt = part.security_deposit | default(0) | string | replace(',', '') | float %}
+              {% set show_freight = (part_category | lower | trim == 'outright sale' and freight_amt > 0) %}
+              {% set show_deposit = (is_rental_part and deposit_amt > 0) %}
+              {# Subtotal row only when something is added below it; otherwise it would
+                 simply repeat the Total Basic Amount. #}
+              {% set show_subtotal = show_freight or show_deposit %}
+              {% set remark_cell = '<td></td>' if has_remark else '' %}
+
+              <tbody class="totals">
+                {% if show_subtotal %}
+                  <tr>
+                    <td colspan="{{ pre_amount_cols }}" class="label">
+                      {{ 'Rental Charges' if is_rental_part else 'Sub Total' }}
+                    </td>
+                    <td class="num">{{ part.subtotal }}</td>
+                    {{ remark_cell | safe }}
+                  </tr>
+                {% endif %}
+
+                {% if show_freight %}
+                  <tr>
+                    <td colspan="{{ pre_amount_cols }}" class="label">Freight</td>
+                    <td class="num">{{ part.freight }}</td>
+                    {{ remark_cell | safe }}
+                  </tr>
+                {% endif %}
+
+                {% if show_deposit %}
+                  <tr>
+                    <td colspan="{{ pre_amount_cols }}" class="label">Refundable Security Deposit</td>
+                    <td class="num">{{ part.security_deposit }}</td>
+                    {{ remark_cell | safe }}
+                  </tr>
+                {% endif %}
+
+                <tr class="basic-total">
+                  <td colspan="{{ pre_amount_cols }}" class="label">Total Basic Amount{% if multi %} of part {{ letter }}{% endif %}</td>
+                  <td class="num">{{ part.total_basic_amount | default(part.subtotal) }}</td>
+                  {{ remark_cell | safe }}
+                </tr>
+
+                {% if show_tax %}
+                  {% for tax_row in part_tax_rows %}
+                    <tr class="tax-row">
+                      <td colspan="{{ pre_amount_cols }}" class="label">
+                        {{ tax_row.label }}{% if show_deposit %} on Rental Charges{% endif %}
+                      </td>
+                      <td class="num">{{ tax_row.amount }}</td>
+                      {{ remark_cell | safe }}
+                    </tr>
+                  {% endfor %}
+
+                  <tr class="grand-total">
+                    <td colspan="{{ pre_amount_cols }}" class="label">Grand Total{% if multi %} of part {{ letter }}{% endif %}</td>
+                    <td class="num">{{ part.total }}</td>
+                    {{ remark_cell | safe }}
+                  </tr>
+                {% endif %}
+              </tbody>
+            </table>
+
+            {# DD-014: optional note under the part (for example the Airtalk airtime note) #}
+            {% if part.note %}
+              <p class="part-note"><strong>Note:</strong> {{ part.note }}</p>
+            {% endif %}
+
+            {# Terms for this part #}
+            {% if part.terms or part.terms_html %}
+              <section class="terms-section">
+                {# Saved terms HTML may already start with its own heading: don't print it twice #}
+                {% set terms_head = (part.terms_html | default('') | string | lower)[:400] %}
+                {% set terms_has_own_heading = ('terms & conditions' in terms_head) or ('terms &amp; conditions' in terms_head) or ('terms &#38; conditions' in terms_head) %}
+                {% if part.terms_heading != '' and not terms_has_own_heading %}
+                  <h4 class="terms-title">
+                    {{ part.terms_heading or 'Terms & Conditions:' }}
+                  </h4>
+                {% endif %}
+                {% if part.terms and not part.terms_html %}
+                  {{ clauses(part.terms) }}
+                {% endif %}
+                {% if part.terms_html %}
+                  <div class="terms-html">
+                    {{ part.terms_html | safe }}
+                  </div>
+                {% endif %}
+              </section>
+            {% endif %}
+
+          </section>
+          {% endfor %}
+
+          {# Free-text notes #}
+          {% if notes %}
+            <section class="terms-section">
+              <div class="terms-notes">{{ notes }}</div>
+            </section>
+          {% endif %}
+
+          {# Billing and Payment are included in the unified Terms & Conditions list by the PDF service. #}
+
+          {# Delivery remains a separate commercial term if supplied #}
+          {% if delivery_terms %}
+            <section class="terms-section">
+              <p><strong>Delivery:</strong> {{ delivery_terms }}</p>
+            </section>
+          {% endif %}
+
+          {# Closing block #}
+          {% if sender_name %}
+            <section class="closing">
+              <p>
+                {{ closing_text or 'Thanking &amp; assuring you of our best attention and services at all time, we remain.' | safe }}
+              </p>
+              <p class="sign-off">
+                With Regards,<br>
+                <strong>Airtech Solutions India Private Limited.</strong><br>
+                <strong>{{ sender_name }}</strong>
+                {% if sender_mobile %}<br>Mob. No: {{ sender_mobile }}{% endif %}
+                {% if sender_tel %}<br>Tel No. {{ sender_tel }}{% endif %}
+              </p>
+            </section>
+          {% endif %}
+
+          {# Scope of work: one page per part that has one (DD-014), else the quotation's own #}
+          {% set scoped_parts = parts | selectattr('scope_clauses', 'defined') | selectattr('scope_clauses') | list %}
+          {% if scoped_parts %}
+            {% for part in scoped_parts %}
+              <section class="scope-section">
+                <h3 class="scope-title">Scope of work{% if parts | length > 1 and scoped_parts | length > 1 %} (Part {{ part.letter }}){% endif %}</h3>
+                {% if part.scope_subtitle %}
+                  <p class="scope-subtitle">({{ part.scope_subtitle }})</p>
+                {% endif %}
+                {{ clauses(part.scope_clauses) }}
+              </section>
+            {% endfor %}
+          {% elif scope_clauses %}
+            <section class="scope-section">
+              <h3 class="scope-title">Scope of work</h3>
+              {% if scope_subtitle %}
+                <p class="scope-subtitle">({{ scope_subtitle }})</p>
+              {% endif %}
+              {{ clauses(scope_clauses) }}
+            </section>
+          {% endif %}
+
+          {# Signatures #}
+          <section class="signature-section">
+            <div>
+              <p>Signature of the Owner</p>
+              <strong>Airtech Solutions India Private Limited.</strong>
+            </div>
+            <div>
+              <p>Signature of the User</p>
+              <strong>{{ customer_company or customer_name }}</strong>
+            </div>
+          </section>
+
+        </main>
+      </td>
+    </tr>
+  </tbody>
+</table>
+</body>
+</html>

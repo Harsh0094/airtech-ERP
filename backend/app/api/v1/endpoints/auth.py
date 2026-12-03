@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.modules.auth.dependencies import get_current_user_id
+from app.modules.auth.dependencies import get_current_user_id, require_roles
 
 
 
@@ -10,13 +12,18 @@ from app.modules.auth.schemas import (
     LoginRequest,
     RegisterRequest,
     TokenResponse,
+    UserContactUpdate,
     UserResponse,
+    UserRole,
 )
 
 from app.modules.auth.service import (
     get_user_by_email,
     register_user,
     get_user_by_id,
+    list_users,
+    update_user_contact,
+    user_out,
 )
 
 from app.modules.auth.security import (
@@ -34,6 +41,8 @@ router = APIRouter(
 
 # -------------------------
 # REGISTER
+# Allowed: Admin only. Self-registration is not permitted (PRD §4).
+# The Admin chooses the new user's role (default Sales).
 # -------------------------
 @router.post(
     "/register",
@@ -43,6 +52,7 @@ router = APIRouter(
 def register(
     register_data: RegisterRequest,
     db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("Admin")),
 ):
     # Hash the password before saving it
     hashed_password = hash_password(
@@ -54,6 +64,7 @@ def register(
         name=register_data.name,
         email=str(register_data.email),
         password_hash=hashed_password,
+        role=register_data.role,
     )
 
     # Email already exists
@@ -147,10 +158,61 @@ def get_me(
             detail="Account is inactive",
         )
 
-    return {
-        "user_id": str(user["user_id"]),
-        "name": user["name"],
-        "email": user["email"],
-        "role": user["role"],
-    }
-    
+    return user_out(user)
+
+
+# -------------------------
+# UPDATE MY CONTACT NUMBERS (DD-014)
+# Allowed: any active user, for their own mobile / tel only.
+# -------------------------
+@router.patch(
+    "/me",
+    response_model=UserResponse,
+)
+def update_me(
+    payload: UserContactUpdate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles(*UserRole.__args__)),
+):
+    user = update_user_contact(db, str(current_user["user_id"]),
+                               payload.model_dump(exclude_unset=True), current_user)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return user_out(user)
+
+
+# -------------------------
+# UPDATE A USER'S CONTACT NUMBERS (DD-014)
+# Allowed: Admin only.
+# -------------------------
+@router.patch(
+    "/users/{user_id}",
+    response_model=UserResponse,
+)
+def update_user(
+    user_id: UUID,
+    payload: UserContactUpdate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("Admin")),
+):
+    user = update_user_contact(db, str(user_id), payload.model_dump(exclude_unset=True), current_user)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return user_out(user)
+
+
+# -------------------------
+# USER LIST
+# Allowed: roles that assign enquiries (PRD §6), so they can pick an owner.
+# Returns active users only.
+# -------------------------
+@router.get(
+    "/users",
+    response_model=list[UserResponse],
+)
+def get_users(
+    role: UserRole | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("Admin", "Sales Manager", "SDE")),
+):
+    return [user_out(user) for user in list_users(db=db, role=role)]

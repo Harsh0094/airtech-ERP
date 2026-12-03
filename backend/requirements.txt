@@ -7,3 +7,9 @@ python-dotenv
 alembic
 pwdlib[argon2]
 PyJWT
+python-multipart
+openpyxl
+reportlab
+pytest
+httpx
+tzdata

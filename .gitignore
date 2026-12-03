@@ -18,3 +18,7 @@ build/
 
 # IDE
 .vscode/
+
+# Archives
+*.zip
+docs/reference/

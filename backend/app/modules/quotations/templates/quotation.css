@@ -1,0 +1,597 @@
+/* =========================================================
+   AIRTECH SOLUTIONS — QUOTATION PRINT DESIGN
+   Matches the company quotation PDF:
+   Cambria 11pt body, plain black-grid tables, bold labels.
+   Layout (letterhead, page-frame spacers, parts, scope page)
+   is unchanged.
+   Fonts: Cambria on Windows/Mac; on Linux servers install
+   `fonts-crosextra-caladea` (metric-identical to Cambria)
+   and `fonts-crosextra-carlito` (metric-identical to Calibri).
+   ========================================================= */
+
+/* ---------- A4 page setup ---------- */
+@page {
+  size: A4;
+  margin: 0;
+}
+
+/* ---------- Global settings ---------- */
+* {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  color: #000;
+  background: #fff;
+  font-family: Cambria, Caladea, "Times New Roman", Times, serif;
+  font-size: 11pt;
+  line-height: 1.18;
+}
+
+strong { font-weight: 700; }
+
+.num       { text-align: right; white-space: nowrap; }
+.center    { text-align: center; }
+.multiline { white-space: pre-line; }
+
+/* ---------- Repeating letterhead ---------- */
+.letterhead-top {
+  position: fixed;
+  top: 10mm;
+  right: 15mm;
+  width: 88mm;
+  text-align: center;
+}
+
+.letterhead-logo {
+  display: block;
+  width: 88mm;
+  height: auto;
+}
+
+.letterhead-cin,
+.letterhead-tagline {
+  margin: 1.5mm 0 0;
+  font-family: Calibri, Carlito, Arial, Helvetica, sans-serif;
+  font-size: 11pt;
+  color: #000;
+}
+
+.letterhead-tagline {
+  margin-top: 0.5mm;
+  font-size: 9pt;
+}
+
+.letterhead-bottom {
+  position: fixed;
+  bottom: 8mm;
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+
+.letterhead-bottom img {
+  display: inline-block;
+  width: 150mm;
+  max-width: 100%;
+  height: auto;
+}
+
+/* ---------- Page frame and repeating spacers ---------- */
+.page-frame {
+  width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+.page-frame > thead { display: table-header-group; }
+.page-frame > tfoot { display: table-footer-group; }
+
+.page-frame > thead td,
+.page-frame > tfoot td,
+.page-frame > tbody > tr > td {
+  padding: 0;
+  border: 0;
+}
+
+.header-space { height: 50mm; }
+.footer-space { height: 28mm; }
+
+/* Text area: same side margins as the company PDF (~25 mm / 23 mm) */
+.page-body {
+  padding: 0 23mm 0 25mm !important;
+  vertical-align: top;
+}
+
+.quotation-document {
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* ---------- Date row ---------- */
+.ref-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12mm;
+  margin: 0 0 13pt;
+}
+
+.ref-row p { margin: 0; }
+
+/* ---------- Recipient ---------- */
+.recipient-section { margin: 0 0 13pt; }
+
+.recipient-section p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Subject and introduction ---------- */
+.subject-section { margin: 0 0 6pt; }
+
+.subject-section p {
+  margin: 0 0 13pt;
+  overflow-wrap: anywhere;
+}
+
+.part-index {
+  margin: -6pt 0 8pt;
+  padding-left: 6mm;
+}
+
+.part-index li { margin: 2pt 0; }
+
+/* ---------- Part headings ---------- */
+.part { margin-top: 0; }
+
+.part + .part { margin-top: 16pt; }
+
+.part-title {
+  margin: 0 0 6pt;
+  font-size: 11pt;
+  font-weight: 700;
+  text-decoration: underline;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.part-remark {
+  margin: 0 0 6pt;
+  padding: 4pt 7pt;
+  background: #fff8e1;
+  border-left: 3px solid #000;
+  break-after: avoid;
+}
+
+.detail-block { margin: 10pt 0; }
+.detail-block h4 { margin: 0 0 3pt; font-size: 11pt; }
+.detail-block p { margin: 0; }
+
+/* =========================================================
+   ITEMS TABLE
+   Plain black grid. Totals live in the same table so the
+   amounts line up under the Amount column.
+   ========================================================= */
+.items-table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+  border: 0.75pt solid #000;
+  font-size: 11pt;
+}
+
+.items-table th,
+.items-table td {
+  border: 0.75pt solid #000;
+  padding: 3pt 5pt;
+  vertical-align: middle;
+  overflow-wrap: break-word;
+}
+
+.items-table thead { display: table-header-group; }
+
+.items-table th {
+  overflow-wrap: normal;
+  background: #fff;
+  color: #000;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.15;
+}
+
+/* Column widths (description is the flexible column) */
+.items-table .col-sr   { width: 7%; }
+.items-table .col-qty  { width: 10%; }
+.items-table .col-rate { width: 17%; }
+.items-table .col-dur  { width: 13%; }
+
+/* Outright-sale tables: wider quantity / rate columns */
+.sale-items-table .col-qty  { width: 15%; }
+.sale-items-table .col-rate { width: 16%; }
+.sale-items-table .col-dur  { width: 13%; }
+.sale-items-table .col-amt  { width: 18%; }
+.items-table .col-amt  { width: 16%; }
+
+.items-table td.desc {
+  text-align: left;
+  vertical-align: top;
+}
+
+.items-table td.desc .code {
+  margin-top: 2pt;
+  font-size: 9.5pt;
+}
+
+.items-table td.num { font-variant-numeric: tabular-nums; }
+
+.items-table tbody.items td:first-child { vertical-align: top; }
+
+.items-table tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* ---------- Totals ---------- */
+.items-table tbody.totals td {
+  padding: 2.5pt 5pt;
+  line-height: 1.2;
+}
+
+/* Each totals label sits on its own ruled line, like the company PDF. */
+.items-table tbody.totals td.label {
+  text-align: right;
+  padding-right: 8pt;
+}
+
+.items-table tbody.totals tr.basic-total td {
+  font-weight: 700;
+}
+
+.items-table tbody.totals tr.grand-total td {
+  font-weight: 700;
+  border-top: 0.75pt solid #000;
+  border-bottom: 0.75pt solid #000;
+  background: #f2f2f2;
+}
+
+.items-table tbody.totals tr.grand-total td.num { font-size: 11.5pt; }
+
+.items-table tbody.totals,
+.items-table tbody.totals tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* ---------- Terms and conditions ---------- */
+.terms-section {
+  margin-top: 13pt;
+  overflow-wrap: anywhere;
+  break-inside: auto;
+  page-break-inside: auto;
+}
+
+.terms-title {
+  margin: 0 0 11pt;
+  padding: 0;
+  font-size: 11pt;
+  font-weight: 700;
+  text-decoration: underline;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.clauses {
+  margin: 0;
+  padding-left: 8mm;
+  font-size: 11pt;
+  line-height: 1.18;
+}
+
+.clauses > li {
+  margin: 0 0 11pt;
+  padding-left: 1.5mm;
+}
+
+.clauses mark {
+  background: #fff200;
+  color: #000;
+}
+
+/* Terms supplied as HTML (saved template snapshot) get the same look */
+.terms-html { white-space: normal; }
+
+.terms-html ol,
+.terms-html ul {
+  margin: 0;
+  padding-left: 8mm;
+}
+
+.terms-html li {
+  margin: 0 0 11pt;
+  padding-left: 1.5mm;
+  line-height: 1.18;
+}
+
+.terms-html p { margin: 0 0 11pt; }
+
+/* A heading inside saved terms HTML looks like the PDF's "Terms & Conditions:" */
+.terms-html h1,
+.terms-html h2,
+.terms-html h3,
+.terms-html h4,
+.terms-html h5,
+.terms-html h6 {
+  margin: 0 0 11pt;
+  font-size: 11pt;
+  font-weight: 700;
+  text-decoration: underline;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+.terms-html mark { background: #fff200; color: #000; }
+
+/* Tables inside terms */
+.terms-section table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  margin: 10pt 0;
+}
+
+.terms-section th,
+.terms-section td {
+  border: 0.75pt solid #000;
+  padding: 3pt 5pt;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.terms-section th { font-weight: 700; }
+.terms-section th p,
+.terms-section td p { margin: 0; }
+
+/* =========================================================
+   DAMAGE-CHARGE TABLE (inside a scope clause)
+   Two Sr / Description / Rate sets per row.
+   ========================================================= */
+.damage-table {
+  width: 100%;
+  margin: 8pt 0 6pt !important;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 10pt !important;
+}
+
+.damage-table th,
+.damage-table td {
+  border: 0.75pt solid #000;
+  padding: 2pt 4pt !important;
+  line-height: 1.15;
+  vertical-align: middle !important;
+  overflow-wrap: break-word;
+}
+
+.damage-table th {
+  background: #fff;
+  font-weight: 700;
+  text-align: center !important;
+}
+
+.damage-table .c-sr   { width: 9%;  text-align: center !important; }
+.damage-table .c-rate { width: 11%; text-align: center !important; font-variant-numeric: tabular-nums; }
+
+.damage-table tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.table-note {
+  margin: 4pt 0 0;
+  font-size: 10.5pt;
+  line-height: 1.18;
+}
+
+/* ---------- Closing block ---------- */
+.closing {
+  margin-top: 16pt;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.closing p { margin: 0 0 13pt; }
+.closing .sign-off { line-height: 1.2; }
+
+/* ---------- Scope of work (own page) ---------- */
+.scope-section {
+  break-before: page;
+  page-break-before: always;
+}
+
+.scope-title {
+  margin: 0;
+  text-align: center;
+  font-size: 11pt;
+  font-weight: 700;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.scope-subtitle {
+  margin: 0 0 13pt;
+  text-align: center;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+/* ---------- Signature section ---------- */
+.signature-section {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10mm;
+  margin-top: 24mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.signature-section > div {
+  flex: 1;
+  width: 50%;
+  min-width: 0;
+  text-align: center;
+}
+
+.signature-section p {
+  margin: 0;
+  font-weight: 700;
+}
+
+.signature-section strong { overflow-wrap: anywhere; }
+
+/* ---------- Print ---------- */
+@media print {
+  html,
+  body {
+    width: 210mm;
+    background: #fff !important;
+  }
+}
+
+
+
+/* =========================================================
+   COMPACT BUT READABLE SPACING
+   Replaces the old "zero spacing" blocks (line-height 1 and
+   zero margins everywhere made the text collide).
+   Tune the look here: --gap is the space between blocks,
+   --list-gap is the space between numbered terms.
+   ========================================================= */
+:root {
+  --gap: 9pt;        /* between letter blocks (date, to, subject ...) */
+  --list-gap: 3pt;   /* between numbered terms */
+  --clause-gap: 5pt; /* between scope-of-work clauses */
+}
+
+html,
+body {
+  line-height: 1.15;
+}
+
+.ref-row                       { margin: 0 0 var(--gap); }
+.recipient-section             { margin: 0 0 var(--gap); }
+.subject-section               { margin: 0 0 var(--gap); }
+.subject-section p             { margin: 0 0 var(--gap); }
+.subject-section p:last-child  { margin-bottom: 0; }
+
+.part + .part                  { margin-top: 14pt; }
+.part-title                    { margin: 0 0 5pt; }
+
+.terms-section                 { margin-top: var(--gap); }
+.terms-title                   { margin: 0 0 5pt; }
+
+.clauses > li                  { margin: 0 0 var(--clause-gap); }
+.terms-html li                 { margin: 0 0 var(--list-gap); line-height: 1.15; }
+.terms-html p                  { margin: 0 0 var(--list-gap); }
+.terms-html h1,
+.terms-html h2,
+.terms-html h3,
+.terms-html h4,
+.terms-html h5,
+.terms-html h6                 { margin: 0 0 5pt; }
+
+.closing                       { margin-top: 12pt; }
+.closing p                     { margin: 0 0 var(--gap); }
+.closing p:last-child          { margin-bottom: 0; }
+
+.scope-title                   { margin: 0; }
+.scope-subtitle                { margin: 0 0 var(--gap); }
+
+td p,
+th p                           { margin: 0; }
+
+
+/* =========================================================
+   ITEM NOTE AND LOCATION LIST (inside the description cell)
+   Uses padding (not margin) so it survives the zero-margin
+   overrides above.
+   ========================================================= */
+.items-table td.desc .item-locations,
+.items-table td.desc .item-note {
+  padding-top: 6pt;
+}
+
+.items-table td.desc mark {
+  background: #fff200;
+  color: #000;
+}
+
+.items-table td.desc .item-locations ul {
+  margin: 0 !important;
+  padding: 3pt 0 0 6mm !important;
+  list-style: disc;
+}
+
+.items-table td.desc .item-locations li {
+  padding: 1pt 0 1pt 1mm;
+}
+
+/* =========================================================
+   QUOTATION-LEVEL PAYMENT & BILLING TERMS
+   Used by quotation_corrected.html; keep the terms clear and
+   bold without affecting the product rows or other clauses.
+   ========================================================= */
+.quotation-commercial-terms {
+  margin-top: var(--gap);
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.quotation-commercial-terms .terms-title {
+  font-weight: 700;
+  text-decoration: underline;
+  margin-bottom: 5pt;
+}
+
+.quotation-commercial-terms p {
+  margin: 0 0 4pt;
+  line-height: 1.15;
+}
+
+.quotation-commercial-terms p:last-child {
+  margin-bottom: 0;
+}
+
+.quotation-commercial-terms strong {
+  font-weight: 700;
+}
+
+/* =========================================================
+   DD-014: MULTI-PART QUOTATIONS (10-10-2026 formats)
+   HSN / SAC line, Remark column (merged over a run of lines)
+   and the note printed under a part.
+   ========================================================= */
+.items-table td.desc .item-code {
+  padding-top: 3pt;
+}
+
+.items-table.with-remark .col-desc   { width: 34%; }
+.items-table.with-remark .col-remark { width: 16%; }
+
+.items-table td.remark {
+  vertical-align: middle;
+  text-align: center;
+  font-size: 9.5pt;
+}
+
+.part-note {
+  margin: 6pt 0 0;
+  text-indent: 12mm;
+}

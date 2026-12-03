@@ -1,9 +1,13 @@
 
 from datetime import datetime
 from uuid import UUID
-from typing import Literal
+from typing import Literal, get_args
 
-from pydantic import BaseModel, EmailStr, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+
+# Must match ck_sales_enquiries_type / ck_sales_enquiries_category (migration 013).
+EnquiryType = Literal["New Client", "Existing Client - Repeat Order", "Maintenance Renewal", "Service Query"]
+EnquiryCategory = Literal["Outright Sale", "Rental", "Airtime/Frequency", "CAMC", "NAMC"]
 
 
 # ==============================
@@ -22,8 +26,8 @@ class EnquiryCreate(BaseModel):
     address: str | None = None
     site_name: str | None = None
     site_address: str | None = None
-    enquiry_type: str
-    enquiry_category: str
+    enquiry_type: EnquiryType
+    enquiry_category: EnquiryCategory
     requirement: str
     source: str | None = None
     next_follow_up_at: datetime | None = None
@@ -106,6 +110,7 @@ class EnquiryResponse(BaseModel):
     reopen_note: str | None = None
     reopened_at: datetime | None = None
     reopened_by_user_id: UUID | None = None
+    won_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     contact_id: UUID | None = None
@@ -127,8 +132,8 @@ class EnquiryUpdate(BaseModel):
     address: str | None = None
     site_name: str | None = None
     site_address: str | None = None
-    enquiry_type: str | None = None
-    enquiry_category: str | None = None
+    enquiry_type: EnquiryType | None = None
+    enquiry_category: EnquiryCategory | None = None
     requirement: str | None = None
     source: str | None = None
     next_follow_up_at: datetime | None = None
@@ -211,21 +216,33 @@ EnquiryStatus = Literal[
 
 class EnquiryStatusUpdate(BaseModel):
     status: EnquiryStatus
+    reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, value):
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+LostReason = Literal[
+    "Price Too High",
+    "Competitor Selected",
+    "Customer Cancelled Requirement",
+    "Budget Not Available",
+    "Requirement Postponed",
+    "Technical Mismatch",
+    "Customer Not Responding",
+    "Delivery Timeline Issue",
+    "Duplicate Enquiry",
+    "Other",
+]
+LOST_REASONS = frozenset(get_args(LostReason))
 
 
 class EnquiryMarkLost(BaseModel):
-    lost_reason: Literal[
-        "Price Too High",
-        "Competitor Selected",
-        "Customer Cancelled Requirement",
-        "Budget Not Available",
-        "Requirement Postponed",
-        "Technical Mismatch",
-        "Customer Not Responding",
-        "Delivery Timeline Issue",
-        "Duplicate Enquiry",
-        "Other",
-    ]
+    lost_reason: LostReason
 
     lost_reason_details: str
     remarks: str
@@ -240,22 +257,10 @@ class EnquiryMarkLost(BaseModel):
 
         return value
 
-    @field_validator("remarks")
-    @classmethod
-    def validate_minimum_150_words(cls, value):
-        word_count = len(value.split())
-
-        if word_count < 150:
-            raise ValueError(
-                f"Lost remark must contain at least 150 words. "
-                f"Current word count: {word_count}"
-            )
-
-        return value
-
-
 class EnquiryReopen(BaseModel):
     reopen_note: str
+    assignment: Literal["Restore Previous Owner", "Assign New", "Leave Unassigned"] = "Restore Previous Owner"
+    assigned_to_user_id: UUID | None = None
 
     @field_validator("reopen_note")
     @classmethod
@@ -266,6 +271,14 @@ class EnquiryReopen(BaseModel):
             raise ValueError("Reopening note is mandatory")
 
         return value
+
+    @model_validator(mode="after")
+    def validate_reopen_assignment(self):
+        if self.assignment == "Assign New" and self.assigned_to_user_id is None:
+            raise ValueError("assigned_to_user_id is required when assigning a new owner")
+        if self.assignment != "Assign New" and self.assigned_to_user_id is not None:
+            raise ValueError("assigned_to_user_id is only allowed when assignment is Assign New")
+        return self
 
 
 # ==============================

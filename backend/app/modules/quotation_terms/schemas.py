@@ -1,0 +1,46 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.modules.quotations.schemas import QuotationCategory
+
+TermType = Literal["Payment", "Billing"]
+
+
+class MasterTermIn(BaseModel):
+    term_name: str = Field(min_length=1, max_length=200)
+    term_text: str = Field(min_length=1, max_length=5000)
+    applicable_outright_sale: bool = False
+    applicable_airtime_frequency: bool = False
+    applicable_rental: bool = False
+    applicable_camc: bool = False
+    applicable_namc: bool = False
+    display_order: int = Field(default=0, ge=0, le=100000)
+
+    @field_validator("term_name", "term_text")
+    @classmethod
+    def not_blank(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+
+class TermOptionIn(BaseModel):
+    term_type: TermType
+    term_value: str = Field(min_length=1, max_length=120)
+    sort_order: int = Field(default=0, ge=0, le=100000)
+
+    @field_validator("term_value")
+    @classmethod
+    def not_blank(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+
+class TermsPreviewIn(BaseModel):
+    category: QuotationCategory
+    payment_terms: str | None = Field(default=None, max_length=120)
+    billing_terms: str | None = Field(default=None, max_length=120)

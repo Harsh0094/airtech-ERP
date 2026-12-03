@@ -1,4 +1,7 @@
 
+from datetime import datetime
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -19,6 +22,10 @@ from app.modules.enquiries.schemas import (
 from app.modules.enquiries.service import (
     create_enquiry,
     get_enquiries,
+    get_lost_enquiries,
+    enquiry_assignment_history,
+    enquiry_lost_cycles,
+    enquiry_status_history,
     get_enquiry_by_id,
     update_enquiry,
     assign_enquiry,
@@ -35,9 +42,50 @@ router = APIRouter(
 )
 
 
+@router.get("/lost")
+def list_lost_enquiries(
+    lost_from: datetime | None = None,
+    lost_to: datetime | None = None,
+    reason: str | None = None,
+    employee_id: str | None = None,
+    customer: str | None = None,
+    amount_min: Decimal | None = None,
+    amount_max: Decimal | None = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("Admin", "Sales", "Sales Manager", "SDE")),
+):
+    return get_lost_enquiries(db, lost_from, lost_to, reason, employee_id, customer,
+                              current_user, amount_min, amount_max)
+
+
+@router.get("/{enquiry_id}/assignment-history")
+def assignment_history(enquiry_id: str, db: Session = Depends(get_db),
+                       current_user: dict = Depends(require_roles("Admin", "Sales", "Sales Manager", "SDE"))):
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    return enquiry_assignment_history(db, enquiry_id)
+
+
+@router.get("/{enquiry_id}/status-history")
+def status_history(enquiry_id: str, db: Session = Depends(get_db),
+                   current_user: dict = Depends(require_roles("Admin", "Sales", "Sales Manager", "SDE"))):
+    """Every status change of the enquiry, oldest first (DESIGN_DECISIONS.md DD-003)."""
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    return enquiry_status_history(db, enquiry_id)
+
+
+@router.get("/{enquiry_id}/lost-cycles")
+def lost_cycles(enquiry_id: str, db: Session = Depends(get_db),
+                current_user: dict = Depends(require_roles("Admin", "Sales", "Sales Manager", "SDE"))):
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    return enquiry_lost_cycles(db, enquiry_id)
+
+
 # ==============================
 # CREATE ENQUIRY
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales, Sales Manager, SDE
 # ==============================
 
 @router.post(
@@ -49,7 +97,7 @@ def create_enquiry_endpoint(
     enquiry_data: EnquiryCreate,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales", "Sales Manager", "SDE")
     ),
 ):
     new_enquiry = create_enquiry(
@@ -63,7 +111,8 @@ def create_enquiry_endpoint(
 
 # ==============================
 # GET ALL ENQUIRIES
-# Allowed: Admin, Sales, Order / Store, Accounts, SDE
+# Allowed: Admin, Sales, Sales Manager, Order / Store, Store Team, Accounts, SDE
+# Store roles see only enquiries with an SOR (DD-005).
 # ==============================
 
 @router.get(
@@ -76,18 +125,21 @@ def get_enquiries_endpoint(
         require_roles(
             "Admin",
             "Sales",
+            "Sales Manager",
             "Order / Store",
+            "Store Team",
             "Accounts",
             "SDE",
         )
     ),
 ):
-    return get_enquiries(db=db)
+    return get_enquiries(db=db, current_user=current_user)
 
 
 # ==============================
 # GET ENQUIRY BY ID
-# Allowed: Admin, Sales, Order / Store, Accounts, SDE
+# Allowed: Admin, Sales, Sales Manager, Order / Store, Store Team, Accounts, SDE
+# Store roles see only enquiries with an SOR (DD-005).
 # ==============================
 
 @router.get(
@@ -101,7 +153,9 @@ def get_enquiry_by_id_endpoint(
         require_roles(
             "Admin",
             "Sales",
+            "Sales Manager",
             "Order / Store",
+            "Store Team",
             "Accounts",
             "SDE",
         )
@@ -110,6 +164,7 @@ def get_enquiry_by_id_endpoint(
     enquiry = get_enquiry_by_id(
         db=db,
         enquiry_id=enquiry_id,
+        current_user=current_user,
     )
 
     if enquiry is None:
@@ -123,7 +178,7 @@ def get_enquiry_by_id_endpoint(
 
 # ==============================
 # UPDATE ENQUIRY
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales, Sales Manager, SDE
 # Assignment cannot be changed through this endpoint.
 # ==============================
 
@@ -136,12 +191,13 @@ def update_enquiry_endpoint(
     enquiry_data: EnquiryUpdate,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales", "Sales Manager", "SDE")
     ),
 ):
     existing_enquiry = get_enquiry_by_id(
         db=db,
         enquiry_id=enquiry_id,
+        current_user=current_user,
     )
 
     if existing_enquiry is None:
@@ -182,6 +238,7 @@ def assign_enquiry_endpoint(
         db=db,
         enquiry_id=enquiry_id,
         assigned_to_user_id=assignment_data.assigned_to_user_id,
+        current_user=current_user,
     )
 
     if error:
@@ -215,7 +272,7 @@ def assign_enquiry_endpoint(
 
 # ==============================
 # UPDATE ENQUIRY STATUS
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales, Sales Manager, SDE
 # ==============================
 
 @router.patch(
@@ -227,13 +284,17 @@ def update_enquiry_status_endpoint(
     status_data: EnquiryStatusUpdate,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales", "Sales Manager", "SDE")
     ),
 ):
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Enquiry not found")
     result, error = update_enquiry_status(
         db=db,
         enquiry_id=enquiry_id,
         new_status=status_data.status,
+        current_user=current_user,
+        reason=status_data.reason,
     )
 
     if error:
@@ -253,7 +314,7 @@ def update_enquiry_status_endpoint(
 
 # ==============================
 # MARK ENQUIRY AS LOST
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales, Sales Manager, SDE
 # ==============================
 
 @router.patch(
@@ -265,9 +326,11 @@ def mark_enquiry_lost_endpoint(
     lost_data: EnquiryMarkLost,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales", "Sales Manager", "SDE")
     ),
 ):
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Enquiry not found")
     result, error = mark_enquiry_lost(
         db=db,
         enquiry_id=enquiry_id,
@@ -294,7 +357,7 @@ def mark_enquiry_lost_endpoint(
 
 # ==============================
 # REOPEN LOST ENQUIRY
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales Manager
 # ==============================
 
 @router.patch(
@@ -306,13 +369,15 @@ def reopen_enquiry_endpoint(
     reopen_data: EnquiryReopen,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales Manager")
     ),
 ):
     result, error = reopen_enquiry(
         db=db,
         enquiry_id=enquiry_id,
         reopen_note=reopen_data.reopen_note,
+        assignment=reopen_data.assignment,
+        assigned_to_user_id=reopen_data.assigned_to_user_id,
         current_user=current_user,
     )
 
@@ -333,7 +398,7 @@ def reopen_enquiry_endpoint(
 
 # ==============================
 # UPDATE ENQUIRY FOLLOW-UP
-# Allowed: Admin, Sales, SDE
+# Allowed: Admin, Sales, Sales Manager, SDE
 # ==============================
 
 @router.patch(
@@ -345,9 +410,11 @@ def update_enquiry_follow_up_endpoint(
     follow_up_data: EnquiryFollowUpUpdate,
     db: Session = Depends(get_db),
     current_user: dict = Depends(
-        require_roles("Admin", "Sales", "SDE")
+        require_roles("Admin", "Sales", "Sales Manager", "SDE")
     ),
 ):
+    if get_enquiry_by_id(db, enquiry_id, current_user) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Enquiry not found")
     result, error = update_enquiry_follow_up(
         db=db,
         enquiry_id=enquiry_id,
