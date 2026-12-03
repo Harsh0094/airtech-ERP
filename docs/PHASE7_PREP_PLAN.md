@@ -1,0 +1,31 @@
+# Owner feedback B1–B8 before 7g (DD-016)
+
+The owner asked for these changes before 7g, which builds on the new fields. Rules: `docs/DESIGN_DECISIONS.md` DD-016.
+
+## Status (2026-12-03)
+
+| Step | Scope | State |
+|---|---|---|
+| 0 | LAN access (Vite proxy, CORS regex) | **Done** `5252df9` |
+| 1 | DD-016 and this plan | **Done** |
+| 2 | Migration `024_boss_feedback.sql` (add-only) | Written. **Owner to back up and run** |
+| 3 | B1 customer block, B2 phones and email, B3 enquiry number | to do |
+| 4 | B4 subject templates, B5 validity 1–120 | to do |
+| 5 | B7 part types and Accessories terms flag, 26 parts | to do |
+| 6 | B6 accessory checkboxes | to do |
+| 7 | B8 separate PDF per part on send | to do |
+| 8 | Postman regenerated, status updated | to do |
+
+## Decisions taken with the owner (2026-12-03)
+- **B1:** the old "Company name" merges into the existing Site name field. Legacy rows keep printing `company_name` after "M/s.".
+- **B7:** Accessories (Outright) has its own T&C flag. The part limit is 26 (A–Z).
+- **B3:** quotation numbers are not changed now.
+- **B6:** a ticked extra defaults to *Charged separately* (DD-015).
+- **B4:** the seeds are complete subjects, with no "…".
+
+## Delivery
+- Commit per step on `sales-order-module`.
+- Migration 024 is the only schema change. The owner backs up and runs `python scripts/migrate.py`.
+- Never read `.env`.
+- Each step passes `pytest -m "not e2e"`, `npm run build`, `npm test` and `npm run lint`.
+- Stop after step 8. 7g starts only on the owner's go.

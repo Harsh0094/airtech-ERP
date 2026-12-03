@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-015 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-016 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -667,3 +667,50 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
     - Sales may override it (`deposit_overridden`). The part then shows a "changed" tag with the computed value in its tooltip, in the form and on the detail page. "Use computed" returns to the automatic value.
     - Outright Sale parts carry no deposit. Other sale types keep the typed value as before.
 25. **Duplicate products.** `scripts/report_duplicate_products.py` (read-only) lists active Base Station and Amplifier products and the suspected duplicate groups (same model token or same name). The Store Manager decides what to deactivate.
+
+---
+
+## DD-016: Owner feedback before 7g: customer block, phones, enquiry numbers, subject templates, validity, part types, accessory checkboxes, per-part PDFs
+
+- **Status:** Decided, 2026-12-03 (owner feedback B1–B8). Plan and progress: `docs/PHASE7_PREP_PLAN.md`.
+- **PRD:** §6 (enquiries), §10 (quotations), §23 (audit). Builds on DD-011 (terms), DD-012 (letter and .eml), DD-014 (parts) and DD-015 (accessories).
+- **Migration:** `backend/migrations/024_boss_feedback.sql` (add-only, run by the owner after a backup).
+
+**Rules.**
+1. **Customer block (B1).** Column names stay. Only labels and print change.
+   - "Company name" (required) is `sales_enquiries.customer_name`. It prints after "M/s.".
+   - "Site name" is the existing `site_name`. The enquiry form no longer has a separate company input.
+   - The contact person (`contact_person`) prints on a new line "Kind Attn. / Ref.: <name>, <designation>". "Designation" is the new `contact_designation`.
+   - **Legacy precedence.** An enquiry saved before DD-016 may still have `company_name`. When it is set, it keeps printing after "M/s." exactly as before, so issued quotations reprint unchanged. New enquiries never set it. The rule lives in one helper, `client_name`.
+   - The API still accepts `company_name` for older clients.
+2. **Phones and email (B2).**
+   - Mobile (`phone`) has a country code (`phone_country_code`, default +91). The mobile is stored as digits only. With +91 it must be exactly 10 digits. Other codes need 4–14 digits.
+   - Landline (`landline_number`) allows digits, spaces, `-`, `(`, `)` and `+`, with 6–15 digits in total.
+   - At least one of mobile or landline is required, on create and after any edit, otherwise 422.
+   - Email is required and must be a valid address.
+   - Older rows are read as stored: free-text phones and no code.
+3. **Enquiry number (B3).**
+   - Format `ENQ-MMYYYY-NN`, for example `ENQ-122026-01`. The month is taken in Asia/Kolkata. The sequence restarts each month and uses at least 2 digits (`-100` after `-99`).
+   - The next value comes from `enquiry_number_counters` (one row per month), incremented by an upsert inside the create transaction. The row lock serializes concurrent creators, and a rolled-back create leaves no gap.
+   - Existing numbers never change.
+   - **Quotation numbers** (`QT-MMYYYY-NN`) are **deferred** until the owner confirms. Today's `QT-YYYYMM-XXXXXX` and `-Rn` stay.
+4. **Subject templates (B4, covers 7h).**
+   - Admin manages `quotation_subject_templates`: text, optional sale-type hint, order and active flag. They are deactivated, never deleted. Duplicate text returns 409. Each write logs a `quotation_terms_audit` row (entity `subject_template`).
+   - Sales, Sales Manager and SDE read the active ones. The quotation form offers them in a dropdown, listing templates for the first part's sale type first. Picking one copies the text into the subject, which stays editable.
+   - The quotation stores only its own subject text.
+   - Seeded with: "Quotation for Rental of Walkie-talkies", "Quotation for Rental of Walkie-talkies, Base Station & Amplifiers", "Quotation for Outright Sale of Walkie-talkies", "Quotation for AMC of Walkie-talkies".
+5. **Validity (B5).** `validity_days` must be 1–120, enforced in the form and by the API (422). This replaces the old upper limit of 365. Older quotations above 120 still read.
+6. **Accessory checkboxes (B6).** In the quotation line's Accessories panel:
+   - Each standard slot is a checkbox, ticked meaning included. Unticking removes the slot from the inclusions. A slot with alternatives shows its swap list while ticked.
+   - Compatible extras are listed as unticked checkboxes. Ticking one adds it as *Charged separately* (the DD-015 default) or *Included*. Unticking removes it.
+   - The DD-015 rule 17 "changed" tag is unchanged. A removed standard accessory still marks the line changed.
+7. **Part types (B7).**
+   - A part's sale type is one of: Rental, Outright Sale, Airtime/Frequency, AMC – CAMC (`CAMC`), AMC – NAMC (`NAMC`) and **Accessories (Outright)**. The stored values for AMC stay `CAMC` and `NAMC`. Enquiry categories are unchanged.
+   - *Accessories (Outright)* behaves as an outright sale: sale price, Payment defaults to Advance and prints last, and GST is hidden by default in multi-part quotations. It takes its own T&C from the new master flag `applicable_accessories`, seeded from `applicable_outright_sale`, which Admin then tunes.
+   - A quotation may have up to **26 parts (A–Z)**. The previous limit was 8.
+8. **Separate PDF per part (B8).**
+   - "Send quotation" offers *Combine all parts in one PDF* (as before) or *Separate PDF per part, same email*.
+   - With separate PDFs, each part is rendered as its own quotation PDF: letter, "M/s." block, subject, the single-part intro, only that part's items and totals, its own terms and scope, and the closing and signature. All of them are attached to the one Outlook .eml draft as `Quotation_<number>_Part-<L>_<sale type>.pdf`.
+   - The choice is stored on `quotations.send_pdf_mode` (`combined` or `per_part`). It is also written into the Sent row of `quotation_status_history.changes`, together with the attachment names. That row is the audit record.
+   - A single-part quotation always gets one PDF.
+   - Sending parts as *separate quotations* stays a later item.
