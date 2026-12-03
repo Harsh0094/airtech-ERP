@@ -23,6 +23,7 @@ import { OrdersPage } from './pages/orders/OrdersPage'
 import { ProductFormPage } from './pages/products/ProductFormPage'
 import { ProductImportPage } from './pages/products/ProductImportPage'
 import { MasterTermsPage } from './pages/admin/MasterTermsPage'
+import { SubjectTemplatesPage } from './pages/admin/SubjectTemplatesPage'
 import { TermOptionsPage } from './pages/admin/TermOptionsPage'
 import { UsersPage } from './pages/admin/UsersPage'
 import { ProfilePage } from './pages/ProfilePage'
@@ -90,6 +91,7 @@ export default function App() {
         <Route path="kits/:id/edit" element={<RequireRole allow={canManageProducts}><KitFormPage /></RequireRole>} />
         <Route path="admin/terms" element={<RequireRole allow={canManageTerms}><MasterTermsPage /></RequireRole>} />
         <Route path="admin/term-options" element={<RequireRole allow={canManageTerms}><TermOptionsPage /></RequireRole>} />
+        <Route path="admin/subjects" element={<RequireRole allow={canManageTerms}><SubjectTemplatesPage /></RequireRole>} />
         <Route path="admin/users" element={<RequireRole allow={canManageUsers}><UsersPage /></RequireRole>} />
         <Route path="profile" element={<ProfilePage />} />
 

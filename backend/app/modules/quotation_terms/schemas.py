@@ -45,4 +45,21 @@ class TermsPreviewIn(BaseModel):
     payment_terms: str | None = Field(default=None, max_length=120)
     billing_terms: str | None = Field(default=None, max_length=120)
     # 6d: validity clauses show the quotation's validity days.
-    validity_days: int | None = Field(default=None, ge=1, le=365)
+    # DD-016 rule 5: 1-120 days.
+    validity_days: int | None = Field(default=None, ge=1, le=120)
+
+
+class SubjectTemplateIn(BaseModel):
+    """DD-016 rule 4: a starting subject the quotation form offers. The sale type only
+    sorts the dropdown (templates for the first part's sale type are listed first)."""
+    subject_text: str = Field(min_length=1, max_length=1000)
+    sale_type: QuotationCategory | None = None
+    display_order: int = Field(default=0, ge=0, le=100000)
+
+    @field_validator("subject_text")
+    @classmethod
+    def not_blank(cls, value):
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("must not be blank")
+        return value

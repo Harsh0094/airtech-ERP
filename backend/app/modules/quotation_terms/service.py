@@ -1,4 +1,5 @@
-"""Admin management of master T&C clauses and Payment/Billing options (DD-011).
+"""Admin management of master T&C clauses, Payment/Billing options (DD-011) and
+quotation subject templates (DD-016 rule 4).
 
 Rows are never deleted: they are activated or deactivated. Every write appends a
 quotation_terms_audit row with the old and new values of the changed fields.
@@ -14,12 +15,15 @@ from app.modules.quotation_terms.engine import APPLICABILITY_COLUMNS
 
 MASTER_FIELDS = ("term_name", "term_text", *APPLICABILITY_COLUMNS, "display_order", "is_active")
 OPTION_FIELDS = ("term_type", "term_value", "sort_order", "is_active")
+SUBJECT_FIELDS = ("subject_text", "sale_type", "display_order", "is_active")
 
 ENTITIES = {
     "master": {"table": "master_quotation_terms", "key": "term_id", "fields": MASTER_FIELDS,
                "label": "Term", "order": "display_order, term_name"},
     "option": {"table": "quotation_term_options", "key": "option_id", "fields": OPTION_FIELDS,
                "label": "Term option", "order": "term_type, sort_order, term_value"},
+    "subject_template": {"table": "quotation_subject_templates", "key": "template_id", "fields": SUBJECT_FIELDS,
+                         "label": "Subject template", "order": "display_order, subject_text"},
 }
 
 
@@ -80,6 +84,10 @@ def _check_duplicate(db, entity, values, exclude_id=None):
         sql = "SELECT 1 FROM master_quotation_terms WHERE LOWER(TRIM(term_name))=LOWER(:v)"
         params = {"v": values["term_name"].strip()}
         message = "A master term with this name already exists"
+    elif entity == "subject_template":
+        sql = "SELECT 1 FROM quotation_subject_templates WHERE LOWER(TRIM(subject_text))=LOWER(:v)"
+        params = {"v": values["subject_text"].strip()}
+        message = "A subject template with this text already exists"
     else:
         sql = ("SELECT 1 FROM quotation_term_options "
                "WHERE term_type=:t AND LOWER(TRIM(term_value))=LOWER(:v)")
@@ -116,6 +124,8 @@ def _update(db, entity, row_id, values, actor, action="updated"):
     changed = {k: v for k, v in values.items() if before.get(k) != v}
     if not changed:
         return before
+    if entity == "subject_template" and "subject_text" in changed:
+        _check_duplicate(db, entity, values, exclude_id=row_id)
     if entity == "master" and "term_name" in changed:
         _check_duplicate(db, entity, values, exclude_id=row_id)
     if entity == "option" and ({"term_type", "term_value"} & changed.keys()):
@@ -175,6 +185,27 @@ def update_option(db, option_id, payload, actor):
 
 def set_option_active(db, option_id, active, actor):
     return _update(db, "option", option_id, {"is_active": active}, actor,
+                   "activated" if active else "deactivated")
+
+
+# Subject templates (DD-016 rule 4) -----------------------------------------
+
+def list_subject_templates(db, active_only=True):
+    if not active_only:
+        return _list(db, "subject_template")
+    return _list(db, "subject_template", " WHERE is_active IS TRUE")
+
+
+def create_subject_template(db, payload, actor):
+    return _create(db, "subject_template", payload.model_dump(), actor)
+
+
+def update_subject_template(db, template_id, payload, actor):
+    return _update(db, "subject_template", template_id, payload.model_dump(), actor)
+
+
+def set_subject_template_active(db, template_id, active, actor):
+    return _update(db, "subject_template", template_id, {"is_active": active}, actor,
                    "activated" if active else "deactivated")
 
 

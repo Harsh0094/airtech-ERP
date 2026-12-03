@@ -5,7 +5,9 @@ from app.db.session import get_db
 from app.modules.auth.dependencies import require_roles
 from app.modules.quotation_terms import service
 from app.modules.quotation_terms.engine import build_quotation_terms
-from app.modules.quotation_terms.schemas import MasterTermIn, TermOptionIn, TermsPreviewIn, TermType
+from app.modules.quotation_terms.schemas import (
+    MasterTermIn, SubjectTemplateIn, TermOptionIn, TermsPreviewIn, TermType,
+)
 
 router = APIRouter(prefix="/quotation-terms", tags=["Quotation Terms"])
 
@@ -85,6 +87,46 @@ def activate_term_option(option_id: str, db: Session = Depends(get_db),
 def deactivate_term_option(option_id: str, db: Session = Depends(get_db),
                            user: dict = Depends(require_roles(*ADMIN))):
     return service.set_option_active(db, option_id, False, user)
+
+
+# Subject templates (DD-016 rule 4) -----------------------------------------
+# Admin manages them. The quotation roles read the active ones for the form's dropdown.
+
+@router.get("/subject-templates")
+def list_subject_templates(active_only: bool = Query(default=True), db: Session = Depends(get_db),
+                           user: dict = Depends(require_roles(*QUOTE))):
+    # Only Admin may see deactivated templates.
+    return service.list_subject_templates(db, active_only or user.get("role") != "Admin")
+
+
+@router.post("/subject-templates", status_code=201)
+def create_subject_template(payload: SubjectTemplateIn, db: Session = Depends(get_db),
+                            user: dict = Depends(require_roles(*ADMIN))):
+    return service.create_subject_template(db, payload, user)
+
+
+@router.put("/subject-templates/{template_id}")
+def update_subject_template(template_id: str, payload: SubjectTemplateIn, db: Session = Depends(get_db),
+                            user: dict = Depends(require_roles(*ADMIN))):
+    return service.update_subject_template(db, template_id, payload, user)
+
+
+@router.post("/subject-templates/{template_id}/activate")
+def activate_subject_template(template_id: str, db: Session = Depends(get_db),
+                              user: dict = Depends(require_roles(*ADMIN))):
+    return service.set_subject_template_active(db, template_id, True, user)
+
+
+@router.post("/subject-templates/{template_id}/deactivate")
+def deactivate_subject_template(template_id: str, db: Session = Depends(get_db),
+                                user: dict = Depends(require_roles(*ADMIN))):
+    return service.set_subject_template_active(db, template_id, False, user)
+
+
+@router.get("/subject-templates/{template_id}/history")
+def subject_template_history(template_id: str, db: Session = Depends(get_db),
+                             user: dict = Depends(require_roles(*ADMIN))):
+    return service.history(db, "subject_template", template_id)
 
 
 # Engine preview for the quotation form --------------------------------------

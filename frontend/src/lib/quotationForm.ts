@@ -231,6 +231,34 @@ export function applyValidity(terms: string, days: string | number) {
 // type imports (node --test runs it directly).
 export const SALE_TYPES: QuotationCategory[] = ['Outright Sale', 'Rental', 'Airtime/Frequency', 'CAMC', 'NAMC']
 
+/** DD-016 rule 7: CAMC and NAMC are stored as such but shown grouped under AMC. */
+const SALE_TYPE_LABELS: Partial<Record<QuotationCategory, string>> = { CAMC: 'AMC – CAMC', NAMC: 'AMC – NAMC' }
+
+export const saleTypeLabel = (category: QuotationCategory | string) =>
+  SALE_TYPE_LABELS[category as QuotationCategory] ?? category
+
+/** Select options for a sale-type dropdown: stored value, display label. */
+export const SALE_TYPE_OPTIONS = SALE_TYPES.map((value) => ({ value, label: saleTypeLabel(value) }))
+
+/** DD-016 rule 4: subject templates for the given sale type first, then the rest, each in admin order. */
+export function orderedSubjects<T extends { sale_type: string | null; display_order: number; subject_text: string }>(
+  templates: readonly T[],
+  saleType: string | null | undefined,
+): T[] {
+  const rank = (t: T) => (saleType && t.sale_type === saleType ? 0 : 1)
+  return [...templates].sort(
+    (a, b) => rank(a) - rank(b) || a.display_order - b.display_order || a.subject_text.localeCompare(b.subject_text),
+  )
+}
+
+/** DD-016 rule 5: validity must be 1-120 days. */
+export const MAX_VALIDITY_DAYS = 120
+
+export function validityError(value: string) {
+  const n = Number(value)
+  return Number.isInteger(n) && n >= 1 && n <= MAX_VALIDITY_DAYS ? undefined : `Validity must be 1 to ${MAX_VALIDITY_DAYS} days`
+}
+
 /** Active preset values of one type, plus the saved value if it is no longer an active preset. */
 export function optionValues(options: TermOption[] | null | undefined, type: TermType, current: string) {
   const values = (options ?? []).filter((o) => o.term_type === type).map((o) => o.term_value)

@@ -550,6 +550,18 @@ export interface TermOption {
 
 export type TermOptionInput = Pick<TermOption, 'term_type' | 'term_value' | 'sort_order'>
 
+/** DD-016 rule 4: an Admin-managed starting subject for the quotation form. */
+export interface SubjectTemplate {
+  template_id: string
+  subject_text: string
+  /** Only sorts the dropdown: templates for the first part's sale type come first. */
+  sale_type: QuotationCategory | null
+  display_order: number
+  is_active: boolean
+}
+
+export type SubjectTemplateInput = Pick<SubjectTemplate, 'subject_text' | 'sale_type' | 'display_order'>
+
 /** DD-012: an Airtech user offered in the "Our attendee(s)" picker. */
 export interface AttendeeOption {
   user_id: string

@@ -10,7 +10,7 @@ The owner asked for these changes before 7g, which builds on the new fields. Rul
 | 1 | DD-016 and this plan | **Done** `460b4b3` |
 | 2 | Migration `024_boss_feedback.sql` (add-only) | **Done**, applied by the owner on 2026-12-03 |
 | 3 | B1 customer block, B2 phones and email, B3 enquiry number | **Done**, waiting for the owner's check |
-| 4 | B4 subject templates, B5 validity 1–120 | to do |
+| 4 | B4 subject templates, B5 validity 1–120 | **Done**, waiting for the owner's check |
 | 5 | B7 part types and Accessories terms flag, 26 parts | to do |
 | 6 | B6 accessory checkboxes | to do |
 | 7 | B8 separate PDF per part on send | to do |

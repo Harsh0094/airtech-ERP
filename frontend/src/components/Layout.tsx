@@ -40,6 +40,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { to: '/kits', label: 'Kits', icon: '🧰', show: canManageProducts },
       { to: '/admin/terms', label: 'T&C master', icon: '📜', show: canManageTerms },
       { to: '/admin/term-options', label: 'Payment & Billing', icon: '💳', show: canManageTerms },
+      { to: '/admin/subjects', label: 'Quotation subjects', icon: '✉️', show: canManageTerms },
       { to: '/admin/users', label: 'Users', icon: '👥', show: canManageUsers },
     ],
   },

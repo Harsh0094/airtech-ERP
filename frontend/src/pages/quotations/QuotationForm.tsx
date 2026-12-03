@@ -15,8 +15,11 @@ import {
   effectiveDeposit,
   effectiveShowTax,
   emptyPart,
+  MAX_VALIDITY_DAYS,
+  orderedSubjects,
   partLetter,
   SALE_TYPES,
+  validityError,
   type PartValues,
   type QuotationFormValues,
 } from '../../lib/quotationForm'
@@ -59,6 +62,8 @@ export function QuotationForm({
   const categories = useAsync(() => productsApi.categories(), [])
   const termOptions = useAsync(() => quotationTermsApi.options(), [])
   const notePresets = useAsync(() => quotationsApi.partNotePresets(), [])
+  // DD-016 rule 4: Admin-managed starting subjects. The subject stays editable after picking one.
+  const subjectTemplates = useAsync(() => quotationTermsApi.subjectTemplates(), [])
 
   // ---- Parts (DD-014) ----------------------------------------------------------------
   const updatePart = (key: string) => (update: (p: PartValues) => PartValues) =>
@@ -178,9 +183,18 @@ export function QuotationForm({
       parts: current.parts.map((p) => ({ ...p, terms: applyValidity(p.terms, validity) })),
     }))
 
+  function pickSubject(subject: string) {
+    if (!subject) return
+    set('subject', subject)
+    // With no enquiry requirement, the body quotes the subject: refresh it.
+    if (!v.bodyEdited && !requirement) void fillBody(v.attendees, subject, v.parts.length)
+  }
+
+  const validityProblem = validityError(v.validity)
+
   function submit(ev: FormEvent) {
     ev.preventDefault()
-    if (v.parts.some((p) => !p.category)) return
+    if (v.parts.some((p) => !p.category) || validityProblem) return
     onSubmit(v)
   }
 
@@ -200,7 +214,29 @@ export function QuotationForm({
       </datalist>
       <Card title="Header">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-          <Field label="Subject" required className="md:col-span-2">
+          <Field label="Subject template" hint="Fills the subject below; you can still edit it." className="md:col-span-2">
+            <Select
+              value=""
+              onChange={(ev) => pickSubject(ev.target.value)}
+              options={orderedSubjects(subjectTemplates.data ?? [], v.parts[0]?.category).map((t) => t.subject_text)}
+              placeholder={subjectTemplates.data?.length ? 'Pick a subject…' : 'No subject templates'}
+              disabled={!subjectTemplates.data?.length}
+            />
+          </Field>
+          <Field label="Validity (days)" required error={validityProblem}>
+            <Input
+              type="number"
+              min="1"
+              max={MAX_VALIDITY_DAYS}
+              value={v.validity}
+              onChange={(ev) => changeValidity(ev.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Tax type" hint="GST prints CGST + SGST; IGST one row. Applies to every part.">
+            <Select value={v.taxType} onChange={(ev) => set('taxType', ev.target.value as TaxType)} options={TAX_TYPES} />
+          </Field>
+          <Field label="Subject" required className="md:col-span-4">
             <Input
               value={v.subject}
               onChange={(ev) => set('subject', ev.target.value)}
@@ -210,12 +246,6 @@ export function QuotationForm({
               maxLength={1000}
               autoFocus
             />
-          </Field>
-          <Field label="Validity (days)" required>
-            <Input type="number" min="1" max="365" value={v.validity} onChange={(ev) => changeValidity(ev.target.value)} required />
-          </Field>
-          <Field label="Tax type" hint="GST prints CGST + SGST; IGST one row. Applies to every part.">
-            <Select value={v.taxType} onChange={(ev) => set('taxType', ev.target.value as TaxType)} options={TAX_TYPES} />
           </Field>
         </div>
       </Card>

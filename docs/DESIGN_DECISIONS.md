@@ -679,6 +679,10 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
   - Backend: `backend/app/modules/enquiries/contact.py` (phone rules and `check_contact_update` for edits), `schemas.py`, `utils.py` (counter), `service.py`, the PUT check in `backend/app/api/v1/endpoints/enquiries.py`, and the "Kind Attn. / Ref.:" line in `quotations/templates/quotation.html` (fed by `pdf_service.get_quotation`).
   - Frontend: `frontend/src/lib/contact.ts`, `EnquiryCreatePage.tsx`, `EnquiryDetailPage.tsx`.
   - Tests: `backend/tests/test_dd016_enquiry_contact.py`, `backend/tests/test_e2e_dd016.py` (monthly sequence and 24 concurrent creators on PostgreSQL), `frontend/tests/contact.test.ts`.
+- **Implemented in (B4–B5):**
+  - Backend: `subject_template` entity and `/quotation-terms/subject-templates` routes in `backend/app/modules/quotation_terms/service.py`, `schemas.py` and `backend/app/api/v1/endpoints/quotation_terms.py`, and the `le=120` limits in `quotations/schemas.py` and `TermsPreviewIn`.
+  - Frontend: `frontend/src/pages/admin/SubjectTemplatesPage.tsx` (menu "Quotation subjects"), the template dropdown and validity check in `QuotationForm.tsx`, and `orderedSubjects` / `validityError` in `lib/quotationForm.ts`.
+  - Tests: `backend/tests/test_dd016_subjects_validity.py`, `frontend/tests/dd016Quotation.test.ts`.
 
 **Rules.**
 1. **Customer block (B1).** Column names stay. Only labels and print change.
@@ -701,7 +705,7 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
    - **Quotation numbers** (`QT-MMYYYY-NN`) are **deferred** until the owner confirms. Today's `QT-YYYYMM-XXXXXX` and `-Rn` stay.
 4. **Subject templates (B4, covers 7h).**
    - Admin manages `quotation_subject_templates`: text, optional sale-type hint, order and active flag. They are deactivated, never deleted. Duplicate text returns 409. Each write logs a `quotation_terms_audit` row (entity `subject_template`).
-   - Sales, Sales Manager and SDE read the active ones. The quotation form offers them in a dropdown, listing templates for the first part's sale type first. Picking one copies the text into the subject, which stays editable.
+   - Sales, Sales Manager and SDE read the active ones (`GET /quotation-terms/subject-templates`; only Admin may pass `active_only=false`). The quotation form offers them in a dropdown, listing templates for the first part's sale type first. Picking one copies the text into the subject, which stays editable.
    - The quotation stores only its own subject text.
    - Seeded with: "Quotation for Rental of Walkie-talkies", "Quotation for Rental of Walkie-talkies, Base Station & Amplifiers", "Quotation for Outright Sale of Walkie-talkies", "Quotation for AMC of Walkie-talkies".
 5. **Validity (B5).** `validity_days` must be 1–120, enforced in the form and by the API (422). This replaces the old upper limit of 365. Older quotations above 120 still read.

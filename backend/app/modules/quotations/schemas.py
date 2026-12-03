@@ -168,7 +168,7 @@ class QuotationCreate(BaseModel):
     category: QuotationCategory | None = None
     subject: str = Field(min_length=1, max_length=1000)
     requirement: str | None = None
-    validity_days: int = Field(default=30, ge=1, le=365)
+    validity_days: int = Field(default=30, ge=1, le=120)  # DD-016 rule 5
     tax_percent: Decimal = Field(default=18, ge=0, le=100)
     freight: Decimal = Field(default=0, ge=0)
     security_deposit: Decimal = Field(default=0, ge=0)
@@ -195,7 +195,7 @@ class QuotationCreate(BaseModel):
 class QuotationDraftUpdate(BaseModel):
     subject: str | None = Field(default=None, max_length=1000)
     requirement: str | None = None
-    validity_days: int | None = Field(default=None, ge=1, le=365)
+    validity_days: int | None = Field(default=None, ge=1, le=120)  # DD-016 rule 5
     tax_percent: Decimal | None = Field(default=None, ge=0, le=100)
     freight: Decimal | None = Field(default=None, ge=0)
     security_deposit: Decimal | None = Field(default=None, ge=0)
