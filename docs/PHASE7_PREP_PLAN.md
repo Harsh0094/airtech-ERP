@@ -8,7 +8,7 @@ The owner asked for these changes before 7g, which builds on the new fields. Rul
 |---|---|---|
 | 0 | LAN access (Vite proxy, CORS regex) | **Done** `5252df9` |
 | 1 | DD-016 and this plan | **Done** |
-| 2 | Migration `024_boss_feedback.sql` (add-only) | Written. **Owner to back up and run** |
+| 2 | Migration `024_boss_feedback.sql` (add-only) | Written, applied cleanly on a throwaway e2e database. **Owner to back up and run** |
 | 3 | B1 customer block, B2 phones and email, B3 enquiry number | to do |
 | 4 | B4 subject templates, B5 validity 1–120 | to do |
 | 5 | B7 part types and Accessories terms flag, 26 parts | to do |
