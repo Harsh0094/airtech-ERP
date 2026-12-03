@@ -61,6 +61,7 @@ Env keys are documented in `.env.example`; do not open `.env`. `DATABASE_URL` (P
 - Admin-managed settings live in `/admin/configuration` as JSON values with effective dates and audit history. Read lifecycle labels and timings from there instead of hard-coding them.
 - Report exports (XLSX via openpyxl, PDF via reportlab) are audited.
 - The attachment size limit is 15 MB.
+- Accessories (DD-015) are `products` rows with an `accessory_type`. Compatibility, standard sets and kits live in `app/modules/accessories/`, and their changes go to `accessory_master_audit`. Seed them with `python scripts/seed_accessories.py --dry-run`, then without the flag, after `seed_products.py`.
 
 ## Frontend
 

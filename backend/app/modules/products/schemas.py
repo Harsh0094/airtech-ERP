@@ -61,6 +61,10 @@ class ProductResponse(BaseModel):
     gst_rate: float | None = None
     hsn_code: str | None = None
     sac_code: str | None = None
+    # DD-015: set on accessories only.
+    accessory_type: str | None = None
+    inclusion_label: str | None = None
+    catalogue_ref: str | None = None
     active: bool
     sale_price_missing: bool
     rental_price_missing: bool

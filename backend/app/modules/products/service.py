@@ -34,7 +34,8 @@ EDITABLE = ("category_id", "brand", "model_number", "name", "description", "unit
 
 SELECT = """SELECT p.product_id, p.category_id, c.name AS category, p.product_code, p.brand,
     p.model_number, p.name, p.description, p.unit, p.sale_price, p.rental_price,
-    p.rental_period_unit, p.gst_rate, p.hsn_code, p.sac_code, p.status, p.created_at, p.updated_at
+    p.rental_period_unit, p.gst_rate, p.hsn_code, p.sac_code, p.accessory_type, p.inclusion_label,
+    p.catalogue_ref, p.status, p.created_at, p.updated_at
     FROM products p LEFT JOIN product_categories c ON c.category_id = p.category_id"""
 
 
@@ -212,15 +213,18 @@ def _insert(db, values, actor, action):
         "rental_period_unit": values.get("rental_period_unit") or "month",
         "gst_rate": values["gst_rate"] if values.get("gst_rate") is not None else DEFAULT_GST,
         "hsn_code": values.get("hsn_code"), "sac_code": values.get("sac_code"),
+        # DD-015: accessory fields, set only by the accessory master and its seed.
+        "accessory_type": values.get("accessory_type"), "inclusion_label": values.get("inclusion_label"),
+        "catalogue_ref": values.get("catalogue_ref"),
         "status": values.get("status") or "Active",
     }
     db.execute(text("""INSERT INTO products
         (product_id, category_id, product_code, brand, model_number, name, description, unit,
-         sale_price, rental_price, rental_period_unit, gst_rate, hsn_code, sac_code, status,
-         created_by, updated_by, created_at, updated_at)
+         sale_price, rental_price, rental_period_unit, gst_rate, hsn_code, sac_code, accessory_type,
+         inclusion_label, catalogue_ref, status, created_by, updated_by, created_at, updated_at)
         VALUES (:product_id, :category_id, :product_code, :brand, :model_number, :name, :description,
-         :unit, :sale_price, :rental_price, :rental_period_unit, :gst_rate, :hsn_code, :sac_code, :status,
-         :actor, :actor, :now, :now)"""), {**record, "actor": str(actor["user_id"]), "now": now})
+         :unit, :sale_price, :rental_price, :rental_period_unit, :gst_rate, :hsn_code, :sac_code,
+         :accessory_type, :inclusion_label, :catalogue_ref, :status, :actor, :actor, :now, :now)"""), {**record, "actor": str(actor["user_id"]), "now": now})
     _audit(db, product_id, action, actor, None, record)
     return _out({**record, "category": category["name"], "created_at": now, "updated_at": now})
 

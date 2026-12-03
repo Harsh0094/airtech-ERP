@@ -116,7 +116,7 @@ Reuse existing old tables with idempotent migrations. Tests + Postman. Plan firs
 
 ### Batch 5 – Product catalogue
 ```
-Import docs/Airtech_Product_Catalogue_Clean.xlsx (Models, Products, Compatibility sheets; Model ID / Product ID are keys) into the database, reusing the existing products/product_categories tables where they fit. Re-runnable import script (upsert by ID). GET /products?model_id= for compatible products. Frontend: product picker on quotation and SOR item rows (still allow free text). Record as DD-006. Plan first; don't import into the real DB until I approve.
+Import docs/Airtech_Product_Catalogue_Clean.xlsx (Models, Products, Compatibility sheets; Model ID / Product ID are keys) into the database, reusing the existing products/product_categories tables where they fit. Re-runnable import script (upsert by ID). GET /products?model_id= for compatible products. Frontend: product picker on quotation and SOR item rows (still allow free text). Record as DD-015 (DD-006 is taken). Plan first; don't import into the real DB until I approve.
 ```
 
 ### Batch 6 onward – remaining PRD features

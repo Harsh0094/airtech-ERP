@@ -14,6 +14,8 @@ from app.api.v1.endpoints.reports import router as reports_router
 from app.api.v1.endpoints.attachments import router as attachments_router
 from app.api.v1.endpoints.products import router as products_router
 from app.api.v1.endpoints.quotation_terms import router as quotation_terms_router
+from app.api.v1.endpoints.accessories import router as accessories_router
+from app.api.v1.endpoints.kits import router as kits_router
 
 
 api_router = APIRouter()
@@ -32,3 +34,5 @@ api_router.include_router(reports_router)
 api_router.include_router(attachments_router)
 api_router.include_router(products_router)
 api_router.include_router(quotation_terms_router)
+api_router.include_router(accessories_router)
+api_router.include_router(kits_router)

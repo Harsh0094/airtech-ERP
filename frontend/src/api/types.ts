@@ -14,8 +14,7 @@ import type {
   Role,
   SentChannel,
   TaxType,
-  TermType,
-} from './constants'
+  TermType, AccessoryType } from './constants'
 
 export type Num = number | string
 export type ISODateTime = string
@@ -702,6 +701,10 @@ export interface Product {
   /** DD-014: HSN (goods) / SAC (services) code, copied onto quotation lines. */
   hsn_code?: string | null
   sac_code?: string | null
+  /** DD-015: set on accessories only. */
+  accessory_type?: AccessoryType | null
+  inclusion_label?: string | null
+  catalogue_ref?: string | null
   active: boolean
   sale_price_missing: boolean
   rental_price_missing: boolean

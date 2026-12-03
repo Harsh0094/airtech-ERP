@@ -121,3 +121,22 @@ export const ORDER_STAGE_STATUSES: readonly string[] = [
   'Order Rejected – Sales Follow-up',
   'Won',
 ]
+
+/** DD-015: AccessoryType in backend app/modules/accessories/schemas.py. */
+export const ACCESSORY_TYPES = [
+  'Battery',
+  'Charger',
+  'Antenna',
+  'Belt Clip',
+  'Carrying Case',
+  'Earpiece/Headset',
+  'Cable',
+  'Connector',
+  'Power Supply',
+  'Installation',
+  'Other',
+] as const
+export type AccessoryType = (typeof ACCESSORY_TYPES)[number]
+
+/** DD-015: AccessoryUnit (accessories are counted in Nos or sold per metre). */
+export const ACCESSORY_UNITS = ['Nos', 'Mtrs'] as const

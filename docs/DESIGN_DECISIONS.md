@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-014 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-015 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -530,3 +530,81 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
       - A quotation that has one part before and after the edit keeps the pre-Phase-5 field names (`terms`, `items`, `note`, …).
       - Otherwise the fields are named `part_B.terms`, `part_B.items` and so on.
       - An added or removed part is recorded as `part_C`, with its sale type and title.
+
+---
+
+## DD-015: Accessories, compatibility, standard sets and kits
+
+- **Status:** Decided, 2026-12-03 (owner decision, Phase 6). 6b-1 delivered (data, migration, seed, master API). 6b-2 (master screens) and 6c (quotation form automation) follow.
+- **PRD:** §10 (quotations), §23 (audit). Source: the three 10-10-2026 formats in `docs/reference/formate/` and `docs/Airtech_Product_Catalogue_Clean.xlsx` (sheets Models, Products, Compatibility). Test quotation QT-202612-969650 (Format C) needed 9 hand-typed accessory lines. This removes that work.
+- **Implemented in:** `backend/migrations/021_accessories_kits.sql`, `backend/app/modules/accessories/` (`service.py`, `schemas.py`, `expand.py`), `backend/app/api/v1/endpoints/accessories.py` and `kits.py`, `backend/scripts/seed_accessories.py`.
+
+**Decision.** An accessory is a product with an accessory type. Three master tables link accessories to models: compatibility, a standard set per model, and kits (a bill of materials). The Store Manager and Admin manage them. Sales only reads them, to fill quotations. A quotation keeps its own snapshot and never changes the master.
+
+**Rules.**
+1. **Accessory types.** Battery, Charger, Antenna, Belt Clip, Carrying Case, Earpiece/Headset, Cable, Connector, Power Supply, Installation (a service), Other. The backend Literal `AccessoryType` is mirrored in `frontend/src/api/constants.ts`.
+2. **Accessories are products.** They are rows of `products` with:
+   - `accessory_type`;
+   - `inclusion_label`, the short name printed in "along with …", for example "Li-on Battery";
+   - `catalogue_ref`, the Excel Product ID, used for re-seeding.
+
+   Category is Accessory, or Installation for the Installation type. The code is `product_code` and never changes once created. Unit is Nos or Mtrs. HSN or SAC is optional. Prices may be blank, and a blank price is never auto-filled (DD-010). Field changes use the product master code and are logged in `product_audit`.
+3. **Compatibility.** `product_compatibility` holds (model, accessory) pairs.
+   - `PUT /products/{id}/compatibility` replaces the set.
+   - An accessory that is a slot default cannot be removed until the slot changes (409).
+   - Import (`model_code, accessory_code`) only adds links. Export returns every link.
+   - A model with no links is *unverified*. It is not blocked: every active accessory of the slot's type is offered with a "not verified" warning, and the 6c compatibility check is skipped for it. Inactive accessories are still refused.
+4. **Standard set.** `product_standard_slots` holds, per model, ordered slots: slot type, label, an optional default accessory and a qty.
+   - A default must be an active accessory of the slot's type. When the model is verified, it must also be compatible.
+   - The "along with …" text of a radio line is built from the slots in order, using each accessory's `inclusion_label`, then the slot label, then its name. Empty slots are not printed. Example: "along with Li-on Battery, Belt Clip, Antenna, Charger Adaptor, Charger Tray, Leather Carrying Case".
+5. **Kits.** `kits` plus `kit_items`.
+   - A kit applies to exactly one product **or** one category.
+   - It has a target part sale type (default Outright Sale), the part title used when that part has to be created, a default remark, and items (product, qty per unit, unit).
+   - **Expansion** (`POST /kits/{id}/expand {units}`):
+     - qty = qty per unit × units;
+     - rate is the master sale price, or the rental price for a Rental kit, and stays blank when missing;
+     - HSN/SAC and the default remark are copied;
+     - inactive items are skipped and listed;
+     - an inactive kit returns 409.
+   - Each line carries `origin = {source: kit, kit_id, kit_item_id, link_key, default: {…}}`, the snapshot behind the 6c "changed" tag.
+6. **Seeded kits (Format C prices).** The 11 format accessories are seeded with brand Generic and codes `GENERIC-…`:
+
+   | Accessory | Code | Price |
+   |---|---|---|
+   | Antenna | HSN 852560111 | 4,200 |
+   | RF Cable (per metre) | HSN 85442010 | 395 |
+   | N-male Connector | HSN 85369090 | 425 |
+   | T-Connector | HSN 85369090 | 425 |
+   | Power Supply | HSN 85044090 | 3,500 |
+   | Installation, Base Station | SAC 998716 | 5,000 |
+   | Installation, Amplifier | SAC 998716 | 10,000 |
+
+   Antenna, RF Cable, N-male Connector and Power Supply each exist for both Base Station and Amplifier. T-Connector exists for Amplifier only.
+
+   The per-unit quantities reproduce the formats. The remark is "You need to buy these items because these items can't be reused."
+
+   | Kit | Category | Antenna | RF Cable | N-male | T-Connector | Power Supply | Installation |
+   |---|---|---|---|---|---|---|---|
+   | *Base Station installation kit* | Base Station | 1 | 50 m | 2 | none | 1 | 1 |
+   | *Amplifier installation kit* | Amplifier | 5 | 150 m | 10 | 4 | 1 | 1 |
+
+   Two amplifiers give 10 / 300 / 20 / 8 / 2 / 2.
+
+   The formats disagree on some prices: F1 has 450 for connectors, F2 has 2,000 and 350 for the base antenna and cable. Format C is the source.
+7. **Catalogue seed** (`scripts/seed_accessories.py`, after `seed_products.py`, with `--dry-run`):
+   - **Accessories:** every Accessory row, plus the handset antennas, which the Excel lists as Spare Part with Part Type Antenna and which the Antenna slot needs.
+     - Part Type maps to type and label: Battery → "Li-on Battery", Charger Adaptor / Charger Tray, Leather Case → "Leather Carrying Case", Fist Mic → Earpiece/Headset, and so on.
+     - Anything unmapped becomes Other (the mounting brackets).
+     - Brand is the single brand of the compatible models, otherwise Generic. Code is `BRAND-PNNNN`. No prices.
+   - **Compatibility:** links come from the Compatibility sheet. Models are matched with the same brand/model mapping as `seed_products.py`, and their `catalogue_ref` is stamped.
+   - **Standard sets:** each Handset with no standard set gets the six slots Li-on Battery, Belt Clip, Antenna, Charger Adaptor, Charger Tray and Leather Carrying Case.
+     - A slot has a default only when exactly one compatible accessory fits. The battery slot also accepts an Intrinsically Safe Battery, and the case slot also accepts a Waterproof Carrying Case.
+     - Other slots stay empty. Existing sets are never changed.
+   - Re-running is safe. Upserts use `catalogue_ref`, and links are only added.
+8. **Change log.** Accessory fields go to `product_audit`. Compatibility, standard-set and kit changes go to `accessory_master_audit` (entity, entity id, action, actor, time, old → new). They are readable at `GET /accessories/{id}/history`, `GET /products/{id}/accessory-history` and `GET /kits/{id}/history`. Nothing is hard-deleted: accessories and kits are deactivated. Links, slots and kit items are replaced as a set, and the old set stays in the log.
+9. **Deactivation.** A deactivated accessory or kit is not offered by `quote-options`, cannot be a slot default or kit item, and cannot be picked in a new quotation (6c). Saved quotations keep it in their snapshot.
+10. **Roles.**
+    - Every master write, every list, export, import and history: Admin and Store Manager.
+    - `GET /products/{id}/compatibility`, `GET /products/{id}/standard-set`, `GET /products/{id}/quote-options` and `POST /kits/{id}/expand`: also Sales, Sales Manager and SDE (read-only).
+11. **Quotation snapshot columns.** Added now, used in 6c: `quotation_items.inclusions` (JSONB list of included accessories), `origin` (JSONB, source and default values) and `link_key`, which ties kit and extra lines to their main line across replace-all saves.
+
