@@ -43,7 +43,8 @@ import {
   scopeFromClauses,
   scopeKey,
   scopePreviewItems,
-  SALE_TYPES,
+  SALE_TYPE_OPTIONS,
+  isOutright,
   unlinkProduct,
   usesDuration,
   type ItemRow,
@@ -341,7 +342,7 @@ export function QuotationPartCard({
             <Select
               value={part.category}
               onChange={(ev) => changeSaleType(ev.target.value as QuotationCategory)}
-              options={SALE_TYPES}
+              options={SALE_TYPE_OPTIONS}
               placeholder="Select…"
               required
             />
@@ -506,7 +507,7 @@ export function QuotationPartCard({
                     </span>
                   )}
                 </Field>
-              ) : part.category !== 'Outright Sale' ? (
+              ) : !isOutright(part.category) ? (
                 <Field label="Security deposit (₹)">
                   <Input type="number" min="0" step="0.01" value={part.deposit} onChange={(ev) => set('deposit', ev.target.value)} />
                 </Field>

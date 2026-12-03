@@ -683,6 +683,10 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
   - Backend: `subject_template` entity and `/quotation-terms/subject-templates` routes in `backend/app/modules/quotation_terms/service.py`, `schemas.py` and `backend/app/api/v1/endpoints/quotation_terms.py`, and the `le=120` limits in `quotations/schemas.py` and `TermsPreviewIn`.
   - Frontend: `frontend/src/pages/admin/SubjectTemplatesPage.tsx` (menu "Quotation subjects"), the template dropdown and validity check in `QuotationForm.tsx`, and `orderedSubjects` / `validityError` in `lib/quotationForm.ts`.
   - Tests: `backend/tests/test_dd016_subjects_validity.py`, `frontend/tests/dd016Quotation.test.ts`.
+- **Implemented in (B7):**
+  - Backend: `QuotationCategory` in `quotations/schemas.py` (parts limit 26), `is_outright`, `OUTRIGHT_SALE_TYPES` and `LETTERS` A–Z in `quotations/parts.py`, `CATEGORY_FIELDS` and `payment_last` in `quotation_terms/engine.py`, `MasterTermIn.applicable_accessories`, `_part_deposit` in `quotations/service.py`, and the freight row and part letters in `quotation.html`.
+  - Frontend: `QUOTATION_CATEGORIES` and `TERM_APPLICABILITY` in `api/constants.ts`, and `isOutright`, `SALE_TYPES`, `SALE_TYPE_OPTIONS`, `saleTypeLabel`, `partLetter` and `MAX_PARTS` in `lib/quotationForm.ts`. Used by `QuotationForm.tsx`, `QuotationPartCard.tsx`, `ItemPickers.tsx` and `MasterTermsPage.tsx` (new "Accessories (Outright)" column).
+  - Tests: `backend/tests/test_dd016_part_types.py`, the e2e test `test_accessories_part_terms_and_subject_templates`, and `frontend/tests/dd016Quotation.test.ts`.
 
 **Rules.**
 1. **Customer block (B1).** Column names stay. Only labels and print change.

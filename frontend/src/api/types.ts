@@ -533,6 +533,7 @@ export interface MasterTerm {
   applicable_rental: boolean
   applicable_camc: boolean
   applicable_namc: boolean
+  applicable_accessories: boolean
   display_order: number
   is_active: boolean
   updated_at: ISODateTime | null

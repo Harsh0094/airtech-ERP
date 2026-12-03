@@ -15,6 +15,7 @@ class MasterTermIn(BaseModel):
     applicable_rental: bool = False
     applicable_camc: bool = False
     applicable_namc: bool = False
+    applicable_accessories: bool = False
     display_order: int = Field(default=0, ge=0, le=100000)
 
     @field_validator("term_name", "term_text")

@@ -70,3 +70,34 @@ def test_concurrent_creators_never_share_a_number(e2e_database_url):
     finally:
         engine.dispose()
     assert sorted(numbers) == [f"ENQ-032031-{n:02d}" for n in range(1, 25)]
+
+
+def test_accessories_part_terms_and_subject_templates(e2e_client, e2e_database_url):
+    client, run = e2e_client, uuid4().hex[:6].lower()
+    users = _setup_users(client, e2e_database_url, run)
+    admin, sales = users["admin"]["headers"], users["sales"]["headers"]
+
+    term = _ok(client.post(f"{API}/quotation-terms/master", headers=admin, json={
+        "term_name": f"Accessory warranty {run}", "term_text": f"Accessories carry 6 months warranty ({run}).",
+        "applicable_accessories": True, "display_order": 99999}), 201)
+    assert term["applicable_accessories"] is True and term["applicable_outright_sale"] is False
+    texts = [t["text"] for t in _ok(client.post(f"{API}/quotation-terms/preview", headers=sales, json={
+        "category": "Accessories (Outright)", "validity_days": 120}))]
+    assert f"Accessories carry 6 months warranty ({run})." in texts and texts[-1] == "Payment: Advance."
+    outright = [t["text"] for t in _ok(client.post(f"{API}/quotation-terms/preview", headers=sales, json={
+        "category": "Outright Sale"}))]
+    assert f"Accessories carry 6 months warranty ({run})." not in outright
+    assert client.post(f"{API}/quotation-terms/preview", headers=sales,
+                       json={"category": "Rental", "validity_days": 121}).status_code == 422
+
+    seeded = [t["subject_text"] for t in _ok(client.get(f"{API}/quotation-terms/subject-templates", headers=sales))]
+    assert "Quotation for Rental of Walkie-talkies, Base Station & Amplifiers" in seeded
+    created = _ok(client.post(f"{API}/quotation-terms/subject-templates", headers=admin, json={
+        "subject_text": f"Quotation for Accessories {run}", "sale_type": "Accessories (Outright)"}), 201)
+    assert client.post(f"{API}/quotation-terms/subject-templates", headers=admin,
+                       json={"subject_text": f"quotation for accessories {run}"}).status_code == 409
+    _ok(client.post(f"{API}/quotation-terms/subject-templates/{created['template_id']}/deactivate", headers=admin))
+    active = [t["template_id"] for t in _ok(client.get(f"{API}/quotation-terms/subject-templates", headers=sales))]
+    assert created["template_id"] not in active
+    history = _ok(client.get(f"{API}/quotation-terms/subject-templates/{created['template_id']}/history", headers=admin))
+    assert [h["action"] for h in history] == ["created", "deactivated"]

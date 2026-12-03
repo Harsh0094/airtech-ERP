@@ -51,7 +51,8 @@ export type EnquiryStatus = (typeof ENQUIRY_STATUSES)[number]
 export const ACTIVITY_TYPES = ['Follow-up', 'Meeting', 'Site Visit'] as const
 export type ActivityType = (typeof ACTIVITY_TYPES)[number]
 
-export const QUOTATION_CATEGORIES = ['Outright Sale', 'Airtime/Frequency', 'Rental', 'CAMC', 'NAMC'] as const
+// DD-016 rule 7: 'Accessories (Outright)' is a quotation part type only (not an enquiry category).
+export const QUOTATION_CATEGORIES = ['Outright Sale', 'Airtime/Frequency', 'Rental', 'CAMC', 'NAMC', 'Accessories (Outright)'] as const
 export type QuotationCategory = (typeof QUOTATION_CATEGORIES)[number]
 
 // DD-011: quotation_term_options.term_type (backend quotation_terms/schemas.py TermType).
@@ -65,6 +66,7 @@ export const TERM_APPLICABILITY = [
   { category: 'Rental', field: 'applicable_rental' },
   { category: 'CAMC', field: 'applicable_camc' },
   { category: 'NAMC', field: 'applicable_namc' },
+  { category: 'Accessories (Outright)', field: 'applicable_accessories' },
 ] as const
 
 export const QUOTATION_STATUSES = [

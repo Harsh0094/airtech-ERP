@@ -535,7 +535,7 @@ def _part_deposit(db, category, spec, items, previous):
     if category != "Rental":
         for item in items:
             item["deposit_per_unit"] = None
-        if category == "Outright Sale":
+        if quotation_parts.is_outright(category):
             return money(0), None, False
         return money(spec.get("security_deposit") or 0), None, False
     kept = {}

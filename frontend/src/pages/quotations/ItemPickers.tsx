@@ -5,7 +5,7 @@ import { productsApi } from '../../api/products'
 import type { Product, ProductCategory } from '../../api/types'
 import { Combobox } from '../../components/Combobox'
 import { formatMoney } from '../../lib/format'
-import { matchCategories, productLabel, productRate } from '../../lib/quotationForm'
+import { isOutright, matchCategories, productLabel, productRate } from '../../lib/quotationForm'
 
 export function CategoryPicker({
   categories,
@@ -105,7 +105,7 @@ export function ProductPicker({
             </span>
             {rate !== null ? (
               <span className="whitespace-nowrap tabular-nums text-slate-600">{formatMoney(rate)}</span>
-            ) : saleType === 'Outright Sale' || saleType === 'Rental' ? (
+            ) : isOutright(saleType) || saleType === 'Rental' ? (
               <span className="whitespace-nowrap text-xs font-medium text-amber-700">Price missing</span>
             ) : null}
           </div>

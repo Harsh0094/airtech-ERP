@@ -190,7 +190,7 @@
               <ul class="part-index">
                 {% for part in parts %}
                   <li>
-                    <strong>Part {{ 'ABCDEFGH'[loop.index0] }}:</strong>
+                    <strong>Part {{ 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[loop.index0] }}:</strong>
                     {{ part.summary or part.title }}
                   </li>
                 {% endfor %}
@@ -200,7 +200,7 @@
 
           {# Parts, products, totals and terms (DD-014: columns and totals as in the 10-10-2026 formats) #}
           {% for part in parts %}
-          {% set letter = part.letter | default('ABCDEFGH'[loop.index0]) %}
+          {% set letter = part.letter | default('ABCDEFGHIJKLMNOPQRSTUVWXYZ'[loop.index0]) %}
           {% set multi = parts | length > 1 %}
 
           <section class="part">
@@ -368,7 +368,7 @@
               {# Commercial totals #}
               {% set freight_amt = part.freight | default(0) | string | replace(',', '') | float %}
               {% set deposit_amt = part.security_deposit | default(0) | string | replace(',', '') | float %}
-              {% set show_freight = (part_category | lower | trim == 'outright sale' and freight_amt > 0) %}
+              {% set show_freight = ((part_category | lower | trim) in ('outright sale', 'accessories (outright)') and freight_amt > 0) %}
               {% set show_deposit = (is_rental_part and deposit_amt > 0) %}
               {# Subtotal row only when something is added below it; otherwise it would
                  simply repeat the Total Basic Amount. #}

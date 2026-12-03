@@ -15,7 +15,12 @@ The quotation header carries the sums over its parts.
 from decimal import ROUND_HALF_UP, Decimal
 
 Q = Decimal("0.01")
-LETTERS = "ABCDEFGH"
+# DD-016 rule 7: up to 26 parts, Part A to Part Z.
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+MAX_PARTS = len(LETTERS)
+# DD-016 rule 7: sale types that behave as an outright sale (sale price, no deposit,
+# Payment defaults to Advance and prints last, GST hidden by default when multi-part).
+OUTRIGHT_SALE_TYPES = ("Outright Sale", "Accessories (Outright)")
 TOTAL_FIELDS = ("subtotal", "taxable_amount", "tax_amount", "total_basic_amount", "total_amount")
 # Header columns summed over the parts (besides the totals).
 SUMMED_FIELDS = ("freight", "security_deposit")
@@ -30,10 +35,17 @@ def letter(position: int) -> str:
     return LETTERS[position - 1] if 1 <= position <= len(LETTERS) else str(position)
 
 
+def is_outright(category) -> bool:
+    """Outright Sale or Accessories (Outright) (DD-016 rule 7)."""
+    folded = str(category or "").strip().casefold()
+    return any(folded == t.casefold() for t in OUTRIGHT_SALE_TYPES)
+
+
 def default_show_tax(category) -> bool:
     """DD-014 rule 9: an Outright Sale part prints only its Total Basic Amount (GST is in
-    its terms, as in the formats). Every other sale type prints GST and Grand Total."""
-    return category != "Outright Sale"
+    its terms, as in the formats). Every other sale type prints GST and Grand Total.
+    DD-016: Accessories (Outright) behaves the same."""
+    return not is_outright(category)
 
 
 def rate_or_zero(rate) -> Decimal:

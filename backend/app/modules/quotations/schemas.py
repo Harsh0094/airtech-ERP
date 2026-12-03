@@ -6,7 +6,8 @@ from pydantic import BaseModel, EmailStr, Field, field_validator, model_validato
 
 from app.modules.enquiries.schemas import LostReason
 
-QuotationCategory = Literal["Outright Sale", "Airtime/Frequency", "Rental", "CAMC", "NAMC"]
+# DD-016 rule 7: "Accessories (Outright)" is a quotation part type only (not an enquiry category).
+QuotationCategory = Literal["Outright Sale", "Airtime/Frequency", "Rental", "CAMC", "NAMC", "Accessories (Outright)"]
 QuotationStatus = Literal["Draft", "Pending Approval", "Sent", "Under Negotiation", "Won", "Lost", "Expired", "Superseded", "Cancelled"]
 
 InclusionSource = Literal["default", "swapped", "extra"]
@@ -186,7 +187,7 @@ class QuotationCreate(BaseModel):
     body_text: str | None = Field(default=None, max_length=5000)
     items: list[QuotationItemIn] | None = Field(default=None, min_length=1)
     # DD-014: Part A, Part B, … (at most 8).
-    parts: list[QuotationPartIn] | None = Field(default=None, min_length=1, max_length=8)
+    parts: list[QuotationPartIn] | None = Field(default=None, min_length=1, max_length=26)  # DD-016: A-Z
 
     @model_validator(mode="after")
     def _parts_or_flat(self):
@@ -208,7 +209,7 @@ class QuotationDraftUpdate(BaseModel):
     body_text: str | None = Field(default=None, max_length=5000)
     items: list[QuotationItemIn] | None = None
     # DD-014: replaces every part (and its items) of the draft.
-    parts: list[QuotationPartIn] | None = Field(default=None, min_length=1, max_length=8)
+    parts: list[QuotationPartIn] | None = Field(default=None, min_length=1, max_length=26)  # DD-016: A-Z
 
     @model_validator(mode="after")
     def _parts_or_flat(self):

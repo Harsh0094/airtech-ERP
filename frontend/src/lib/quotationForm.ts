@@ -191,7 +191,13 @@ export const EMPTY_QUOTATION: QuotationFormValues = emptyQuotation()
 
 /** 6d: the default Payment of a new part: "Advance" for Outright Sale (backend engine.default_payment). */
 export function defaultPayment(category: QuotationCategory | '') {
-  return category === 'Outright Sale' ? 'Advance' : ''
+  return isOutright(category) ? 'Advance' : ''
+}
+
+/** DD-016 rule 7: Outright Sale and Accessories (Outright) behave as an outright sale (backend parts.is_outright). */
+/** A function declaration (hoisted): EMPTY_QUOTATION calls it while the module loads. */
+export function isOutright(category: QuotationCategory | '' | null | undefined) {
+  return category === 'Outright Sale' || category === 'Accessories (Outright)'
 }
 
 // ---- Security deposit (6d) ----------------------------------------------------------
@@ -205,7 +211,7 @@ export function computedDeposit(items: Pick<ItemRow, 'quantity' | 'depositPerUni
 
 /** The deposit a part carries: computed for Rental unless overridden, none for Outright Sale. */
 export function effectiveDeposit(part: Pick<PartValues, 'category' | 'deposit' | 'depositOverridden' | 'items'>) {
-  if (part.category === 'Outright Sale') return 0
+  if (isOutright(part.category)) return 0
   if (part.category === 'Rental' && !part.depositOverridden) return computedDeposit(part.items)
   return round2(Number(part.deposit) || 0)
 }
@@ -229,7 +235,7 @@ export function applyValidity(terms: string, days: string | number) {
 // QUOTATION_CATEGORIES (api/constants.ts) with Outright Sale and Rental first: they are the
 // sale types that use master prices (Phase 2). Spelled out because this module only takes
 // type imports (node --test runs it directly).
-export const SALE_TYPES: QuotationCategory[] = ['Outright Sale', 'Rental', 'Airtime/Frequency', 'CAMC', 'NAMC']
+export const SALE_TYPES: QuotationCategory[] = ['Rental', 'Outright Sale', 'Airtime/Frequency', 'CAMC', 'NAMC', 'Accessories (Outright)']
 
 /** DD-016 rule 7: CAMC and NAMC are stored as such but shown grouped under AMC. */
 const SALE_TYPE_LABELS: Partial<Record<QuotationCategory, string>> = { CAMC: 'AMC – CAMC', NAMC: 'AMC – NAMC' }
@@ -267,11 +273,14 @@ export function optionValues(options: TermOption[] | null | undefined, type: Ter
 
 // ---- Parts and groups (DD-014) --------------------------------------------------------
 
-export const partLetter = (index: number) => 'ABCDEFGH'[index] ?? String(index + 1)
+/** DD-016 rule 7: up to 26 parts, Part A to Part Z (backend parts.LETTERS). */
+export const PART_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+export const MAX_PARTS = PART_LETTERS.length
+export const partLetter = (index: number) => PART_LETTERS[index] ?? String(index + 1)
 
 /** Default of "Print GST & Grand Total": off only for an Outright Sale part of a multi-part quotation. */
 export const defaultShowTax = (category: QuotationCategory | '', multi: boolean) =>
-  !(multi && category === 'Outright Sale')
+  !(multi && isOutright(category))
 
 export const effectiveShowTax = (part: Pick<PartValues, 'showTax' | 'category'>, multi: boolean) =>
   part.showTax ?? defaultShowTax(part.category, multi)
@@ -430,14 +439,14 @@ export const scopeKey = (v: Pick<PartValues, 'category' | 'items' | 'deposit'>) 
  * the sale type has no product price (Airtime/Frequency, CAMC, NAMC).
  */
 export function productRate(p: PickedProduct, saleType: QuotationCategory | ''): number | null {
-  if (saleType === 'Outright Sale') return p.sale_price_missing ? null : p.sale_price
+  if (isOutright(saleType)) return p.sale_price_missing ? null : p.sale_price
   if (saleType === 'Rental') return p.rental_price_missing ? null : p.rental_price
   return null
 }
 
 /** True when the sale type uses a master price and that price is missing. */
 export function priceMissing(p: PickedProduct, saleType: QuotationCategory | '') {
-  return (saleType === 'Outright Sale' && p.sale_price_missing) || (saleType === 'Rental' && p.rental_price_missing)
+  return (isOutright(saleType) && p.sale_price_missing) || (saleType === 'Rental' && p.rental_price_missing)
 }
 
 /** Category picker matches: prefix first ("H" → Handset), then substring. Active only. */
@@ -476,7 +485,7 @@ const rentalUnit = (p: PickedProduct, saleType: QuotationCategory | '') =>
   saleType === 'Rental' && p.rental_period_unit ? `per ${p.rental_period_unit}` : ''
 
 /** Outright Sale has no duration: it is hidden on the form and fixed at 1. */
-export const usesDuration = (saleType: QuotationCategory | '') => saleType !== 'Outright Sale'
+export const usesDuration = (saleType: QuotationCategory | '') => !isOutright(saleType)
 
 /** Fill a row from a picked product. Quantity (and duration, where used) are left as typed. */
 export function applyProduct(row: ItemRow, p: Product, saleType: QuotationCategory | ''): ItemRow {

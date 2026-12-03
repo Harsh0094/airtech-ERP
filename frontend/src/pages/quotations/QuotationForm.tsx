@@ -18,7 +18,8 @@ import {
   MAX_VALIDITY_DAYS,
   orderedSubjects,
   partLetter,
-  SALE_TYPES,
+  MAX_PARTS,
+  SALE_TYPE_OPTIONS,
   validityError,
   type PartValues,
   type QuotationFormValues,
@@ -316,7 +317,7 @@ export function QuotationForm({
           <Select
             value={newPart.category}
             onChange={(ev) => setNewPart({ ...newPart, category: ev.target.value as QuotationCategory })}
-            options={SALE_TYPES}
+            options={SALE_TYPE_OPTIONS}
             placeholder="Sale type…"
             aria-label="New part sale type"
           />
@@ -329,7 +330,7 @@ export function QuotationForm({
             placeholder="e.g. Rental offer for Walkie-talkie & Amplifier of Public Mobile Radio Trunking System"
           />
         </Field>
-        <Button variant="secondary" onClick={addPart} disabled={!newPart.category || v.parts.length >= 8}>
+        <Button variant="secondary" onClick={addPart} disabled={!newPart.category || v.parts.length >= MAX_PARTS}>
           + Add part
         </Button>
       </div>

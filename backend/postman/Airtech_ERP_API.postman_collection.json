@@ -7560,7 +7560,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"term_name\": \"Postman test\",\n  \"term_text\": \"Postman test\",\n  \"applicable_outright_sale\": false,\n  \"applicable_airtime_frequency\": false,\n  \"applicable_rental\": false,\n  \"applicable_camc\": false,\n  \"applicable_namc\": false,\n  \"display_order\": 0\n}",
+              "raw": "{\n  \"term_name\": \"Postman test\",\n  \"term_text\": \"Postman test\",\n  \"applicable_outright_sale\": false,\n  \"applicable_airtime_frequency\": false,\n  \"applicable_rental\": false,\n  \"applicable_camc\": false,\n  \"applicable_namc\": false,\n  \"applicable_accessories\": false,\n  \"display_order\": 0\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7598,7 +7598,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"term_name\": \"Postman test\",\n  \"term_text\": \"Postman test\",\n  \"applicable_outright_sale\": false,\n  \"applicable_airtime_frequency\": false,\n  \"applicable_rental\": false,\n  \"applicable_camc\": false,\n  \"applicable_namc\": false,\n  \"display_order\": 0\n}",
+              "raw": "{\n  \"term_name\": \"Postman test\",\n  \"term_text\": \"Postman test\",\n  \"applicable_outright_sale\": false,\n  \"applicable_airtime_frequency\": false,\n  \"applicable_rental\": false,\n  \"applicable_camc\": false,\n  \"applicable_namc\": false,\n  \"applicable_accessories\": false,\n  \"display_order\": 0\n}",
               "options": {
                 "raw": {
                   "language": "json"

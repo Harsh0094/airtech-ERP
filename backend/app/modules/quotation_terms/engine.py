@@ -11,6 +11,8 @@ import re
 
 from sqlalchemy import text
 
+from app.modules.quotations.parts import is_outright
+
 # Quotation category (sale type) -> master_quotation_terms applicability column.
 CATEGORY_FIELDS = {
     "outright sale": "applicable_outright_sale",
@@ -20,6 +22,8 @@ CATEGORY_FIELDS = {
     "rental": "applicable_rental",
     "camc": "applicable_camc",
     "namc": "applicable_namc",
+    # DD-016 rule 7: own clauses, seeded from Outright Sale by migration 024.
+    "accessories (outright)": "applicable_accessories",
 }
 APPLICABILITY_COLUMNS = tuple(dict.fromkeys(CATEGORY_FIELDS.values()))
 
@@ -60,7 +64,8 @@ _DAYS = re.compile(r"\d+\s*-?\s*days?\b", re.IGNORECASE)
 
 
 def payment_last(category) -> bool:
-    return str(category or "").strip().casefold() == OUTRIGHT_SALE.casefold()
+    """Outright Sale and Accessories (Outright) (DD-016 rule 7)."""
+    return is_outright(category)
 
 
 def default_payment(category, payment_terms):

@@ -135,7 +135,7 @@ def prepare_parts(q):
             scope_clauses, scope_subtitle = _prepare_scope(
                 {**q, 'scope_clauses': part['scope_clauses'], 'scope_subtitle': part.get('scope_subtitle')}, category)
         out.append({
-            'letter': part.get('letter') or 'ABCDEFGH'[n - 1],
+            'letter': part.get('letter') or quotation_parts.letter(n),
             'title': part.get('title') or '',
             'summary': part.get('title') or f'{category} offer',
             'category': category,

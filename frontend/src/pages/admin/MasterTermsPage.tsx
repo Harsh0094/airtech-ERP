@@ -16,6 +16,7 @@ const EMPTY: MasterTermInput = {
   applicable_rental: false,
   applicable_camc: false,
   applicable_namc: false,
+  applicable_accessories: false,
   display_order: 0,
 }
 
@@ -27,6 +28,7 @@ const toInput = (t: MasterTerm): MasterTermInput => ({
   applicable_rental: t.applicable_rental,
   applicable_camc: t.applicable_camc,
   applicable_namc: t.applicable_namc,
+  applicable_accessories: t.applicable_accessories,
   display_order: t.display_order,
 })
 

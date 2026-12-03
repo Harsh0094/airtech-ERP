@@ -9,7 +9,7 @@ import type {
   QuoteOptions,
   QuoteOptionSlot,
 } from '../api/types'
-import { emptyItem, emptyPart, itemNumbers, orderedIndexes, type ItemRow, type PartValues } from './quotationForm.ts'
+import { emptyItem, emptyPart, itemNumbers, orderedIndexes, partLetter, type ItemRow, type PartValues } from './quotationForm.ts'
 
 // DD-015 (Phase 6c): the quotation form fills a radio line's "along with …" accessories from
 // its standard set, offers compatible swaps and extras, and adds kits (installation items)
@@ -354,7 +354,7 @@ export function blankRateLines(parts: Pick<PartValues, 'items'>[]): string[] {
     return orderedIndexes(p.items)
       .map((i) => ({ r: p.items[i], number: numbers[i] }))
       .filter(({ r }) => r.rate.trim() === '' && !isBlankRow(r))
-      .map(({ number }) => label(multi, 'ABCDEFGH'[n] ?? String(n + 1), number))
+      .map(({ number }) => label(multi, partLetter(n), number))
   })
 }
 
