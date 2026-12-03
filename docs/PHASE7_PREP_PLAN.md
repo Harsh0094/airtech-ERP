@@ -11,8 +11,8 @@ The owner asked for these changes before 7g, which builds on the new fields. Rul
 | 2 | Migration `024_boss_feedback.sql` (add-only) | **Done**, applied by the owner on 2026-12-03 |
 | 3 | B1 customer block, B2 phones and email, B3 enquiry number | **Done** `6f27217`, waiting for the owner's check |
 | 4 | B4 subject templates, B5 validity 1–120 | **Done** `e4dc297`, waiting for the owner's check |
-| 5 | B7 part types and Accessories terms flag, 26 parts | **Done**, waiting for the owner's check |
-| 6 | B6 accessory checkboxes | to do |
+| 5 | B7 part types and Accessories terms flag, 26 parts | **Done** `51aba6e`, waiting for the owner's check |
+| 6 | B6 accessory checkboxes | **Done**, waiting for the owner's check |
 | 7 | B8 separate PDF per part on send | to do |
 | 8 | Postman regenerated, status updated | to do |
 

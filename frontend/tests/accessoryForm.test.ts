@@ -7,11 +7,13 @@ import {
   applyKit,
   blankRateLines,
   describedText,
+  extraChoices,
   extrasFor,
   fillFromOptions,
   inclusionsText,
   lineChanges,
   linkedKits,
+  removeExtra,
   rescaleKit,
   savedBlankRateLines,
   slotInclusion,
@@ -435,4 +437,48 @@ test('6d: a dismissed kit prompt stays with its line and never hides the prompt 
   // No link key or no quantity: no prompts.
   assert.deepEqual(kitPromptsFor(state, '', '2', kits, []).toAdd, [])
   assert.deepEqual(kitPromptsFor(state, 'LB', '0', kits, []).toAdd, [])
+})
+
+// DD-016 rule 6: the Accessories panel as checkboxes.
+test('unticking a standard accessory marks the line changed, ticking it again clears that', () => {
+  const row = fillFromOptions(radio(), OPTIONS)
+  const unticked = swapSlot(row, SLOTS, SLOTS[1], null)
+  assert.equal(slotInclusion(unticked, SLOTS[1]), null)
+  assert.deepEqual(lineChanges(unticked), ['inclusions'])
+  const reticked = swapSlot(unticked, SLOTS, SLOTS[1], SLOTS[1].default)
+  assert.deepEqual(lineChanges(reticked), [])
+  assert.deepEqual(reticked.inclusions.map((i) => i.label), ['Li-on Battery', 'Belt Clip', 'Leather Carrying Case'])
+})
+
+test('extras are checkboxes: ticked as charged or included, unticked removes the line or inclusion', () => {
+  const main = fillFromOptions(radio(), OPTIONS)
+  const other = { ...emptyItem(), description: 'Base Station', product_id: 'BS', rate: '5000' }
+  let items = [main, other]
+  const state = (rows: ItemRow[]) => Object.fromEntries(extraChoices(OPTIONS, rows, main.rowId).map((c) => [c.accessory.product_id, c.state]))
+  // P1, P3 and P6 fill standard slots, so only P2 and P5 are offered as extras.
+  assert.deepEqual(state(items), { P2: null, P5: null })
+
+  items = addExtra(items, main.rowId, EARPIECE, 'charged', 'Rental')
+  assert.equal(state(items).P5, 'charged')
+  assert.equal(items.length, 3)
+  items = addExtra(items, main.rowId, BATTERY_IS, 'included', 'Rental')
+  assert.equal(state(items).P2, 'included')
+  assert.deepEqual(lineChanges(items[0]), ['inclusions'])
+
+  items = removeExtra(items, main.rowId, 'P5')
+  assert.equal(items.length, 2)
+  assert.equal(state(items).P5, null)
+  items = removeExtra(items, main.rowId, 'P2')
+  assert.equal(state(items).P2, null)
+  assert.deepEqual(lineChanges(items[0]), [])
+  assert.equal(items[1], other)
+})
+
+test('a deactivated extra already on the line stays listed so it can be unticked', () => {
+  const gone = { ...EARPIECE, active: false }
+  const options = { ...OPTIONS, extras: [...OPTIONS.extras.filter((a) => a.product_id !== 'P5'), gone] }
+  const main = fillFromOptions(radio(), OPTIONS)
+  assert.equal(extraChoices(options, [main], main.rowId).some((c) => c.accessory.product_id === 'P5'), false)
+  const items = addExtra([main], main.rowId, gone, 'charged', 'Rental')
+  assert.equal(extraChoices(options, items, main.rowId).find((c) => c.accessory.product_id === 'P5')?.state, 'charged')
 })

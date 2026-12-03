@@ -8,10 +8,11 @@ import { Button, Card, ErrorBanner, Field, Input, Select, Textarea } from '../..
 import {
   addExtra,
   describedText,
-  extrasFor,
+  extraChoices,
   fillFromOptions,
   lineChanges,
   newLinkKey,
+  removeExtra,
   type ExtraMode,
   type LinkedKit,
 } from '../../lib/accessoryForm'
@@ -430,6 +431,9 @@ export function QuotationPartCard({
                       onAddExtra={(accessory, mode) =>
                         onChange((p) => ({ ...p, items: addExtra(p.items, rowId, accessory, mode, p.category) }))
                       }
+                      onRemoveExtra={(accessory) =>
+                        onChange((p) => ({ ...p, items: removeExtra(p.items, rowId, accessory.product_id) }))
+                      }
                       onApplyKit={onApplyKit}
                       onRescaleKit={onRescaleKit}
                       kitPrompts={kitPrompts}
@@ -742,6 +746,7 @@ function ItemEditor({
   linkedKits,
   onUpdateMainLine,
   onAddExtra,
+  onRemoveExtra,
   onApplyKit,
   onRescaleKit,
   kitPrompts,
@@ -763,6 +768,7 @@ function ItemEditor({
   linkedKits: LinkedKit[]
   onUpdateMainLine: (linkKey: string, update: (row: ItemRow) => ItemRow) => void
   onAddExtra: (accessory: AccessoryBrief, mode: ExtraMode) => void
+  onRemoveExtra: (accessory: AccessoryBrief) => void
   onApplyKit?: (expansion: KitExpansion, linkKey: string) => void
   onRescaleKit?: (kit: LinkedKit, units: number) => void
   kitPrompts?: KitPromptState
@@ -1038,9 +1044,10 @@ function ItemEditor({
           <LineAccessories
             row={row}
             options={options}
-            extras={options ? extrasFor(options, partItems, row.rowId) : []}
+            extras={options ? extraChoices(options, partItems, row.rowId) : []}
             onChange={onChange}
             onAddExtra={onAddExtra}
+            onRemoveExtra={onRemoveExtra}
           />
           {onApplyKit && onRescaleKit && kitPrompts && onDismissKitPrompt && (
             <KitPrompts

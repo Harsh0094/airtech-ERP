@@ -140,6 +140,48 @@ export function extrasFor(options: Pick<QuoteOptions, 'extras'>, items: ItemRow[
   return options.extras.filter((a) => a.active && !used.has(a.product_id))
 }
 
+/** DD-016 rule 6: an extra offered as a checkbox, with how it is on the line now (null = not on it). */
+export interface ExtraChoice {
+  accessory: AccessoryBrief
+  state: ExtraMode | null
+}
+
+const isChargedExtra = (r: ItemRow, linkKey: string, productId: string) =>
+  !!linkKey && r.linkKey === linkKey && r.origin?.source === 'extra' && r.product_id === productId
+
+/**
+ * Every compatible extra of the line as a checkbox: the active ones, plus any already on the
+ * line (so a deactivated extra saved earlier can still be unticked). Accessories filling a
+ * standard slot are left out: their slot checkbox controls them.
+ */
+export function extraChoices(options: Pick<QuoteOptions, 'extras'>, items: ItemRow[], rowId: string): ExtraChoice[] {
+  const main = items.find((r) => r.rowId === rowId)
+  if (!main) return []
+  // An accessory already filling a standard slot is shown there, not again as an extra.
+  const inSlots = new Set(main.inclusions.filter((i) => i.source !== 'extra').map((i) => i.product_id))
+  return options.extras
+    .filter((accessory) => !inSlots.has(accessory.product_id))
+    .map((accessory): ExtraChoice => {
+      const included = main.inclusions.some((i) => i.source === 'extra' && i.product_id === accessory.product_id)
+      const charged = items.some((r) => isChargedExtra(r, main.linkKey, accessory.product_id))
+      return { accessory, state: included ? 'included' : charged ? 'charged' : null }
+    })
+    .filter((c) => c.accessory.active || c.state)
+}
+
+/** Untick an extra: drop it from the "along with" text and remove its charged line(s). */
+export function removeExtra(items: ItemRow[], rowId: string, productId: string): ItemRow[] {
+  const main = items.find((r) => r.rowId === rowId)
+  if (!main) return items
+  return items
+    .filter((r) => !isChargedExtra(r, main.linkKey, productId))
+    .map((r) =>
+      r.rowId === rowId
+        ? { ...r, inclusions: r.inclusions.filter((i) => !(i.source === 'extra' && i.product_id === productId)) }
+        : r,
+    )
+}
+
 const masterRate = (a: Pick<AccessoryBrief, 'sale_price' | 'rental_price'>, saleType: QuotationCategory | '') =>
   saleType === 'Rental' ? a.rental_price : a.sale_price
 

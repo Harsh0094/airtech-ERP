@@ -687,6 +687,7 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
   - Backend: `QuotationCategory` in `quotations/schemas.py` (parts limit 26), `is_outright`, `OUTRIGHT_SALE_TYPES` and `LETTERS` A–Z in `quotations/parts.py`, `CATEGORY_FIELDS` and `payment_last` in `quotation_terms/engine.py`, `MasterTermIn.applicable_accessories`, `_part_deposit` in `quotations/service.py`, and the freight row and part letters in `quotation.html`.
   - Frontend: `QUOTATION_CATEGORIES` and `TERM_APPLICABILITY` in `api/constants.ts`, and `isOutright`, `SALE_TYPES`, `SALE_TYPE_OPTIONS`, `saleTypeLabel`, `partLetter` and `MAX_PARTS` in `lib/quotationForm.ts`. Used by `QuotationForm.tsx`, `QuotationPartCard.tsx`, `ItemPickers.tsx` and `MasterTermsPage.tsx` (new "Accessories (Outright)" column).
   - Tests: `backend/tests/test_dd016_part_types.py`, the e2e test `test_accessories_part_terms_and_subject_templates`, and `frontend/tests/dd016Quotation.test.ts`.
+- **Implemented in (B6):** frontend only. `frontend/src/pages/quotations/LineAccessories.tsx` (checkboxes), `extraChoices` and `removeExtra` in `frontend/src/lib/accessoryForm.ts`, wired in `QuotationPartCard.tsx`. Tests are in `frontend/tests/accessoryForm.test.ts`. The backend save-time check (DD-015 rule 16) and the "changed" rule (rule 17) are unchanged.
 
 **Rules.**
 1. **Customer block (B1).** Column names stay. Only labels and print change.
@@ -715,7 +716,7 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 5. **Validity (B5).** `validity_days` must be 1–120, enforced in the form and by the API (422). This replaces the old upper limit of 365. Older quotations above 120 still read.
 6. **Accessory checkboxes (B6).** In the quotation line's Accessories panel:
    - Each standard slot is a checkbox, ticked meaning included. Unticking removes the slot from the inclusions. A slot with alternatives shows its swap list while ticked.
-   - Compatible extras are listed as unticked checkboxes. Ticking one adds it as *Charged separately* (the DD-015 default) or *Included*. Unticking removes it.
+   - Compatible extras are listed as unticked checkboxes, except accessories already filling a standard slot. Ticking one adds it as *Charged separately* (the DD-015 default) or *Included*, chosen beside it. Switching the choice on a ticked extra moves it. Unticking removes the inclusion or the charged line. An extra already on the line stays listed after it is deactivated, so it can still be unticked.
    - The DD-015 rule 17 "changed" tag is unchanged. A removed standard accessory still marks the line changed.
 7. **Part types (B7).**
    - A part's sale type is one of: Rental, Outright Sale, Airtime/Frequency, AMC – CAMC (`CAMC`), AMC – NAMC (`NAMC`) and **Accessories (Outright)**. The stored values for AMC stay `CAMC` and `NAMC`. Enquiry categories are unchanged.
