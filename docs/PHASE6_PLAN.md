@@ -6,7 +6,7 @@
 |---|---|---|
 | 6a: Indian amounts, multi-part intro, preset notes, sender | **Done** | `d466453`, `f3ec64d` (sender rule change) |
 | 6b-1: data, migration 021, seed, master API | **Done** | `3b049ce` |
-| 6b-2: master screens | **Done** | `4f49601` |
+| 6b-2: master screens | **Done**, checked in the browser by the owner on 2026-12-03 (Sales sees no master menus) | `4f49601` |
 | 6c: quotation form automation | **Next.** Not started. | none |
 | 6d: templates | Later, out of Phase 6 scope | none |
 
@@ -19,11 +19,16 @@ The owner applied migration 021 and ran `scripts/seed_accessories.py` on the rea
 - **Kit change log.** It records items by product code.
 - **Delivery.** Stop after each sub-phase for the owner's check. The owner runs migrations and seeds themselves, after a backup. Never read `.env`.
 
-### Polish items
-These are the 3 polish items mentioned when this file was requested. They were never listed in the chat that wrote this file, so they are **not recorded yet**. Add them here before starting 6c.
-1. _(to fill in)_
-2. _(to fill in)_
-3. _(to fill in)_
+### Polish items (do in 6c)
+Reported by the owner on 2026-12-03 after the 6b-2 browser check. All three are on the Standard set panel of `ModelAccessoriesPage.tsx`.
+1. **Qty box looks empty.** Show the value (default 1) and make the input wide enough to display it.
+2. **Slot label input is too narrow.** "Leather Carrying Case" is cut off. Widen the input so typical labels show in full.
+3. **Readable change history.** The history shows raw text ("slots: none → qty 1 label…"). Show one readable line per change instead, for example:
+   - "Added slot Battery: KENWOOD-P0401 (qty 1)"
+   - "Changed default Charger Tray: X → Y"
+   - "Removed slot Belt Clip"
+
+   Format it from the existing `accessory_master_audit` before/after data. The audit rows themselves stay unchanged (append-only).
 
 ### What 6c builds on (already in place)
 - `quotation_items.inclusions`, `origin` and `link_key` columns (migration 021). They are not yet read or written by the quotation service.
@@ -164,6 +169,7 @@ All screens use `canManageProducts`. They sit in the "Master data" nav section o
 ---
 
 ## 6c — Quotation form automation (commit 4) — NEXT
+Also includes the 3 polish items listed under Status → Polish items.
 
 ### Backend (`app/modules/quotations/`)
 - `QuotationItemIn` gets `inclusions`, `origin` and `link_key`. `_insert_items` stores them, `_fetch` returns them, and `_copy_parts` copies them on revision.
@@ -209,6 +215,7 @@ Mostly in `src/lib/accessoryForm.ts` as pure, node-testable functions. Only type
   - a revision copies `inclusions` and `origin`
   - the PDF prints "along with"
 - Frontend `tests/accessoryForm.test.ts`: slot fill, compatible-only swap options, extra toggle (line vs inclusion), kit expansion into a new Part A Outright part with re-lettering, qty update scaling, changed detection.
+- Frontend `tests/accessoryMaster.test.ts`: the standard-set history formatter (a pure helper in `src/lib/accessoryMaster.ts`) gives the added, changed-default and removed slot lines (polish item 3).
 
 ---
 
