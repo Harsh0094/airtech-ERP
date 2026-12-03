@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     # Browser origins allowed to call the API (the Vite dev server by default).
     # In .env, give a JSON list: CORS_ORIGINS=["http://localhost:5173"]
     CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    # Optional regex for extra origins, e.g. every PC on the office LAN:
+    # CORS_ORIGIN_REGEX=^http://192\.168\.1\.\d{1,3}:5173$
+    CORS_ORIGIN_REGEX: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

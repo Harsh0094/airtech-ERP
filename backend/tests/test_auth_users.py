@@ -63,3 +63,38 @@ def test_cors_allows_the_vite_dev_server(client_as):
 
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def _preflight(origin, **config):
+    """Preflight against a bare app that uses the API's CORS options with the given settings."""
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.testclient import TestClient
+
+    from app.core.config import Settings
+    from app.main import cors_options
+
+    probe = FastAPI()
+    probe.add_middleware(CORSMiddleware, **cors_options(Settings(_env_file=None, **config)))
+    return TestClient(probe).options(
+        "/x",
+        headers={"Origin": origin, "Access-Control-Request-Method": "POST"},
+    )
+
+
+def test_cors_origin_regex_allows_lan_pcs():
+    lan = r"^http://192\.168\.1\.\d{1,3}:5173$"
+
+    allowed = _preflight("http://192.168.1.42:5173", CORS_ORIGIN_REGEX=lan)
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "http://192.168.1.42:5173"
+
+    other_subnet = _preflight("http://10.0.0.5:5173", CORS_ORIGIN_REGEX=lan)
+    assert other_subnet.status_code == 400
+
+
+def test_cors_lan_origin_can_be_listed_explicitly():
+    response = _preflight("http://192.168.1.42:5173", CORS_ORIGINS=["http://192.168.1.42:5173"])
+
+    assert response.headers["access-control-allow-origin"] == "http://192.168.1.42:5173"
+    assert _preflight("http://192.168.1.42:5173").status_code == 400  # not in the defaults

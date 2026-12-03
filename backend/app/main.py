@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.api.v1.router import api_router
 
 app = FastAPI(
@@ -10,13 +10,19 @@ app = FastAPI(
     description="Airtech ERP Backend API",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+def cors_options(config: Settings) -> dict:
+    """CORSMiddleware options: the listed origins plus an optional regex (e.g. the office LAN)."""
+    return {
+        "allow_origins": config.CORS_ORIGINS,
+        "allow_origin_regex": config.CORS_ORIGIN_REGEX or None,
+        "allow_credentials": True,
+        "allow_methods": ["*"],
+        "allow_headers": ["*"],
+    }
+
+
+app.add_middleware(CORSMiddleware, **cors_options(settings))
 
 app.include_router(
     api_router,

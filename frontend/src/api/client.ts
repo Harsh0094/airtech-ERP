@@ -1,7 +1,9 @@
 // Shared fetch wrapper: base URL, bearer token, JSON, error parsing, 401 handling.
 import { clearToken, getToken } from '../auth/session'
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/v1').replace(/\/+$/, '')
+// Default: same origin, forwarded to the backend by the Vite proxy (vite.config.ts).
+// VITE_API_BASE_URL may be a path (/api/v1) or a full URL (http://host:8000/api/v1).
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, '')
 
 /** An error from the backend, with its message ready to show to the user. */
 export class ApiError extends Error {
@@ -37,7 +39,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 }
 
 function buildUrl(path: string, query?: Query) {
-  const url = new URL(API_BASE_URL + path)
+  const url = new URL(API_BASE_URL + path, window.location.origin)
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value))
