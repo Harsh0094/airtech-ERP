@@ -132,6 +132,17 @@ def test_store_manager_can_list_and_get(catalog):
     assert client.get(f"{BASE}/not-a-uuid").status_code == 404
 
 
+def test_product_list_can_hide_or_show_only_accessories(catalog):
+    """DD-015: the Products screen hides accessories, which have their own screen."""
+    client = catalog("Store Manager")
+    client.get(BASE, params={"accessories": False})
+    client.get(BASE, params={"accessories": True})
+    client.get(BASE)
+    counts = [s for s, _ in catalog.db.statements if "COUNT(*)" in s]
+    assert "p.accessory_type IS NULL" in counts[0] and "p.accessory_type IS NOT NULL" in counts[1]
+    assert "accessory_type" not in counts[2]
+
+
 def test_store_manager_role_is_a_valid_user_role():
     from typing import get_args
     from app.modules.auth.schemas import UserRole

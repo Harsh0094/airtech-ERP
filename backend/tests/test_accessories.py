@@ -271,8 +271,10 @@ KIT_ROW = {"kit_id": KIT, "name": "Amplifier installation kit", "applies_product
 
 def test_kit_update_logs_old_and_new_fields_and_items(monkeypatch):
     monkeypatch.setattr(service, "_kit_row", lambda d, kid: dict(KIT_ROW))
-    items = [[{"product_id": BAT, "qty_per_unit": 5.0, "unit": "Nos", "kit_item_id": "a", "position": 1}],
-             [{"product_id": BAT, "qty_per_unit": 6.0, "unit": "Nos", "kit_item_id": "b", "position": 1}]]
+    items = [[{"product_id": BAT, "product_code": "KNB-45L", "qty_per_unit": 5.0, "unit": "Nos", "kit_item_id": "a",
+               "position": 1}],
+             [{"product_id": BAT, "product_code": "KNB-45L", "qty_per_unit": 6.0, "unit": "Nos", "kit_item_id": "b",
+               "position": 1}]]
     calls = iter([items[0], items[1], items[1]])
     monkeypatch.setattr(service, "_kit_items", lambda d, kid: next(calls))
     monkeypatch.setattr(products, "_fetch", lambda d, pid: {"product_id": pid, "name": "x", "status": "Active",
@@ -283,9 +285,9 @@ def test_kit_update_logs_old_and_new_fields_and_items(monkeypatch):
     [audit] = _audits(db, "accessory_master_audit")
     assert audit["entity"] == "kit" and audit["action"] == "updated"
     assert json.loads(audit["before"]) == {"default_remark": REMARK,
-                                           "items": [{"product_id": BAT, "qty_per_unit": 5.0, "unit": "Nos"}]}
+                                           "items": [{"product_code": "KNB-45L", "qty_per_unit": 5.0, "unit": "Nos"}]}
     assert json.loads(audit["after"]) == {"default_remark": "New remark",
-                                          "items": [{"product_id": BAT, "qty_per_unit": 6.0, "unit": "Nos"}]}
+                                          "items": [{"product_code": "KNB-45L", "qty_per_unit": 6.0, "unit": "Nos"}]}
 
 
 def test_kit_deactivate_is_logged_and_expansion_refused(monkeypatch):

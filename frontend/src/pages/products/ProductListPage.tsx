@@ -34,6 +34,8 @@ export function ProductListPage() {
         category_id: categoryId || undefined,
         active: status === 'all' ? undefined : status === 'active',
         price_missing: priceMissing || undefined,
+        // DD-015: accessories have their own screen.
+        accessories: false,
         page,
         page_size: PAGE_SIZE,
       }),
@@ -58,7 +60,7 @@ export function ProductListPage() {
     <>
       <PageHeader
         title="Products"
-        subtitle="Product master used for quotations. Managed by Store Manager and Admin."
+        subtitle="Product master used for quotations. Managed by Store Manager and Admin. Accessories, compatibility and kits have their own screens."
         actions={
           <>
             <Button variant="secondary" loading={exporting.pending} onClick={() => exporting.run(downloadProductsExport)}>
@@ -145,6 +147,9 @@ export function ProductListPage() {
                   <Td align="right" className="whitespace-nowrap">
                     <Link to={`/products/${p.product_id}/edit`} className="mr-3 text-indigo-600 hover:underline">
                       Edit
+                    </Link>
+                    <Link to={`/products/${p.product_id}/accessories`} className="mr-3 text-indigo-600 hover:underline">
+                      Accessories
                     </Link>
                     <button type="button" className="text-slate-600 hover:underline" onClick={() => toggle(p)} disabled={action.pending}>
                       {p.active ? 'Deactivate' : 'Activate'}

@@ -119,8 +119,13 @@ def list_categories(db: Session):
 
 
 def list_products(db: Session, q=None, category_id=None, active=None, price_missing=None,
-                  page=1, page_size=25):
+                  page=1, page_size=25, accessories=None):
     where, params = [], {}
+    # DD-015: accessories=False hides accessories (they have their own screen), True shows only them.
+    if accessories is True:
+        where.append("p.accessory_type IS NOT NULL")
+    elif accessories is False:
+        where.append("p.accessory_type IS NULL")
     if q:
         where.append("""(p.brand ILIKE :q OR p.model_number ILIKE :q OR p.name ILIKE :q
             OR p.product_code ILIKE :q)""")

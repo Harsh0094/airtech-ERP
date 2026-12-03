@@ -14,6 +14,8 @@ export interface ProductFilters {
   category_id?: string
   active?: boolean
   price_missing?: boolean
+  /** DD-015: false hides accessories, true lists only them. */
+  accessories?: boolean
   page?: number
   page_size?: number
 }

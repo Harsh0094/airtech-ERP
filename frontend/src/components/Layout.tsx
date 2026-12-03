@@ -36,6 +36,8 @@ const NAV: { section: string; items: NavItem[] }[] = [
     section: 'Master data',
     items: [
       { to: '/products', label: 'Products', icon: '📦', show: canManageProducts },
+      { to: '/accessories', label: 'Accessories', icon: '🔋', show: canManageProducts },
+      { to: '/kits', label: 'Kits', icon: '🧰', show: canManageProducts },
       { to: '/admin/terms', label: 'T&C master', icon: '📜', show: canManageTerms },
       { to: '/admin/term-options', label: 'Payment & Billing', icon: '💳', show: canManageTerms },
       { to: '/admin/users', label: 'Users', icon: '👥', show: canManageUsers },

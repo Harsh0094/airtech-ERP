@@ -134,7 +134,7 @@ def test_accessory_master_kits_and_quote_options(e2e_client, e2e_database_url):
     assert client.post(f"{API}/kits/{kit['kit_id']}/expand", headers=sales, json={"units": 1}).status_code == 409
     kit_log = _ok(client.get(f"{API}/kits/{kit['kit_id']}/history", headers=store_manager))
     assert [h["action"] for h in kit_log] == ["deactivated", "updated", "created"]
-    assert kit_log[1]["before_data"]["items"][0]["qty_per_unit"] == 2
+    assert kit_log[1]["before_data"]["items"] == [{"product_code": f"BAT{run}", "qty_per_unit": 2, "unit": "Nos"}]
 
     # Export round-trips through import (dry run: everything already exists).
     exported = client.get(f"{API}/accessories/compatibility/export", headers=store_manager)

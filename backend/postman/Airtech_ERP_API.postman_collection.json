@@ -6301,7 +6301,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/products?q={{q}}&category_id={{category_id}}&active={{active}}&price_missing={{price_missing}}&page={{page}}&page_size={{page_size}}",
+              "raw": "{{baseUrl}}/api/v1/products?q={{q}}&category_id={{category_id}}&active={{active}}&price_missing={{price_missing}}&accessories={{accessories}}&page={{page}}&page_size={{page_size}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -6328,6 +6328,11 @@
                 },
                 {
                   "key": "price_missing",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "accessories",
                   "value": "",
                   "disabled": true
                 },

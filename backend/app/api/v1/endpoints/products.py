@@ -31,12 +31,13 @@ def list_products(
     category_id: str | None = None,
     active: bool | None = None,
     price_missing: bool | None = None,
+    accessories: bool | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=200),
     db: Session = Depends(get_db),
     user: dict = Depends(require_roles(*MANAGERS)),
 ):
-    return service.list_products(db, q, category_id, active, price_missing, page, page_size)
+    return service.list_products(db, q, category_id, active, price_missing, page, page_size, accessories)
 
 
 @router.get("/categories", response_model=list[CategoryResponse])

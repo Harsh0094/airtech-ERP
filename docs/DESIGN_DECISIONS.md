@@ -535,7 +535,7 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 
 ## DD-015: Accessories, compatibility, standard sets and kits
 
-- **Status:** Decided, 2026-12-03 (owner decision, Phase 6). 6b-1 delivered (data, migration, seed, master API). 6b-2 (master screens) and 6c (quotation form automation) follow.
+- **Status:** Decided, 2026-12-03 (owner decision, Phase 6). 6b-1 delivered (data, migration, seed, master API). 6b-2 delivered (master screens). 6c (quotation form automation) follows.
 - **PRD:** §10 (quotations), §23 (audit). Source: the three 10-10-2026 formats in `docs/reference/formate/` and `docs/Airtech_Product_Catalogue_Clean.xlsx` (sheets Models, Products, Compatibility). Test quotation QT-202612-969650 (Format C) needed 9 hand-typed accessory lines. This removes that work.
 - **Implemented in:** `backend/migrations/021_accessories_kits.sql`, `backend/app/modules/accessories/` (`service.py`, `schemas.py`, `expand.py`), `backend/app/api/v1/endpoints/accessories.py` and `kits.py`, `backend/scripts/seed_accessories.py`.
 
@@ -607,4 +607,13 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
     - Every master write, every list, export, import and history: Admin and Store Manager.
     - `GET /products/{id}/compatibility`, `GET /products/{id}/standard-set`, `GET /products/{id}/quote-options` and `POST /kits/{id}/expand`: also Sales, Sales Manager and SDE (read-only).
 11. **Quotation snapshot columns.** Added now, used in 6c: `quotation_items.inclusions` (JSONB list of included accessories), `origin` (JSONB, source and default values) and `link_key`, which ties kit and extra lines to their main line across replace-all saves.
+12. **Master screens (6b-2).** These screens are open to Store Manager and Admin and sit under Master data:
+    - **Accessories:** list, add/edit and deactivate. One Excel import page handles both accessories and compatibility, each dry run first. There are exports for both.
+    - **Kits:** list, add/edit with items, and deactivate.
+    - **Products → Accessories** (`/products/{id}/accessories`), per model:
+      - the compatibility checklist, with a warning when the model is unverified;
+      - the standard-set editor: slots in order, with defaults limited to compatible active accessories of the slot's type, and a live "along with …" preview;
+      - the change log.
+    - The Products list hides accessories (`GET /products?accessories=false`).
+    - Every screen shows its change log as who, when and old → new. Kit items are logged by product code.
 

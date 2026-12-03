@@ -442,9 +442,15 @@ def _write_items(db, kit_id, items):
              "position": position})
 
 
+def _item_keys(items):
+    """What makes two item lists equal: product, qty per unit and unit, in order."""
+    return [(str(i["product_id"]), float(i["qty_per_unit"]), i.get("unit")) for i in items]
+
+
 def _plain_items(items):
-    return [{"product_id": str(i["product_id"]), "qty_per_unit": float(i["qty_per_unit"]),
-             "unit": i.get("unit")} for i in items]
+    """Kit items as logged: readable code, qty per unit and unit."""
+    return [{"product_code": i.get("product_code") or str(i["product_id"]),
+             "qty_per_unit": float(i["qty_per_unit"]), "unit": i.get("unit")} for i in items]
 
 
 def create_kit(db: Session, data: dict, actor):
@@ -464,7 +470,7 @@ def create_kit(db: Session, data: dict, actor):
             :default_remark, 'Active', :actor, :actor, :now, :now)"""),
         {**record, "actor": str(actor["user_id"]), "now": now})
     _write_items(db, kit_id, data["items"])
-    _audit(db, "kit", kit_id, "created", actor, None, {**record, "items": _plain_items(data["items"])})
+    _audit(db, "kit", kit_id, "created", actor, None, {**record, "items": _plain_items(_kit_items(db, kit_id))})
     db.commit()
     return get_kit(db, kit_id)
 
@@ -501,7 +507,7 @@ def update_kit(db: Session, kit_id, data: dict, actor):
         raise HTTPException(409, "A kit with this name already exists")
     old_items = _kit_items(db, kit_id)
     new_items = data.get("items")
-    items_changed = new_items is not None and _plain_items(old_items) != _plain_items(
+    items_changed = new_items is not None and _item_keys(old_items) != _item_keys(
         [{**i, "unit": i.get("unit") or next((o["unit"] for o in old_items if o["product_id"] == str(i["product_id"])), None)}
          for i in new_items])
     if not changes and not items_changed:

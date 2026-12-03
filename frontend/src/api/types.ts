@@ -14,7 +14,9 @@ import type {
   Role,
   SentChannel,
   TaxType,
-  TermType, AccessoryType } from './constants'
+  TermType,
+  AccessoryType,
+} from './constants'
 
 export type Num = number | string
 export type ISODateTime = string
@@ -764,4 +766,185 @@ export interface ProductHistoryEntry {
   occurred_at: ISODateTime
   before_data: Record<string, unknown> | null
   after_data: Record<string, unknown>
+}
+
+// ---- Accessories, compatibility, standard sets and kits (DD-015) ----------------------
+
+export interface AccessoryInput {
+  code: string
+  name: string
+  accessory_type: AccessoryType
+  brand: string
+  unit: 'Nos' | 'Mtrs'
+  sale_price: number | null
+  rental_price: number | null
+  hsn_code: string | null
+  sac_code: string | null
+  inclusion_label: string | null
+  description: string | null
+}
+
+export interface AccessoryBrief {
+  product_id: string
+  product_code: string
+  name: string
+  accessory_type: AccessoryType | null
+  inclusion_label: string | null
+  unit: string | null
+  sale_price: number | null
+  rental_price: number | null
+  hsn_code: string | null
+  sac_code: string | null
+  active: boolean
+}
+
+export interface Compatibility {
+  model_product_id: string
+  /** False when the model has no compatibility rows: everything of the type is offered, with a warning. */
+  verified: boolean
+  accessories: AccessoryBrief[]
+}
+
+export interface StandardSlotInput {
+  slot_type: AccessoryType
+  label: string
+  default_accessory_id: string | null
+  qty: number
+}
+
+export interface StandardSlot {
+  slot_id: string
+  position: number
+  slot_type: AccessoryType
+  label: string
+  qty: number
+  default_accessory: AccessoryBrief | null
+}
+
+export interface StandardSet {
+  model_product_id: string
+  slots: StandardSlot[]
+  inclusions_text: string
+}
+
+export interface KitItemInput {
+  product_id: string
+  qty_per_unit: number
+  unit: string | null
+}
+
+export interface KitInput {
+  name: string
+  applies_product_id: string | null
+  applies_category_id: string | null
+  target_sale_type: QuotationCategory
+  part_title: string
+  default_remark: string | null
+  items: KitItemInput[]
+}
+
+export interface KitItem {
+  kit_item_id: string
+  product_id: string
+  product_code: string | null
+  name: string | null
+  qty_per_unit: number
+  unit: string
+  position: number
+  hsn_code: string | null
+  sac_code: string | null
+  sale_price: number | null
+  rental_price: number | null
+  active: boolean
+}
+
+export interface Kit {
+  kit_id: string
+  name: string
+  applies_product_id: string | null
+  applies_product: string | null
+  applies_category_id: string | null
+  applies_category: string | null
+  target_sale_type: QuotationCategory
+  part_title: string
+  default_remark: string | null
+  active: boolean
+  items: KitItem[]
+  created_at: ISODateTime | null
+  updated_at: ISODateTime | null
+}
+
+export interface KitLine {
+  description: string
+  product_id: string
+  product_code: string | null
+  quantity: number
+  unit: string
+  rate: number | null
+  hsn_code: string | null
+  sac_code: string | null
+  remark: string | null
+  origin: Record<string, unknown>
+}
+
+export interface KitExpansion {
+  kit_id: string
+  kit_name: string
+  target_sale_type: QuotationCategory
+  part_title: string
+  units: number
+  lines: KitLine[]
+  /** Items left out because their product is inactive. */
+  skipped: string[]
+}
+
+export interface QuoteOptionSlot {
+  slot_id: string
+  position: number
+  slot_type: AccessoryType
+  label: string
+  qty: number
+  default: AccessoryBrief | null
+  options: AccessoryBrief[]
+}
+
+export interface QuoteOptions {
+  product_id: string
+  verified: boolean
+  slots: QuoteOptionSlot[]
+  extras: AccessoryBrief[]
+  kits: { kit_id: string; name: string; target_sale_type: QuotationCategory; part_title: string }[]
+  inclusions_text: string
+}
+
+export interface MasterHistoryEntry {
+  event_id: string
+  entity: 'compatibility' | 'standard_set' | 'kit'
+  entity_id: string
+  action: string
+  actor_id: string
+  actor_name: string | null
+  occurred_at: ISODateTime
+  before_data: Record<string, unknown> | null
+  after_data: Record<string, unknown>
+}
+
+export interface AccessoryImportResult {
+  dry_run: boolean
+  saved: boolean
+  summary: { create: number; update: number; error: number }
+  rows: { row: number; status: 'create' | 'update' | 'error'; code: string | null; name: string | null; errors: string[] }[]
+}
+
+export interface LinkImportResult {
+  dry_run: boolean
+  saved: boolean
+  summary: { create: number; exists: number; error: number }
+  rows: {
+    row: number
+    status: 'create' | 'exists' | 'error'
+    model_code: string | null
+    accessory_code: string | null
+    errors: string[]
+  }[]
 }

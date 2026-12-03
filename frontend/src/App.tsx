@@ -27,6 +27,12 @@ import { TermOptionsPage } from './pages/admin/TermOptionsPage'
 import { UsersPage } from './pages/admin/UsersPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { ProductListPage } from './pages/products/ProductListPage'
+import { ModelAccessoriesPage } from './pages/products/ModelAccessoriesPage'
+import { AccessoryFormPage } from './pages/accessories/AccessoryFormPage'
+import { AccessoryImportPage } from './pages/accessories/AccessoryImportPage'
+import { AccessoryListPage } from './pages/accessories/AccessoryListPage'
+import { KitFormPage } from './pages/kits/KitFormPage'
+import { KitListPage } from './pages/kits/KitListPage'
 import { ApprovalsPage } from './pages/quotations/ApprovalsPage'
 import { QuotationCreatePage } from './pages/quotations/QuotationCreatePage'
 import { QuotationDetailPage } from './pages/quotations/QuotationDetailPage'
@@ -74,6 +80,14 @@ export default function App() {
         <Route path="products/new" element={<RequireRole allow={canManageProducts}><ProductFormPage /></RequireRole>} />
         <Route path="products/import" element={<RequireRole allow={canManageProducts}><ProductImportPage /></RequireRole>} />
         <Route path="products/:id/edit" element={<RequireRole allow={canManageProducts}><ProductFormPage /></RequireRole>} />
+        <Route path="products/:id/accessories" element={<RequireRole allow={canManageProducts}><ModelAccessoriesPage /></RequireRole>} />
+        <Route path="accessories" element={<RequireRole allow={canManageProducts}><AccessoryListPage /></RequireRole>} />
+        <Route path="accessories/new" element={<RequireRole allow={canManageProducts}><AccessoryFormPage /></RequireRole>} />
+        <Route path="accessories/import" element={<RequireRole allow={canManageProducts}><AccessoryImportPage /></RequireRole>} />
+        <Route path="accessories/:id/edit" element={<RequireRole allow={canManageProducts}><AccessoryFormPage /></RequireRole>} />
+        <Route path="kits" element={<RequireRole allow={canManageProducts}><KitListPage /></RequireRole>} />
+        <Route path="kits/new" element={<RequireRole allow={canManageProducts}><KitFormPage /></RequireRole>} />
+        <Route path="kits/:id/edit" element={<RequireRole allow={canManageProducts}><KitFormPage /></RequireRole>} />
         <Route path="admin/terms" element={<RequireRole allow={canManageTerms}><MasterTermsPage /></RequireRole>} />
         <Route path="admin/term-options" element={<RequireRole allow={canManageTerms}><TermOptionsPage /></RequireRole>} />
         <Route path="admin/users" element={<RequireRole allow={canManageUsers}><UsersPage /></RequireRole>} />
