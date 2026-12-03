@@ -237,6 +237,10 @@ export function equipmentText(items: Pick<ItemRow, 'description' | 'productLabel
 
 export const fillPreset = (preset: string, equipment: string) => preset.replaceAll('{equipment}', equipment)
 
+/** Phase 6a: the preset notes of a part, each with its complete text ready to insert. */
+export const presetChoices = (presets: string[], equipment: string) =>
+  presets.map((preset, index) => ({ index, text: fillPreset(preset, equipment) }))
+
 // ---- Terms (DD-011) ------------------------------------------------------------------
 
 /** Same wording as the backend engine's format_selected_term: "Payment: <value>." */

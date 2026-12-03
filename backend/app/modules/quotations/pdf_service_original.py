@@ -47,8 +47,20 @@ def _money(value) -> Decimal:
 
 
 def format_money(value) -> str:
-    """Format a numeric value as a readable monetary amount."""
-    return f"{_money(value):,.2f}"
+    """Format an amount in the Indian system: 187200 -> '1,87,200.00' (Phase 6a)."""
+    amount = _money(value)
+    sign = "-" if amount < 0 else ""
+    whole, paise = f"{abs(amount):.2f}".split(".")
+    if len(whole) > 3:
+        head, tail = whole[:-3], whole[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        whole = ",".join(groups) + "," + tail
+    return f"{sign}{whole}.{paise}"
 
 
 def format_duration(value) -> str:

@@ -613,18 +613,31 @@ def _sender(user) -> dict:
     }
 
 
-# DD-014: a draft save refreshes the signature from the creator's current profile.
+def resolved_sender(db, q, enquiry=None) -> dict:
+    """Phase 6a: the closing-block sender of a quotation.
+
+    The snapshot (creator, then the user who last saved the draft) wins. Quotations
+    without one fall back to the enquiry owner, then to the creator's name.
+    """
+    if q.get("sender_name"):
+        return {"sender_name": q.get("sender_name"), "sender_mobile": q.get("sender_mobile") or None,
+                "sender_tel": q.get("sender_tel") or None}
+    enquiry = enquiry if enquiry is not None else _enquiry_row(db, q.get("enquiry_id"))
+    owner_id = enquiry.get("assigned_to_user_id")
+    if owner_id:
+        owner = db.execute(text("SELECT name, mobile, tel FROM users WHERE user_id=:id"),
+                           {"id": str(owner_id)}).mappings().first()
+        if owner and owner.get("name"):
+            return _sender(dict(owner))
+    return {"sender_name": q.get("created_by_name") or None, "sender_mobile": None, "sender_tel": None}
+
+
+# Phase 6a: a draft save makes the user who saved it the sender (closing block and email
+# signature), keeping the stored name only when the saving user has none.
 _REFRESH_SENDER = """
-                sender_name=COALESCE((SELECT u.name FROM users u
-                    WHERE u.user_id=quotations.created_by_user_id), sender_name),
-                sender_mobile=CASE WHEN EXISTS (SELECT 1 FROM users u
-                    WHERE u.user_id=quotations.created_by_user_id)
-                    THEN (SELECT u.mobile FROM users u WHERE u.user_id=quotations.created_by_user_id)
-                    ELSE sender_mobile END,
-                sender_tel=CASE WHEN EXISTS (SELECT 1 FROM users u
-                    WHERE u.user_id=quotations.created_by_user_id)
-                    THEN (SELECT u.tel FROM users u WHERE u.user_id=quotations.created_by_user_id)
-                    ELSE sender_tel END,"""
+                sender_name=COALESCE(:sender_name, sender_name),
+                sender_mobile=:sender_mobile,
+                sender_tel=:sender_tel,"""
 
 
 def create_quotation(db, payload, user):
@@ -1072,6 +1085,7 @@ def _update_draft_parts(db, qid, old, payload, user):
             updated_at=CURRENT_TIMESTAMP
         WHERE quotation_id=:id"""), {
         "id": qid,
+        **_sender(user),
         **{k: head[k] for k in ("category", "tax_percent", "freight", "security_deposit", "payment_terms",
                                 "billing_terms", "scope_subtitle", *quotation_parts.TOTAL_FIELDS)},
         "terms": _json(head["terms"]),
@@ -1232,6 +1246,7 @@ def update_draft(db, qid, payload, user):
         ),
         {
             "id": qid,
+            **_sender(user),
             "s": subtotal,
             "basic": money(
                 taxable + money(merged["security_deposit"])
@@ -1780,10 +1795,11 @@ def email_draft_defaults(db, q, user):
     email = (enquiry.get("email") or q.get("email") or "").strip()
     contact = enquiry.get("contact_person") or q.get("contact_person")
     # DD-014: the same signature as the PDF closing block (the quotation's sender snapshot).
-    # Quotations saved before the snapshot existed fall back to the user sending it.
-    sender = (q.get("sender_name"), q.get("sender_mobile"), q.get("sender_tel"))
-    if not sender[0]:
-        sender = tuple(_sender(user).values())
+    # Phase 6a: quotations without a snapshot fall back to the enquiry owner, then the sending user.
+    resolved = resolved_sender(db, q, enquiry)
+    if not resolved["sender_name"]:
+        resolved = _sender(user)
+    sender = (resolved["sender_name"], resolved["sender_mobile"], resolved["sender_tel"])
     body = letter.default_email_body(contact, letter.attendee_names(db, q.get("attendees")),
                                      (q.get("requirement") or "").strip() or q.get("subject"), *sender)
     return {"to": [email] if email else [], "cc": [], "subject": q.get("subject") or "",

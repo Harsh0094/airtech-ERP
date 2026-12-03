@@ -6,7 +6,7 @@ from sqlalchemy import text
 from fastapi import HTTPException
 from pathlib import Path
 
-from app.modules.quotations.service import get_quotation as _get_quote
+from app.modules.quotations.service import get_quotation as _get_quote, resolved_sender
 from app.modules.quotations.letter import clean_requirement, paragraphs
 from app.modules.quotations import scope as scope_of_work
 import html
@@ -34,11 +34,10 @@ def get_quotation(quotation_id):
           # DD-012: the saved letter body replaces the fixed introduction. Older quotations
           # without one keep the template's default wording.
           'body_paragraphs': paragraphs(q.get('body_text')),
-          # DD-014: closing block signature (snapshot). Older quotations without one fall
-          # back to the user who created the quotation.
-          'sender_name': q.get('sender_name') or q.get('created_by_name') or '',
-          'sender_mobile': q.get('sender_mobile') or '', 'sender_tel': q.get('sender_tel') or '',
         })
+        # DD-014 / Phase 6a: closing block signature (snapshot). Older quotations without
+        # one fall back to the enquiry owner, then to the user who created the quotation.
+        q.update({k: v or '' for k, v in resolved_sender(db, q, enq).items()})
         q['parts'] = prepare_parts(q)
         return q
     finally: db.close()

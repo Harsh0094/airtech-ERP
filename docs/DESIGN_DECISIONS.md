@@ -470,7 +470,7 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
    - Each change writes old and new values to `user_profile_audit`.
 5. **Sender snapshot and closing block.**
    - `quotations.sender_name`, `sender_mobile` and `sender_tel` are copied from the creating user when the quotation is created. For a revision, they are copied from the user who creates the revision.
-   - Every Draft save refreshes them from the creator's current profile. Outside Draft they never change.
+   - Every Draft save refreshes them from the creator's current profile. Outside Draft they never change. *(Amended by Phase 6a: every Draft save snapshots **the user who saves it**, so the sender is the creator or the last saver.)*
    - The PDF prints the formats' closing block after the last part:
      > Thanking & assuring you of our best attention and services at all time, we remain.
      >
@@ -479,11 +479,12 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
      > **<sender>**
      > Mob. No: <mobile>
      > Tel No. <tel>
-   - The default email body ends with the same signature, taken from the snapshot. A quotation saved before the snapshot existed falls back to its creator's name (PDF) or to the sending user (email).
+   - Phase 6a: the Mob./Tel. lines print only when present. Amounts print in the Indian format (`1,87,200.00`).
+   - The default email body ends with the same signature, taken from the snapshot. A quotation saved before the snapshot existed falls back to its creator's name (PDF) or to the sending user (email). *(Amended by Phase 6a: both first fall back to the enquiry owner (`assigned_to_user_id`) with their mobile and tel.)*
 6. **Letter body.**
    - For new quotations, the generated body adds the formats' line "We take this opportunity to thank you very much for keeping trust and confidence in our products and service and giving us an opportunity to participate in your enquiry." after the reference line.
    - Saved `body_text` snapshots are not changed.
-   - With two or more parts, the PDF lists them after the body ("Part A: <title>", "Part B: <title>").
+   - With two or more parts, the PDF lists them after the body ("Part A: <title>", "Part B: <title>"). Phase 6a adds the formats' line "Further in continuation to your requirement, we are pleased to quote for:" before the list.
 7. **Parts (5b).**
    - Each part stores its own values:
      - sale type (`category`) and `title`;

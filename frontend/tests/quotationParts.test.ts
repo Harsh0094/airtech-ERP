@@ -10,6 +10,7 @@ import {
   emptyPart,
   equipmentText,
   fillPreset,
+  presetChoices,
   itemNumbers,
   itemsPayload,
   orderedIndexes,
@@ -148,6 +149,28 @@ test('note presets name the part equipment', () => {
     'Walkie-talkie and Base Station')
   assert.equal(fillPreset('Rental of {equipment} only. Airtime for {equipment}.', 'Base Station'),
     'Rental of Base Station only. Airtime for Base Station.')
+})
+
+test('the Airtalk preset inserts its complete text (Phase 6a)', () => {
+  const airtalk =
+    'Please note that the above offer is for Rental of Public Mobile Radio Trunking {equipment} only. ' +
+    'We hereby request you to consider the another offer of Airtime, for Public Mobile Radio Trunking ' +
+    '{equipment} from “Airtalk Solutions and Services Private Limited”.'
+  const equipment = equipmentText([
+    { description: 'Rental Charges for Walkie-talkie', productLabel: '' },
+    { description: 'Rental Charges of Trunking Base Station', productLabel: '' },
+    { description: 'Rental Charges for Amplifier', productLabel: '' },
+  ])
+  const [choice] = presetChoices([airtalk], equipment)
+  assert.equal(choice.index, 0)
+  assert.equal(
+    choice.text,
+    'Please note that the above offer is for Rental of Public Mobile Radio Trunking Walkie-talkie, Base Station ' +
+      'and Amplifier only. We hereby request you to consider the another offer of Airtime, for Public Mobile ' +
+      'Radio Trunking Walkie-talkie, Base Station and Amplifier from “Airtalk Solutions and Services ' +
+      'Private Limited”.',
+  )
+  assert.ok(!choice.text.includes('…') && !choice.text.includes('{equipment}'))
 })
 
 test('SOR lines come from every part, labelled when there are several', () => {

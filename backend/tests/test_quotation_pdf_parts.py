@@ -118,7 +118,7 @@ def test_rental_part_columns_locations_gst_and_note(html):
     totals = " ".join(_section(part_b, '<tbody class="totals">', "</tbody>").split())
     for label in ("Total Basic Amount of part B", "CGST@9%", "SGST@9%", "Grand Total of part B"):
         assert label in totals
-    assert '<td class="num">93,600.00</td>' in totals and '<td class="num">110,448.00</td>' in totals
+    assert '<td class="num">93,600.00</td>' in totals and '<td class="num">1,10,448.00</td>' in totals
     assert f'<p class="part-note"><strong>Note:</strong> {NOTE}</p>' in part_b
 
 

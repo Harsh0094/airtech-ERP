@@ -13,13 +13,13 @@ import {
   effectiveShowTax,
   emptyItem,
   equipmentText,
-  fillPreset,
   itemNumbers,
   lines,
   optionValues,
   orderedIndexes,
   partGroups,
   partLetter,
+  presetChoices,
   priceMissing,
   productRate,
   replaceSelectedTerm,
@@ -245,6 +245,8 @@ export function QuotationPartCard({
     .map((i) => categories.find((c) => c.category_id === i.category_id)?.name ?? '')
     .filter(Boolean)
   const equipment = equipmentText(part.items, categoryNames)
+  const choices = presetChoices(presets, equipment)
+  const [presetsOpen, setPresetsOpen] = useState(false)
   const showTax = effectiveShowTax(part, multi)
 
   return (
@@ -426,23 +428,41 @@ export function QuotationPartCard({
         </div>
 
         <section>
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <h4 className="text-sm font-semibold text-slate-800">Note under this part</h4>
-            {presets.length > 0 && (
-              <Select
-                className="max-w-xs py-1 text-sm"
-                value=""
-                onChange={(ev) =>
-                  ev.target.value !== '' &&
-                  (!part.note.trim() || window.confirm('Replace the note with this preset?')) &&
-                  set('note', fillPreset(presets[Number(ev.target.value)], equipment))
-                }
-                options={presets.map((p, i) => ({ value: String(i), label: p.length > 60 ? `${p.slice(0, 57)}…` : p }))}
-                placeholder="Use a preset…"
-                aria-label="Note preset"
-              />
+            {choices.length > 0 ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-expanded={presetsOpen}
+                onClick={() => setPresetsOpen((open) => !open)}
+              >
+                {presetsOpen ? 'Close presets' : `Insert preset note (${choices.length})`}
+              </Button>
+            ) : (
+              <span className="text-xs text-slate-500">No preset notes for {part.category || 'this sale type'}</span>
             )}
           </div>
+          {presetsOpen && choices.length > 0 && (
+            <ul className="mb-2 space-y-2" aria-label="Preset notes">
+              {choices.map((choice) => (
+                <li key={choice.index}>
+                  <button
+                    type="button"
+                    className="w-full rounded-md border border-indigo-200 bg-indigo-50 p-2 text-left text-sm text-slate-800 hover:border-indigo-400 hover:bg-indigo-100"
+                    onClick={() => {
+                      if (part.note.trim() && part.note !== choice.text && !window.confirm('Replace the note with this preset?')) return
+                      set('note', choice.text)
+                      setPresetsOpen(false)
+                    }}
+                  >
+                    <span className="mb-1 block text-xs font-semibold text-indigo-700">Use this note</span>
+                    {choice.text}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <Textarea
             value={part.note}
             onChange={(ev) => set('note', ev.target.value)}

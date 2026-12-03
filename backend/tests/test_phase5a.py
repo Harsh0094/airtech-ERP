@@ -187,9 +187,10 @@ def test_create_snapshots_the_sender(monkeypatch):
         "Prince Bajwa", "8108100693", "+91 22 27895038 / 39")
 
 
-def test_draft_save_refreshes_the_sender_from_the_creator():
-    assert "sender_mobile=CASE WHEN EXISTS" in quotation_service._REFRESH_SENDER
-    assert "quotations.created_by_user_id" in quotation_service._REFRESH_SENDER
+def test_draft_save_refreshes_the_sender_from_the_saving_user():
+    # Phase 6a: the user who last saved the draft becomes the sender (see test_phase6a.py).
+    assert "sender_name=COALESCE(:sender_name, sender_name)" in quotation_service._REFRESH_SENDER
+    assert "sender_mobile=:sender_mobile" in quotation_service._REFRESH_SENDER
 
 
 def test_pdf_prints_the_closing_block_of_the_formats(monkeypatch):
@@ -218,7 +219,7 @@ def test_email_draft_uses_the_quotation_sender_snapshot(monkeypatch):
          "sender_tel": None}
     body = quotation_service.email_draft_defaults(FakeDB(), q, {"name": "Someone Else"})["body"]
     assert "Prince Bajwa\nMob. No: 8108100693" in body and "Someone Else" not in body
-    # Older quotations without a snapshot fall back to the user sending it.
+    # Older quotations without a snapshot (and no enquiry owner) fall back to the user sending it.
     legacy = quotation_service.email_draft_defaults(FakeDB(), {**q, "sender_name": None}, SENDER)["body"]
     assert legacy.endswith("Prince Bajwa\nMob. No: 8108100693\nTel No. +91 22 27895038 / 39")
 
