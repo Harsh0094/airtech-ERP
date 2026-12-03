@@ -2,7 +2,15 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { LOST_REASONS, SENT_CHANNELS, type CustomerOutcome, type LostReason, type SentChannel } from '../../api/constants'
 import { quotationsApi } from '../../api/quotations'
-import type { CustomerResponseResult, EmailDraftDefaults, Quotation, QuotationFieldChange, QuotationPart } from '../../api/types'
+import type {
+  CustomerResponseResult,
+  EmailDraftDefaults,
+  PdfMode,
+  Quotation,
+  QuotationFieldChange,
+  QuotationPart,
+  QuotationSentAs,
+} from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { Timeline } from '../../components/Timeline'
 import {
@@ -239,10 +247,15 @@ export function QuotationDetailPage() {
                     </span>
                   ),
                   meta: `${formatDateTime(h.changed_at)} · ${nameOf(h.changed_by_user_id, h.changed_by_name)}`,
-                  body: h.changes?.length ? (
+                  body: Array.isArray(h.changes) && h.changes.length ? (
                     <>
                       {h.note}
                       <DraftChanges changes={h.changes} />
+                    </>
+                  ) : h.changes && !Array.isArray(h.changes) && h.changes.pdf_mode ? (
+                    <>
+                      {h.note}
+                      <p className="mt-1 text-xs text-slate-600">{sentAsText(h.changes)}</p>
                     </>
                   ) : (
                     h.note
@@ -451,6 +464,10 @@ function SendQuotationForm({
   // DD-007: a follow-up is scheduled for this time. Default 3 working days later at 11:00.
   const [followUp, setFollowUp] = useState(() => toLocalInput(nextWorkingDayAt(3, 11)))
   const [errors, setErrors] = useState<Errors<'to' | 'subject' | 'body' | 'followUp'>>({})
+  // DD-016 rule 8: offered only when the quotation has several parts.
+  const [pdfMode, setPdfMode] = useState<PdfMode>('combined')
+  const multiPart = defaults.part_count > 1
+  const attachments = defaults.attachment_names?.[multiPart ? pdfMode : 'combined'] ?? [defaults.attachment_name]
   const [minNow] = useState(() => toLocalInput(new Date()))
   const { pending, error, run } = useAction()
 
@@ -470,6 +487,7 @@ function SendQuotationForm({
         subject: subject.trim(),
         body,
         follow_up_at: localInputToIso(followUp),
+        pdf_mode: multiPart ? pdfMode : 'combined',
       })
       downloadBlob(await res.blob(), defaults.attachment_name.replace(/\.pdf$/, '.eml'))
       return quotationsApi.get(quotation.quotation_id)
@@ -511,8 +529,28 @@ function SendQuotationForm({
         <Field label="Message" required className="col-span-2" error={errors.body}>
           <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} />
         </Field>
-        <Field label="Attachment">
-          <p className="pt-2 text-sm text-slate-700">{defaults.attachment_name}</p>
+        {multiPart && (
+          <fieldset className="col-span-2 space-y-1 text-sm text-slate-700">
+            <legend className="mb-1 text-sm font-medium text-slate-700">PDF attachments</legend>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="pdf-mode" checked={pdfMode === 'combined'} onChange={() => setPdfMode('combined')} />
+              Combine all parts in one PDF
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="pdf-mode" checked={pdfMode === 'per_part'} onChange={() => setPdfMode('per_part')} />
+              Separate PDF per part, same email
+              <span className="text-xs text-slate-500">(each with its own letter, terms and scope)</span>
+            </label>
+          </fieldset>
+        )}
+        <Field label={attachments.length > 1 ? `Attachments (${attachments.length})` : 'Attachment'}>
+          <ul className="pt-2 text-sm text-slate-700">
+            {attachments.map((name) => (
+              <li key={name} className="break-all">
+                {name}
+              </li>
+            ))}
+          </ul>
         </Field>
         <Field label="Follow up on" required error={errors.followUp} hint={describeLocalInput(followUp)}>
           <Input type="datetime-local" value={followUp} min={minNow} onChange={(e) => setFollowUp(e.target.value)} />
@@ -520,6 +558,12 @@ function SendQuotationForm({
       </div>
     </Modal>
   )
+}
+
+/** DD-016 rule 8: "Sent as separate PDFs (one per part): A.pdf, B.pdf" on the history row. */
+function sentAsText(sentAs: QuotationSentAs) {
+  const how = sentAs.pdf_mode === 'per_part' && sentAs.attachments.length > 1 ? 'Sent as separate PDFs (one per part)' : 'Sent as one PDF'
+  return sentAs.attachments.length ? `${how}: ${sentAs.attachments.join(', ')}` : how
 }
 
 function downloadBlob(blob: Blob, filename: string) {

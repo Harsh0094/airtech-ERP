@@ -688,6 +688,11 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
   - Frontend: `QUOTATION_CATEGORIES` and `TERM_APPLICABILITY` in `api/constants.ts`, and `isOutright`, `SALE_TYPES`, `SALE_TYPE_OPTIONS`, `saleTypeLabel`, `partLetter` and `MAX_PARTS` in `lib/quotationForm.ts`. Used by `QuotationForm.tsx`, `QuotationPartCard.tsx`, `ItemPickers.tsx` and `MasterTermsPage.tsx` (new "Accessories (Outright)" column).
   - Tests: `backend/tests/test_dd016_part_types.py`, the e2e test `test_accessories_part_terms_and_subject_templates`, and `frontend/tests/dd016Quotation.test.ts`.
 - **Implemented in (B6):** frontend only. `frontend/src/pages/quotations/LineAccessories.tsx` (checkboxes), `extraChoices` and `removeExtra` in `frontend/src/lib/accessoryForm.ts`, wired in `QuotationPartCard.tsx`. Tests are in `frontend/tests/accessoryForm.test.ts`. The backend save-time check (DD-015 rule 16) and the "changed" rule (rule 17) are unchanged.
+- **Implemented in (B8):**
+  - Backend: `OutlookDraftIn.pdf_mode`; `only_part`, the `_ONLY_PART` marker and `generate_part_pdfs` in `quotations/pdf_service.py` (adapter only, `pdf_service_original.py` untouched); `part_attachment_name` and multi-attachment `build_eml` in `quotations/letter.py`; `confirm_sent(..., pdf_mode, attachments)` and `email_draft_defaults` (`part_count`, `attachment_names`) in `quotations/service.py`; and the `/outlook-draft` endpoint.
+  - Frontend: the PDF attachments option and attachment list in `SendQuotationForm`, and the "Sent as …" history line on `QuotationDetailPage.tsx`.
+  - Tests: `backend/tests/test_dd016_send_per_part.py`.
+  - Also raised: `BodyPreviewIn.part_count` limit to 26 (missed in B7).
 
 **Rules.**
 1. **Customer block (B1).** Column names stay. Only labels and print change.
@@ -725,6 +730,7 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 8. **Separate PDF per part (B8).**
    - "Send quotation" offers *Combine all parts in one PDF* (as before) or *Separate PDF per part, same email*.
    - With separate PDFs, each part is rendered as its own quotation PDF: letter, "M/s." block, subject, the single-part intro, only that part's items and totals, its own terms and scope, and the closing and signature. All of them are attached to the one Outlook .eml draft as `Quotation_<number>_Part-<L>_<sale type>.pdf`.
-   - The choice is stored on `quotations.send_pdf_mode` (`combined` or `per_part`). It is also written into the Sent row of `quotation_status_history.changes`, together with the attachment names. That row is the audit record.
+   - The choice is stored on `quotations.send_pdf_mode` (`combined` or `per_part`). It is also written into the Sent row of `quotation_status_history.changes` as `{pdf_mode, attachments}`, together with the attachment names. That row is the audit record, and the history shows it as "Sent as separate PDFs (one per part): …". A send through "Mark sent" (another channel) stores no mode.
+   - Each per-part PDF keeps the quotation's subject, number and letter. Its body uses the single-part intro, and it shows only that part's items, totals, terms and Scope of Work, with no part index and no "Part A:" heading.
    - A single-part quotation always gets one PDF.
    - Sending parts as *separate quotations* stays a later item.

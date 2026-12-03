@@ -177,21 +177,28 @@ def outlook_draft(
     user: dict = Depends(require_roles(*WRITE_ROLES)),
 ):
     """DD-012: return an unsent .eml draft (PDF attached) for Outlook and record the quotation
-    as Sent through the normal send logic. The PDF is rendered before anything is written."""
+    as Sent through the normal send logic. The PDFs are rendered before anything is written.
+    DD-016 rule 8: pdf_mode "per_part" attaches one PDF per part (each printed as its own
+    quotation) to the same email. The mode and file names are recorded with the send."""
     _assert_quote_access(db, quotation_id, user)
     q = service.get_quotation(db, quotation_id)
     service.assert_sendable(q)
     try:
-        from app.modules.quotations.pdf_service import generate_quotation_pdf
-        pdf_bytes = generate_quotation_pdf(quotation_id).getvalue()
+        from app.modules.quotations.pdf_service import generate_part_pdfs, generate_quotation_pdf
+        if payload.pdf_mode == 'per_part' and len(q.get('parts') or []) > 1:
+            attachments = generate_part_pdfs(quotation_id, q)
+        else:
+            attachments = [(letter.attachment_name(q['quotation_number']),
+                            generate_quotation_pdf(quotation_id).getvalue())]
     except ImportError as exc:
         raise HTTPException(503, detail=f'PDF dependencies are not installed: {exc}')
     to, cc = [str(a) for a in payload.to], [str(a) for a in payload.cc]
+    notes = 'Outlook draft generated' + (f', {len(attachments)} PDFs (one per part)' if len(attachments) > 1 else '')
     service.confirm_sent(db, quotation_id, SentConfirmation(
         recipient='; '.join(to)[:320], channel='Email', follow_up_at=payload.follow_up_at,
-        notes='Outlook draft generated'), user)
+        notes=notes), user, pdf_mode=payload.pdf_mode, attachments=[name for name, _ in attachments])
     eml = letter.build_eml(to, cc, payload.subject, letter.text_to_html(payload.body),
-                           pdf_bytes, q['quotation_number'], text_body=payload.body)
+                           None, q['quotation_number'], text_body=payload.body, attachments=attachments)
     filename = letter.attachment_name(q['quotation_number'], 'eml')
     return Response(eml, media_type='message/rfc822',
                     headers={'Content-Disposition': f'attachment; filename="{filename}"',

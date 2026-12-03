@@ -1420,7 +1420,9 @@ def assert_sendable(q):
         )
 
 
-def confirm_sent(db, qid, payload, user):
+def confirm_sent(db, qid, payload, user, pdf_mode=None, attachments=None):
+    """Record a send. DD-016 rule 8: the Outlook draft passes how the PDFs were attached
+    (pdf_mode) and their names. Other channels store no mode."""
     q = get_quotation(db, qid)
     assert_sendable(q)
 
@@ -1441,6 +1443,7 @@ def confirm_sent(db, qid, payload, user):
                 sent_at=:sent,
                 follow_up_at=:follow,
                 send_notes=:notes,
+                send_pdf_mode=:pdf_mode,
                 updated_at=CURRENT_TIMESTAMP
             WHERE quotation_id=:id
             """
@@ -1452,10 +1455,12 @@ def confirm_sent(db, qid, payload, user):
             "sent": sent,
             "follow": follow,
             "notes": payload.notes,
+            "pdf_mode": pdf_mode,
         },
     )
 
-    _history(db, qid, q["status"], "Sent", user, _sent_note(payload))
+    sent_as = {"pdf_mode": pdf_mode, "attachments": list(attachments or [])} if pdf_mode else None
+    _history(db, qid, q["status"], "Sent", user, _sent_note(payload), sent_as)
 
     # Update enquiry status only when its workflow permits it.
     sync_enquiry_status(db, q["enquiry_id"], "quotation_sent", user,
@@ -1950,8 +1955,15 @@ def email_draft_defaults(db, q, user):
     sender = (resolved["sender_name"], resolved["sender_mobile"], resolved["sender_tel"])
     body = letter.default_email_body(contact, letter.attendee_names(db, q.get("attendees")),
                                      (q.get("requirement") or "").strip() or q.get("subject"), *sender)
+    number = q.get("quotation_number")
+    parts = q.get("parts") or []
+    per_part = [letter.part_attachment_name(number, p.get("letter") or quotation_parts.letter(n), p.get("category"))
+                for n, p in enumerate(parts, 1)] if len(parts) > 1 else [letter.attachment_name(number)]
     return {"to": [email] if email else [], "cc": [], "subject": q.get("subject") or "",
-            "body": body, "attachment_name": letter.attachment_name(q.get("quotation_number"))}
+            "body": body, "attachment_name": letter.attachment_name(number),
+            # DD-016 rule 8: the attachments of each send option (one PDF, or one per part).
+            "part_count": len(parts),
+            "attachment_names": {"combined": [letter.attachment_name(number)], "per_part": per_part}}
 
 
 def _sent_note(payload):

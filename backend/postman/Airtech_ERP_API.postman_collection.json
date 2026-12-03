@@ -4426,7 +4426,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"to\": [\n    \"{{testEmail}}\"\n  ],\n  \"cc\": [\n    \"{{testEmail}}\"\n  ],\n  \"subject\": \"Postman test\",\n  \"body\": \"Postman test\",\n  \"follow_up_at\": \"2026-11-30T10:00:00+05:30\"\n}",
+              "raw": "{\n  \"to\": [\n    \"{{testEmail}}\"\n  ],\n  \"cc\": [\n    \"{{testEmail}}\"\n  ],\n  \"subject\": \"Postman test\",\n  \"body\": \"Postman test\",\n  \"follow_up_at\": \"2026-11-30T10:00:00+05:30\",\n  \"pdf_mode\": \"combined\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

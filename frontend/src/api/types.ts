@@ -376,6 +376,8 @@ export interface Quotation {
   channel: SentChannel | null
   sent_at: ISODateTime | null
   send_notes: string | null
+  /** DD-016 rule 8: how the PDFs were attached on the last Outlook draft; null for other channels. */
+  send_pdf_mode?: PdfMode | null
   follow_up_at: ISODateTime | null
   /** Earliest still-scheduled follow-up for this quotation (F18), null when none. */
   next_follow_up_at: ISODateTime | null
@@ -502,9 +504,18 @@ export interface QuotationHistoryRow {
   changed_by_user_id: string | null
   changed_by_name: string | null
   note: string | null
-  /** F23: field-level old/new values of a draft edit. */
-  changes: QuotationFieldChange[] | null
+  /** F23: field-level old/new values of a draft edit. DD-016: on a Sent row, how the PDFs were attached. */
+  changes: QuotationFieldChange[] | QuotationSentAs | null
   changed_at: ISODateTime
+}
+
+/** DD-016 rule 8: one PDF with every part, or one PDF per part in the same email. */
+export type PdfMode = 'combined' | 'per_part'
+
+/** DD-016 rule 8: recorded on the Sent history row of an Outlook draft. */
+export interface QuotationSentAs {
+  pdf_mode: PdfMode
+  attachments: string[]
 }
 
 export interface QuotationFieldChange {
@@ -576,6 +587,9 @@ export interface EmailDraftDefaults {
   subject: string
   body: string
   attachment_name: string
+  /** DD-016 rule 8: the send option is offered when there is more than one part. */
+  part_count: number
+  attachment_names: Record<PdfMode, string[]>
 }
 
 /** DD-012: POST /quotations/{id}/outlook-draft. Returns an .eml draft and records the quotation as Sent. */
@@ -585,6 +599,7 @@ export interface OutlookDraftRequest {
   subject: string
   body: string
   follow_up_at?: ISODateTime
+  pdf_mode?: PdfMode
 }
 
 export interface SentConfirmation {

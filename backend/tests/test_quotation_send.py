@@ -231,8 +231,15 @@ def pdf_calls(monkeypatch):
         calls.append(quotation_id)
         return BytesIO(PDF)
 
+    def generate_parts(quotation_id, quote):
+        # DD-016 rule 8: one fake PDF per part, named like the real adapter.
+        from app.modules.quotations import letter as letter_helpers
+        calls.append(("parts", quotation_id))
+        return [(letter_helpers.part_attachment_name(quote["quotation_number"], p["letter"], p["category"]),
+                 PDF + p["letter"].encode()) for p in quote.get("parts") or []]
+
     monkeypatch.setitem(sys.modules, "app.modules.quotations.pdf_service",
-                        types.SimpleNamespace(generate_quotation_pdf=generate))
+                        types.SimpleNamespace(generate_quotation_pdf=generate, generate_part_pdfs=generate_parts))
     monkeypatch.setattr(quotation_service, "sync_enquiry_status", lambda *a, **k: None)
     return calls
 

@@ -1,5 +1,6 @@
 """PDF rendering adapter. Keeps the supplied quotation HTML/CSS unchanged."""
 from io import BytesIO
+from contextvars import ContextVar
 from decimal import Decimal
 from datetime import date, datetime
 from sqlalchemy import text
@@ -8,6 +9,7 @@ from pathlib import Path
 
 from app.modules.quotations.service import get_quotation as _get_quote, resolved_sender
 from app.modules.quotations.letter import clean_requirement, printed_paragraphs
+from app.modules.quotations import letter as letter_helpers
 from app.modules.quotations import scope as scope_of_work
 from app.modules.quotations import parts as quotation_parts
 from app.modules.quotation_terms import engine as terms_engine
@@ -15,11 +17,34 @@ import html
 from markupsafe import Markup
 from app.db.session import SessionLocal
 
+# DD-016 rule 8: while set, the renderer prints only this part (0-based position) as its
+# own quotation. A ContextVar, so concurrent requests never see each other's choice.
+_ONLY_PART = ContextVar('quotation_pdf_only_part', default=None)
+
+# Header money fields a single-part PDF takes from its part.
+_PART_MONEY = ('subtotal', 'freight', 'security_deposit', 'taxable_amount', 'tax_amount',
+               'total_basic_amount', 'total_amount', 'tax_percent')
+
+
+def only_part(q, index):
+    """DD-016 rule 8: the quotation narrowed to one part, printed as its own quotation: its
+    items, money, sale type and terms. The header scope is emptied so only the part's own
+    Scope of Work prints, and the single-part letter intro is used."""
+    part = (q.get('parts') or [])[index]
+    narrowed = {**q, 'parts': [part], 'items': list(part.get('items') or []),
+                'category': part.get('category') or q.get('category'),
+                'terms': list(part.get('terms') or []), 'scope_clauses': [], 'scope_subtitle': None}
+    narrowed.update({k: part.get(k) for k in _PART_MONEY if k in part})
+    return narrowed
+
+
 # Compatible helpers expected by the preserved original PDF renderer.
 def get_quotation(quotation_id):
     db=SessionLocal()
     try:
         q=_get_quote(db,quotation_id)
+        if _ONLY_PART.get() is not None:
+            q=only_part(q, _ONLY_PART.get())
         enq=db.execute(text('SELECT * FROM sales_enquiries WHERE enquiry_id=:id'), {'id':str(q['enquiry_id'])}).mappings().first()
         enq=dict(enq or {})
         q.update({
@@ -208,3 +233,19 @@ _source=_source.replace('TEMPLATE_DIR = APP_DIR / \"templates\"', 'TEMPLATE_DIR 
 _source=_source.replace('CSS_FILE = TEMPLATE_DIR / \"quotation.css\"', 'CSS_FILE = TEMPLATE_DIR / \"quotation.css\"')
 _namespace=globals()
 exec(compile(_source, str(_original_file), 'exec'), _namespace)
+
+
+def generate_part_pdfs(quotation_id, quote):
+    """DD-016 rule 8: one PDF per part of `quote` (service.get_quotation), each printed as its
+    own quotation, as [(filename, bytes)] in part order."""
+    out = []
+    for index, part in enumerate(quote.get('parts') or []):
+        token = _ONLY_PART.set(index)
+        try:
+            data = generate_quotation_pdf(quotation_id).getvalue()
+        finally:
+            _ONLY_PART.reset(token)
+        part_letter = part.get('letter') or quotation_parts.letter(index + 1)
+        out.append((letter_helpers.part_attachment_name(quote.get('quotation_number'), part_letter,
+                                                         part.get('category')), data))
+    return out

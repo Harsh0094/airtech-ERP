@@ -3,6 +3,7 @@
 Pure helpers: the letter body printed on the quotation, the default email text and the
 .eml draft. The ERP never sends mail itself; Outlook opens the .eml as an unsent draft.
 """
+import re
 from email import policy
 from email.message import EmailMessage
 from html import escape
@@ -116,15 +117,23 @@ def attachment_name(quotation_number, ext="pdf"):
     return f"Quotation_{safe}.{ext}"
 
 
+def part_attachment_name(quotation_number, part_letter, category):
+    """DD-016 rule 8: one PDF per part, e.g. Quotation_QT-1_Part-B_Accessories-Outright.pdf."""
+    sale_type = re.sub(r"[^A-Za-z0-9]+", "-", str(category or "")).strip("-") or "Part"
+    return attachment_name(quotation_number).removesuffix(".pdf") + f"_Part-{part_letter}_{sale_type}.pdf"
+
+
 # RFC 5322 needs CRLF line endings: with bare LF, Outlook misreads quoted-printable soft
 # line breaks and drops a character every ~76 ("Dea= Vikram").
 EML_POLICY = policy.SMTP
 
 
-def build_eml(to, cc, subject, html_body, pdf_bytes, quotation_number, text_body=""):
+def build_eml(to, cc, subject, html_body, pdf_bytes, quotation_number, text_body="", attachments=None):
     """An unsent Outlook draft (X-Unsent: 1) with the quotation PDF attached. No From header:
     Outlook uses the user's default account. text_body is the plain-text alternative; the
-    HTML part is base64-encoded so no line wrapping can alter it."""
+    HTML part is base64-encoded so no line wrapping can alter it.
+    DD-016 rule 8: attachments, a list of (filename, pdf bytes), replaces the single PDF
+    when the parts are sent as separate PDFs in the same email."""
     msg = EmailMessage(policy=EML_POLICY)
     msg["To"] = ", ".join(to)
     if cc:
@@ -137,8 +146,8 @@ def build_eml(to, cc, subject, html_body, pdf_bytes, quotation_number, text_body
                     params={"charset": "utf-8"})
     msg.add_alternative(html_body.encode("utf-8"), maintype="text", subtype="html", cte="base64",
                         params={"charset": "utf-8"})
-    msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf",
-                       filename=attachment_name(quotation_number))
+    for filename, data in attachments or [(attachment_name(quotation_number), pdf_bytes)]:
+        msg.add_attachment(data, maintype="application", subtype="pdf", filename=filename)
     return msg.as_bytes(policy=EML_POLICY)
 
 

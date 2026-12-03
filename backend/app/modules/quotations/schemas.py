@@ -236,7 +236,7 @@ class BodyPreviewIn(BaseModel):
     requirement: str | None = None
     subject: str | None = None
     # 6d: a multi-part letter leaves out "We have pleasure in quoting for the same as under:".
-    part_count: int = Field(default=1, ge=1, le=8)
+    part_count: int = Field(default=1, ge=1, le=26)
 
 
 class OutlookDraftIn(BaseModel):
@@ -246,6 +246,8 @@ class OutlookDraftIn(BaseModel):
     subject: str = Field(min_length=1, max_length=1000)
     body: str = Field(min_length=1, max_length=20000)
     follow_up_at: datetime | None = None
+    # DD-016 rule 8: one PDF with every part, or one PDF per part in the same email.
+    pdf_mode: Literal["combined", "per_part"] = "combined"
 
     @model_validator(mode="after")
     def follow_up_has_zone(self):
