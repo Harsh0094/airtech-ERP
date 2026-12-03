@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.modules.auth.dependencies import require_roles
+from app.modules.enquiries.contact import check_contact_update
 
 from app.modules.enquiries.schemas import (
     EnquiryCreate,
@@ -206,12 +207,17 @@ def update_enquiry_endpoint(
             detail="Enquiry not found",
         )
 
+    try:
+        changes = check_contact_update(
+            dict(existing_enquiry), enquiry_data.model_dump(exclude_unset=True)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     updated_enquiry = update_enquiry(
         db=db,
         enquiry_id=enquiry_id,
-        enquiry_data=enquiry_data.model_dump(
-            exclude_unset=True
-        ),
+        enquiry_data=changes,
     )
 
     return updated_enquiry

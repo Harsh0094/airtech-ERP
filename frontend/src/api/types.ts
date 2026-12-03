@@ -52,11 +52,16 @@ export interface Enquiry {
   enquiry_id: string
   enquiry_number: string
   customer_id: string | null
+  /** Labelled "Company name" (DD-016), printed after M/s. */
   customer_name: string
+  /** Legacy company field, set only on enquiries saved before DD-016. */
   company_name: string | null
   contact_person: string | null
+  contact_designation: string | null
   email: string | null
-  phone: string
+  /** Null on rows saved before DD-016, whose phone is free text. */
+  phone_country_code: string | null
+  phone: string | null
   landline_number: string | null
   meeting_with: string[] | null
   address: string | null
@@ -83,14 +88,17 @@ export interface Enquiry {
 
 export interface EnquiryCreate {
   customer_name: string
-  phone: string
+  email: string
   enquiry_type: EnquiryType
   enquiry_category: EnquiryCategory
   requirement: string
+  /** Mobile or landline: at least one is required (DD-016). */
+  phone?: string
+  phone_country_code?: string
+  landline_number?: string
   company_name?: string
   contact_person?: string
-  email?: string
-  landline_number?: string
+  contact_designation?: string
   address?: string
   site_name?: string
   site_address?: string

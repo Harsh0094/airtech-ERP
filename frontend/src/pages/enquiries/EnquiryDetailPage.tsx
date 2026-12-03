@@ -6,6 +6,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { AssignModal } from '../../components/AssignModal'
 import { Timeline } from '../../components/Timeline'
 import { Button, Card, DescriptionList, EmptyState, ErrorBanner, Loading, PageHeader, StatusBadge } from '../../components/ui'
+import { displayMobile } from '../../lib/contact'
 import { STATUS_SOURCE_LABELS, isClosed } from '../../lib/enquiry'
 import { formatDateTime } from '../../lib/format'
 import { canAssign, isStore } from '../../lib/role'
@@ -75,10 +76,15 @@ export function EnquiryDetailPage() {
           <Card title="Details">
             <DescriptionList
               items={[
-                { label: 'Customer', value: e.customer_name },
-                { label: 'Company', value: e.company_name },
-                { label: 'Contact person', value: e.contact_person },
-                { label: 'Phone', value: e.phone },
+                { label: 'Company name', value: e.customer_name },
+                // Enquiries saved before DD-016 may carry a separate company name.
+                ...(e.company_name ? [{ label: 'Company (earlier field)', value: e.company_name }] : []),
+                {
+                  label: 'Kind Attn.',
+                  value: [e.contact_person, e.contact_designation].filter(Boolean).join(', ') || null,
+                },
+                { label: 'Mobile', value: displayMobile(e.phone, e.phone_country_code) || null },
+                { label: 'Landline', value: e.landline_number },
                 { label: 'Email', value: e.email },
                 { label: 'Source', value: e.source },
                 { label: 'Type', value: e.enquiry_type },

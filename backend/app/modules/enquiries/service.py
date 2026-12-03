@@ -14,7 +14,7 @@ from app.modules.notifications.service import notify
 
 def create_enquiry(db: Session, enquiry_data: dict, current_user: dict):
     enquiry_id = str(uuid4())
-    enquiry_number = generate_enquiry_number()
+    enquiry_number = generate_enquiry_number(db)
 
     query = text("""
         INSERT INTO sales_enquiries (
@@ -24,7 +24,9 @@ def create_enquiry(db: Session, enquiry_data: dict, current_user: dict):
             customer_name,
             company_name,
             contact_person,
+            contact_designation,
             email,
+            phone_country_code,
             phone,
             landline_number,
             meeting_with,
@@ -51,7 +53,9 @@ def create_enquiry(db: Session, enquiry_data: dict, current_user: dict):
             :customer_name,
             :company_name,
             :contact_person,
+            :contact_designation,
             :email,
+            :phone_country_code,
             :phone,
             :landline_number,
             CAST(:meeting_with AS jsonb),
@@ -148,7 +152,9 @@ def update_enquiry(db: Session, enquiry_id: str, enquiry_data: dict):
         "customer_name",
         "company_name",
         "contact_person",
+        "contact_designation",
         "email",
+        "phone_country_code",
         "phone",
         "landline_number",
         "meeting_with",

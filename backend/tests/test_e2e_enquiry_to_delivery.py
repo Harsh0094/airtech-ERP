@@ -106,7 +106,7 @@ def test_enquiry_to_final_delivery(e2e_client, e2e_database_url):
     # -- 1. Create enquiry (lands in the unassigned queue) ---------------------
     enquiry = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
         "customer_name": "Acme Hospital", "company_name": "Acme Healthcare Pvt Ltd",
-        "contact_person": "R. Mehta", "email": "purchase@acme.example.com", "phone": "+91 98200 00000",
+        "contact_person": "R. Mehta", "email": "purchase@acme.example.com", "phone_country_code": "+91", "phone": "98200 00000",
         "site_name": "Acme Andheri", "site_address": "Andheri East, Mumbai",
         "enquiry_type": "New Client", "enquiry_category": "Outright Sale",
         "requirement": "10 x walkie-talkie sets with chargers",
@@ -468,7 +468,7 @@ def test_revision_request_and_lost_outcomes(e2e_client, e2e_database_url):
     admin, manager, sales = (users[k]["headers"] for k in ("admin", "manager", "sales"))
 
     enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
-        "customer_name": "Sunrise Logistics", "phone": "+91 98200 11111", "address": "Bhiwandi, Thane",
+        "customer_name": "Sunrise Logistics", "phone_country_code": "+91", "phone": "98200 11111", "email": "buyer@example.com", "address": "Bhiwandi, Thane",
         "enquiry_type": "New Client", "enquiry_category": "Outright Sale", "requirement": "20 radios"}), 201)["enquiry_id"]
     _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,
                      json={"assigned_to_user_id": users["sales"]["id"]}))
@@ -669,7 +669,7 @@ def test_sales_picks_products_into_a_quotation(e2e_client, e2e_database_url):
     assert client.get(f"{API}/products/search", headers=users["store"]["headers"]).status_code == 403
 
     enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
-        "customer_name": "Harbour Port", "phone": "+91 98200 22222", "enquiry_type": "New Client",
+        "customer_name": "Harbour Port", "phone_country_code": "+91", "phone": "98200 22222", "email": "buyer@example.com", "enquiry_type": "New Client",
         "enquiry_category": "Rental", "requirement": "10 radios on rent"}), 201)["enquiry_id"]
     _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,
                      json={"assigned_to_user_id": users["sales"]["id"]}))
@@ -722,7 +722,7 @@ def test_terms_engine_snapshot(e2e_client, e2e_database_url):
     assert client.post(f"{API}/quotation-terms/master", headers=admin, json=body).status_code == 409
 
     enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
-        "customer_name": "Terms Test Co", "phone": "+91 98200 33333", "enquiry_type": "New Client",
+        "customer_name": "Terms Test Co", "phone_country_code": "+91", "phone": "98200 33333", "email": "buyer@example.com", "enquiry_type": "New Client",
         "enquiry_category": "NAMC", "requirement": "NAMC for 50 radios"}), 201)["enquiry_id"]
     _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,
                      json={"assigned_to_user_id": users["sales"]["id"]}))
@@ -792,7 +792,7 @@ def test_contact_numbers_hsn_sac_and_quotation_signature(e2e_client, e2e_databas
     assert found[0]["hsn_code"] == "85442010" and found[0]["sac_code"] is None
 
     enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
-        "customer_name": "Zen Atlantis", "phone": "+91 98200 33333", "enquiry_type": "New Client",
+        "customer_name": "Zen Atlantis", "phone_country_code": "+91", "phone": "98200 33333", "email": "buyer@example.com", "enquiry_type": "New Client",
         "enquiry_category": "Outright Sale", "requirement": "RF cable"}), 201)["enquiry_id"]
     _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,
                      json={"assigned_to_user_id": users["sales"]["id"]}))
@@ -827,7 +827,7 @@ def test_two_part_quotation(e2e_client, e2e_database_url):
     manager, sales = users["manager"]["headers"], users["sales"]["headers"]
 
     enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
-        "customer_name": "Zen Atlantis", "company_name": "Zen Atlantis", "phone": "+91 98200 11111",
+        "customer_name": "Zen Atlantis", "company_name": "Zen Atlantis", "phone_country_code": "+91", "phone": "98200 11111", "email": "buyer@example.com",
         "enquiry_type": "New Client", "enquiry_category": "Rental",
         "requirement": "Walkie-talkie, Base Station & Amplifier"}), 201)["enquiry_id"]
     _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,

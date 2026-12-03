@@ -133,7 +133,8 @@
             {% endif %}
           </div>
 
-          {# Customer and site #}
+          {# Customer and site. DD-016: "Company name" is customer_name. Enquiries saved
+             before DD-016 may still carry company_name, which keeps printing first. #}
           {% set client = customer_company or customer_name %}
           <section class="recipient-section">
             <p>To,</p>
@@ -145,6 +146,12 @@
               <p>
                 <strong>Site:</strong>
                 {{ site_name or '' }}{% if site_name and site_address %}, {% endif %}{{ site_address or '' }}
+              </p>
+            {% endif %}
+            {% if contact_person %}
+              <p class="kind-attn">
+                <strong>Kind Attn. / Ref.:</strong>
+                {{ contact_person }}{% if contact_designation %}, {{ contact_designation }}{% endif %}
               </p>
             {% endif %}
           </section>

@@ -45,7 +45,8 @@ def test_enquiry_create_rejects_unknown_type():
     from pydantic import ValidationError
     from app.modules.enquiries.schemas import EnquiryCreate
 
-    base = {"customer_name": "C", "phone": "1", "enquiry_category": "Rental", "requirement": "r"}
+    base = {"customer_name": "C", "phone": "9820000000", "email": "c@example.com",
+            "enquiry_category": "Rental", "requirement": "r"}
     EnquiryCreate(**base, enquiry_type="New Client")
     with pytest.raises(ValidationError):
         EnquiryCreate(**base, enquiry_type="New")

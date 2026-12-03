@@ -5,6 +5,10 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
+from app.modules.enquiries.contact import (
+    DEFAULT_COUNTRY_CODE, NEED_ONE_PHONE, clean_country_code, clean_landline, clean_mobile,
+)
+
 # Must match ck_sales_enquiries_type / ck_sales_enquiries_category (migration 013).
 EnquiryType = Literal["New Client", "Existing Client - Repeat Order", "Maintenance Renewal", "Service Query"]
 EnquiryCategory = Literal["Outright Sale", "Rental", "Airtime/Frequency", "CAMC", "NAMC"]
@@ -16,11 +20,15 @@ EnquiryCategory = Literal["Outright Sale", "Rental", "Airtime/Frequency", "CAMC"
 
 class EnquiryCreate(BaseModel):
     customer_id: UUID | None = None
+    # Printed after "M/s." and labelled "Company name" (DD-016 rule 1).
     customer_name: str
+    # Legacy field, still accepted from older clients. The UI no longer sends it.
     company_name: str | None = None
     contact_person: str | None = None
-    email: EmailStr | None = None
-    phone: str
+    contact_designation: str | None = Field(default=None, max_length=160)
+    email: EmailStr
+    phone_country_code: str = DEFAULT_COUNTRY_CODE
+    phone: str | None = None
     landline_number: str | None = None
     meeting_with: list[str] | None = None
     address: str | None = None
@@ -34,8 +42,15 @@ class EnquiryCreate(BaseModel):
     remarks: str | None = None
     contact_id: UUID | None = None
 
+    @field_validator("customer_name")
+    @classmethod
+    def validate_company_name(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Company name is required")
+        return value
+
     @field_validator(
-        "customer_name",
         "enquiry_type",
         "enquiry_category",
         "requirement",
@@ -49,15 +64,21 @@ class EnquiryCreate(BaseModel):
 
         return value
 
-    @field_validator("phone")
+    @field_validator("contact_person", "contact_designation", "company_name")
     @classmethod
-    def validate_phone(cls, value):
-        value = value.strip()
+    def blank_to_none(cls, value):
+        if value is None:
+            return None
+        return value.strip() or None
 
-        if not value:
-            raise ValueError("Contact number is mandatory")
-
-        return value
+    @model_validator(mode="after")
+    def validate_phones(self):
+        self.phone_country_code = clean_country_code(self.phone_country_code)
+        self.phone = clean_mobile(self.phone, self.phone_country_code)
+        self.landline_number = clean_landline(self.landline_number)
+        if not self.phone and not self.landline_number:
+            raise ValueError(NEED_ONE_PHONE)
+        return self
 
     @field_validator("meeting_with")
     @classmethod
@@ -85,7 +106,10 @@ class EnquiryResponse(BaseModel):
     customer_name: str
     company_name: str | None = None
     contact_person: str | None = None
-    email: EmailStr | None = None
+    contact_designation: str | None = None
+    # Read as stored, so rows saved before DD-016 still load.
+    email: str | None = None
+    phone_country_code: str | None = None
     phone: str | None = None
     landline_number: str | None = None
     meeting_with: list[str] | None = None
@@ -125,7 +149,11 @@ class EnquiryUpdate(BaseModel):
     customer_name: str | None = None
     company_name: str | None = None
     contact_person: str | None = None
+    contact_designation: str | None = Field(default=None, max_length=160)
     email: EmailStr | None = None
+    phone_country_code: str | None = None
+    # Mobile digits are checked against the merged country code by the endpoint
+    # (enquiries.contact.clean_mobile), together with the mobile-or-landline rule.
     phone: str | None = None
     landline_number: str | None = None
     meeting_with: list[str] | None = None
@@ -141,7 +169,6 @@ class EnquiryUpdate(BaseModel):
     contact_id: UUID | None = None
 
     @field_validator(
-        "customer_name",
         "enquiry_type",
         "enquiry_category",
         "requirement",
@@ -158,18 +185,46 @@ class EnquiryUpdate(BaseModel):
 
         return value
 
+    @field_validator("customer_name")
+    @classmethod
+    def validate_optional_company_name(cls, value):
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Company name is required")
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def email_cannot_be_cleared(cls, value):
+        if value is None:
+            raise ValueError("Email is required")
+        return value
+
+    @field_validator("phone_country_code")
+    @classmethod
+    def validate_country_code(cls, value):
+        return None if value is None else clean_country_code(value)
+
     @field_validator("phone")
     @classmethod
-    def validate_optional_phone(cls, value):
+    def blank_phone_to_none(cls, value):
         if value is None:
-            return value
+            return None
+        return value.strip() or None
 
-        value = value.strip()
+    @field_validator("landline_number")
+    @classmethod
+    def validate_landline(cls, value):
+        return clean_landline(value)
 
-        if not value:
-            raise ValueError("Contact number cannot be empty")
-
-        return value
+    @field_validator("contact_person", "contact_designation")
+    @classmethod
+    def blank_contact_to_none(cls, value):
+        if value is None:
+            return None
+        return value.strip() or None
 
     @field_validator("meeting_with")
     @classmethod

@@ -4,14 +4,20 @@ import { ENQUIRY_CATEGORIES, ENQUIRY_TYPES, type EnquiryCategory, type EnquiryTy
 import { enquiriesApi } from '../../api/enquiries'
 import type { EnquiryCreate } from '../../api/types'
 import { Button, Card, ErrorBanner, Field, Input, PageHeader, Select, Textarea } from '../../components/ui'
+import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE, contactErrors, mobileDigits } from '../../lib/contact'
 import { notifyEnquiriesChanged } from '../../lib/events'
+import { hasErrors } from '../../lib/validate'
 import { useAction } from '../../lib/useAsync'
 
+// DD-016: "Company name" is customer_name (printed after M/s.). The old company field is
+// now the Site name. The contact person prints as "Kind Attn. / Ref.:" with the designation.
 const EMPTY = {
   customer_name: '',
-  company_name: '',
   contact_person: '',
+  contact_designation: '',
+  phone_country_code: DEFAULT_COUNTRY_CODE,
   phone: '',
+  landline_number: '',
   email: '',
   address: '',
   site_name: '',
@@ -26,15 +32,26 @@ const EMPTY = {
 export function EnquiryCreatePage() {
   const navigate = useNavigate()
   const [form, setForm] = useState(EMPTY)
+  const [otherCode, setOtherCode] = useState(false)
+  const [checked, setChecked] = useState(false)
   const { pending, error, run } = useAction()
   const set = (key: keyof typeof EMPTY) => (e: { target: { value: string } }) =>
     setForm((f) => ({ ...f, [key]: e.target.value }))
+  const errors = checked ? contactErrors(form) : {}
+
+  function pickCode(e: { target: { value: string } }) {
+    const other = e.target.value === 'other'
+    setOtherCode(other)
+    setForm((f) => ({ ...f, phone_country_code: other ? '+' : e.target.value }))
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
+    setChecked(true)
+    if (hasErrors(contactErrors(form))) return
     // Send optional fields only when filled, so blank strings never hit EmailStr etc.
     const body = Object.fromEntries(
-      Object.entries(form)
+      Object.entries({ ...form, phone: mobileDigits(form.phone) })
         .map(([k, v]) => [k, v.trim()])
         .filter(([, v]) => v !== ''),
     ) as unknown as EnquiryCreate
@@ -52,20 +69,54 @@ export function EnquiryCreatePage() {
         <ErrorBanner error={error} />
         <Card title="Customer">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Field label="Customer name" required>
+            <Field label="Company name" required hint="Printed after M/s. on the quotation.">
               <Input value={form.customer_name} onChange={set('customer_name')} required />
             </Field>
-            <Field label="Company name">
-              <Input value={form.company_name} onChange={set('company_name')} />
+            <Field label="Site name">
+              <Input value={form.site_name} onChange={set('site_name')} />
             </Field>
-            <Field label="Contact person">
+            <Field label="Contact person" hint="Printed as Kind Attn. / Ref.">
               <Input value={form.contact_person} onChange={set('contact_person')} />
             </Field>
-            <Field label="Phone" required>
-              <Input type="tel" value={form.phone} onChange={set('phone')} required />
+            <Field label="Designation">
+              <Input value={form.contact_designation} onChange={set('contact_designation')} maxLength={160} />
             </Field>
-            <Field label="Email">
-              <Input type="email" value={form.email} onChange={set('email')} />
+            <Field
+              label="Mobile"
+              error={errors.phone_country_code ?? errors.phone}
+              hint="Mobile or landline: at least one is required."
+            >
+              <div className="flex gap-2">
+                <Select
+                  aria-label="Country code"
+                  className="w-28 shrink-0"
+                  value={otherCode ? 'other' : form.phone_country_code}
+                  onChange={pickCode}
+                  options={[...COUNTRY_CODES, { value: 'other', label: 'Other' }]}
+                />
+                {otherCode && (
+                  <Input
+                    aria-label="Other country code"
+                    className="w-20 shrink-0"
+                    value={form.phone_country_code}
+                    onChange={set('phone_country_code')}
+                    placeholder="+880"
+                  />
+                )}
+                <Input
+                  type="tel"
+                  inputMode="numeric"
+                  value={form.phone}
+                  onChange={set('phone')}
+                  placeholder={form.phone_country_code === '+91' ? '10 digits' : ''}
+                />
+              </div>
+            </Field>
+            <Field label="Landline" error={errors.landline_number}>
+              <Input type="tel" value={form.landline_number} onChange={set('landline_number')} placeholder="022 2345 6789" />
+            </Field>
+            <Field label="Email" required error={errors.email}>
+              <Input type="email" value={form.email} onChange={set('email')} required />
             </Field>
             <Field label="Source" hint="e.g. Website, Referral, Walk-in">
               <Input value={form.source} onChange={set('source')} />
@@ -76,9 +127,6 @@ export function EnquiryCreatePage() {
               className="md:col-span-2"
             >
               <Textarea value={form.address} onChange={set('address')} rows={2} />
-            </Field>
-            <Field label="Site name">
-              <Input value={form.site_name} onChange={set('site_name')} />
             </Field>
             <Field label="Site address" hint="Where the equipment is used or delivered, if different.">
               <Textarea value={form.site_address} onChange={set('site_address')} rows={2} />

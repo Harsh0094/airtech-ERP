@@ -25,6 +25,8 @@ def get_quotation(quotation_id):
         q.update({
           'customer_company':enq.get('company_name') or '', 'customer_name':enq.get('customer_name') or '',
           'customer_address':enq.get('address') or '', 'contact_person':enq.get('contact_person') or '',
+          # DD-016: printed as "Kind Attn. / Ref.: <contact person>, <designation>".
+          'contact_designation':enq.get('contact_designation') or '',
           'site_name':enq.get('site_name') or '', 'site_address':enq.get('site_address') or '',
           'quotation_date':q.get('created_at'), 'revision_number':q.get('revision') or 1,
           'offer_for':q.get('requirement') or '', 'payment_terms':q.get('payment_terms') or '',

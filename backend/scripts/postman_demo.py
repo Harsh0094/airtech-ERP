@@ -80,7 +80,7 @@ STEPS = [
     # -- 1. Enquiry and assignment.
     {"name": "1. Create enquiry", "as": "Sales Manager", "method": "POST", "path": "/api/v1/enquiries/",
      "body": {"customer_name": "Acme Hospital", "company_name": "Acme Healthcare Pvt Ltd",
-              "contact_person": "R. Mehta", "email": "purchase@acme.example.com", "phone": "+91 98200 00000",
+              "contact_person": "R. Mehta", "email": "purchase@acme.example.com", "phone_country_code": "+91", "phone": "98200 00000",
               "site_name": "Acme Andheri", "site_address": "Andheri East, Mumbai",
               "enquiry_type": "New Client", "enquiry_category": "Outright Sale",
               "requirement": "10 x walkie-talkie sets with chargers"},
@@ -228,7 +228,7 @@ STEPS = [
      "description": "Notes offered under a part, by sale type (Admin configuration key quotation.part_note_presets)."},
     {"name": "24. Create enquiry for a two-part offer", "as": "Sales Manager", "method": "POST",
      "path": "/api/v1/enquiries/",
-     "body": {"customer_name": "Zen Atlantis", "company_name": "Zen Atlantis", "phone": "+91 98200 11111",
+     "body": {"customer_name": "Zen Atlantis", "company_name": "Zen Atlantis", "phone_country_code": "+91", "phone": "98200 11111", "email": "buyer@example.com",
               "enquiry_type": "New Client", "enquiry_category": "Rental",
               "requirement": "Walkie-talkie, Base Station & Amplifier and its accessories"},
      "expect": [201], "capture": {"partsEnquiryId": "enquiry_id"}},

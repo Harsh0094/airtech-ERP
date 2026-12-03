@@ -222,7 +222,7 @@ def test_quotation_with_standard_set_kit_and_blank_rate(e2e_client, e2e_database
     kit_lines[5] = {**kit_lines[5], "rate": None}  # installation rate left blank
 
     enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
-        "customer_name": "Zen Atlantis", "company_name": "Zen Atlantis", "phone": "+91 98200 22222",
+        "customer_name": "Zen Atlantis", "company_name": "Zen Atlantis", "phone_country_code": "+91", "phone": "98200 22222", "email": "buyer@example.com",
         "enquiry_type": "New Client", "enquiry_category": "Rental",
         "requirement": "Walkie-talkie and Amplifier"}), 201)["enquiry_id"]
     _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,

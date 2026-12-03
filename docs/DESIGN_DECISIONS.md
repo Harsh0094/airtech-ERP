@@ -675,18 +675,23 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 - **Status:** Decided, 2026-12-03 (owner feedback B1–B8). Plan and progress: `docs/PHASE7_PREP_PLAN.md`.
 - **PRD:** §6 (enquiries), §10 (quotations), §23 (audit). Builds on DD-011 (terms), DD-012 (letter and .eml), DD-014 (parts) and DD-015 (accessories).
 - **Migration:** `backend/migrations/024_boss_feedback.sql` (add-only, run by the owner after a backup).
+- **Implemented in (B1–B3):**
+  - Backend: `backend/app/modules/enquiries/contact.py` (phone rules and `check_contact_update` for edits), `schemas.py`, `utils.py` (counter), `service.py`, the PUT check in `backend/app/api/v1/endpoints/enquiries.py`, and the "Kind Attn. / Ref.:" line in `quotations/templates/quotation.html` (fed by `pdf_service.get_quotation`).
+  - Frontend: `frontend/src/lib/contact.ts`, `EnquiryCreatePage.tsx`, `EnquiryDetailPage.tsx`.
+  - Tests: `backend/tests/test_dd016_enquiry_contact.py`, `backend/tests/test_e2e_dd016.py` (monthly sequence and 24 concurrent creators on PostgreSQL), `frontend/tests/contact.test.ts`.
 
 **Rules.**
 1. **Customer block (B1).** Column names stay. Only labels and print change.
    - "Company name" (required) is `sales_enquiries.customer_name`. It prints after "M/s.".
    - "Site name" is the existing `site_name`. The enquiry form no longer has a separate company input.
    - The contact person (`contact_person`) prints on a new line "Kind Attn. / Ref.: <name>, <designation>". "Designation" is the new `contact_designation`.
-   - **Legacy precedence.** An enquiry saved before DD-016 may still have `company_name`. When it is set, it keeps printing after "M/s." exactly as before, so issued quotations reprint unchanged. New enquiries never set it. The rule lives in one helper, `client_name`.
+   - **Legacy precedence.** An enquiry saved before DD-016 may still have `company_name`. When it is set, it keeps printing after "M/s." exactly as before, so issued quotations reprint unchanged. New enquiries never set it. This is the template's existing `customer_company or customer_name` precedence, kept as is.
    - The API still accepts `company_name` for older clients.
 2. **Phones and email (B2).**
    - Mobile (`phone`) has a country code (`phone_country_code`, default +91). The mobile is stored as digits only. With +91 it must be exactly 10 digits. Other codes need 4–14 digits.
    - Landline (`landline_number`) allows digits, spaces, `-`, `(`, `)` and `+`, with 6–15 digits in total.
    - At least one of mobile or landline is required, on create and after any edit, otherwise 422.
+   - An edit checks a new mobile against the merged country code. A stored free-text mobile (older row) is left alone, but changing only its country code asks for the mobile to be re-entered.
    - Email is required and must be a valid address.
    - Older rows are read as stored: free-text phones and no code.
 3. **Enquiry number (B3).**

@@ -22,7 +22,7 @@ export function EnquiryListPage() {
       if (status && e.status !== status) return false
       if (mine && e.assigned_to_user_id !== user?.user_id) return false
       if (!q) return true
-      return [e.enquiry_number, e.customer_name, e.company_name, e.contact_person, e.phone, e.requirement]
+      return [e.enquiry_number, e.customer_name, e.company_name, e.contact_person, e.phone, e.landline_number, e.site_name, e.requirement]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q))
     })
