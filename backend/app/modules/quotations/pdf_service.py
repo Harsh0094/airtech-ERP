@@ -7,9 +7,10 @@ from fastapi import HTTPException
 from pathlib import Path
 
 from app.modules.quotations.service import get_quotation as _get_quote, resolved_sender
-from app.modules.quotations.letter import clean_requirement, paragraphs
+from app.modules.quotations.letter import clean_requirement, printed_paragraphs
 from app.modules.quotations import scope as scope_of_work
 from app.modules.quotations import parts as quotation_parts
+from app.modules.quotation_terms import engine as terms_engine
 import html
 from markupsafe import Markup
 from app.db.session import SessionLocal
@@ -34,7 +35,8 @@ def get_quotation(quotation_id):
           'terms': '\n'.join(q.get('terms') or []), 'tax_type':'CGST/SGST' if q.get('tax_type')=='GST' else q.get('tax_type'),
           # DD-012: the saved letter body replaces the fixed introduction. Older quotations
           # without one keep the template's default wording.
-          'body_paragraphs': paragraphs(q.get('body_text')),
+          # 6d: with several parts only the part list's lead-in prints, not "We have pleasure …".
+          'body_paragraphs': printed_paragraphs(q.get('body_text'), len(q.get('parts') or []) > 1),
         })
         # DD-014 / Phase 6a: closing block signature (snapshot). Older quotations without
         # one fall back to the enquiry owner, then to the user who created the quotation.
@@ -150,12 +152,26 @@ def prepare_parts(q):
             'tax_rows': part_tax_rows(q.get('tax_type'), part.get('tax_percent'), part.get('tax_amount')),
             # DD-011: the part's saved terms (never the live master): master, then Payment, Billing.
             'terms': list(part.get('terms') or []),
-            'terms_html': Markup(_render_master_terms_snapshot(list(part.get('terms') or []))),
+            'terms_html': Markup(part_terms_html(list(part.get('terms') or []), category)),
             'terms_heading': 'Terms & Conditions:',
             'scope_clauses': scope_clauses,
             'scope_subtitle': scope_subtitle,
         })
     return out
+
+def part_terms_html(terms, category):
+    """DD-011: a part's saved terms as the numbered list. The preserved renderer prints the
+    master clauses, then Payment, then Billing. 6d: an Outright Sale part prints its
+    Payment line last, as in the 10-10-2026 formats' order chosen by the owner."""
+    if not terms_engine.payment_last(category):
+        return _render_master_terms_snapshot(terms)
+    payment = [t for t in terms if terms_engine.is_payment_line(t)]
+    rest = _render_master_terms_snapshot([t for t in terms if not terms_engine.is_payment_line(t)])
+    if not payment:
+        return rest
+    tail = ''.join(f'<li>{html.escape(str(t).strip())}</li>' for t in payment)
+    return rest[:-len('</ol>')] + tail + '</ol>' if rest else f'<ol>{tail}</ol>'
+
 
 def _prepare_scope(payload, category):
     """DD-013: the saved scope snapshot, never the code defaults. Clause text is escaped

@@ -5,6 +5,7 @@ import type { Product } from '../../api/types'
 import { Button, Card, EmptyState, ErrorBanner, Input, Loading, PageHeader, Select, Table, Td, Th } from '../../components/ui'
 import { formatMoney } from '../../lib/format'
 import { useAction, useAsync } from '../../lib/useAsync'
+import { CategoryDeposits } from './CategoryDeposits'
 
 const PAGE_SIZE = 25
 
@@ -174,6 +175,7 @@ export function ProductListPage() {
           </div>
         )}
       </Card>
+      {categories.data && <CategoryDeposits categories={categories.data} onSaved={() => void categories.reload()} />}
     </>
   )
 }

@@ -92,4 +92,5 @@ def deactivate_term_option(option_id: str, db: Session = Depends(get_db),
 @router.post("/preview")
 def preview_terms(payload: TermsPreviewIn, db: Session = Depends(get_db),
                   user: dict = Depends(require_roles(*QUOTE))):
-    return build_quotation_terms(db, payload.category, payload.payment_terms, payload.billing_terms)
+    return build_quotation_terms(db, payload.category, payload.payment_terms, payload.billing_terms,
+                                 payload.validity_days)

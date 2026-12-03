@@ -268,7 +268,10 @@ def _edit(monkeypatch, old, payload):
 
 
 def test_parts_edit_keeps_snapshots_of_known_parts_and_records_part_fields(monkeypatch):
-    old = _draft([_stored_part(PART_A, 1, OUTRIGHT), _stored_part(PART_B, 2, RENTAL)])
+    # 6d: an Outright part's Payment defaults to Advance (last term), so the stored part has it.
+    outright = _stored_part(PART_A, 1, OUTRIGHT, payment_terms="Advance")
+    outright["terms"] = ["Stored term", "Payment: Advance."]
+    old = _draft([outright, _stored_part(PART_B, 2, RENTAL)])
     rental = {k: v for k, v in RENTAL.items() if k != "note"}
     payload = QuotationDraftUpdate(parts=[
         {"part_id": PART_A, **{k: v for k, v in OUTRIGHT.items() if k != "terms"}},
@@ -279,7 +282,8 @@ def test_parts_edit_keeps_snapshots_of_known_parts_and_records_part_fields(monke
     a, b, c = [p for s, p in db.statements if "INSERT INTO quotation_parts" in s]
     # Known parts keep their id and their stored terms / scope (omitted in the request).
     assert (a["part_id"], b["part_id"]) == (PART_A, PART_B)
-    assert json.loads(a["terms"]) == ["Stored term"] and json.loads(b["scope"]) == [{"text": "Stored clause"}]
+    assert json.loads(a["terms"]) == ["Stored term", "Payment: Advance."]
+    assert json.loads(b["terms"]) == ["Stored term"] and json.loads(b["scope"]) == [{"text": "Stored clause"}]
     assert b["scope_subtitle"] == "SAVED" and json.loads(b["snapshot"])["terms"][0]["source"] == "master"
     # A new part gets a fresh id, the master terms for its sale type and no scope.
     assert c["part_id"] not in (PART_A, PART_B) and c["category"] == "CAMC" and json.loads(c["scope"]) == []

@@ -652,3 +652,18 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 
     The PDF prints a radio line as "<description>, along with <labels joined with commas>." (`parts.described`, shared with the API's `inclusions_text`).
 
+
+### DD-015 addendum: Phase 6d fixes (decided by the owner, 2026-12-03)
+
+19. **Line identity in the form.** Each form row has a client-only row id (never sent). Edits, focus, extras and kit prompts address a row by that id or by its `link_key`, never by its position, because kits and extras insert rows, drop blank rows and can add Part A. Which kit prompts a line shows (offered, dismissed) is form state keyed by `link_key`.
+20. **Letter attendees.** An Admin is never an attendee: not offered (`GET /quotations/attendee-options`), dropped on save, and left out of the printed "your discussion with …" names, also for attendee lists saved earlier. The default attendee is the quotation sender: the user writing it, or the enquiry owner when that user is an Admin. A new quotation pre-selects that user, and a body generated with no attendee names them.
+21. **Multi-part intro.** With several parts the letter body ends at the thank-you line. Only "Further in continuation to your requirement, we are pleased to quote for:" and the part list follow. A single-part letter keeps "We have pleasure in quoting for the same as under:". A body saved earlier with that line prints without it on a multi-part quotation; the saved text itself is not changed.
+22. **Validity days.** Every term containing "valid"/"validity" with a number of days ("This offer is valid for 60days …") takes the quotation's `validity_days`, on every part (Outright Sale and Rental). It is applied when terms are generated and on every draft save, so a change of validity days updates the clause and is recorded in the F23 history. Printing reads only the snapshot.
+23. **Outright Sale Payment.** An Outright Sale part without a Payment choice gets "Advance" (the existing Payment option). Its "Payment: …" line is always its last term (after Billing), when generated, when saved and when printed. Rental and other sale types keep master, then Payment, then Billing.
+24. **Security deposit (Rental parts, migration 023).**
+    - `product_categories.deposit_per_unit` (Handset 5,000, Base Station 8,000, Amplifier 10,000, others 0) with an optional `products.deposit_per_unit` override. Store Manager and Admin edit them (`PATCH /products/categories/{id}`, the product form). Category changes are audited in `product_category_audit`, product changes in `product_audit`.
+    - Each product line of a Rental part snapshots its deposit per unit (`quotation_items.deposit_per_unit`): kept from the stored part for the same product, else read from the master on save.
+    - Part deposit = Σ quantity × deposit per unit (duration does not count), recalculated on every save and live in the form. No GST is charged on it: CGST/SGST are on the Rental Charges only, also when the deposit is overridden.
+    - Sales may override it (`deposit_overridden`). The part then shows a "changed" tag with the computed value in its tooltip, in the form and on the detail page. "Use computed" returns to the automatic value.
+    - Outright Sale parts carry no deposit. Other sale types keep the typed value as before.
+25. **Duplicate products.** `scripts/report_duplicate_products.py` (read-only) lists active Base Station and Amplifier products and the suspected duplicate groups (same model token or same name). The Store Manager decides what to deactivate.

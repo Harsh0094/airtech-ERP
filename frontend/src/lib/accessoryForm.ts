@@ -130,8 +130,9 @@ export const removeInclusion = (row: ItemRow, index: number): ItemRow => ({
 export type ExtraMode = 'charged' | 'included'
 
 /** Compatible extras not yet on the line (included, or as a charged line with its link key). */
-export function extrasFor(options: Pick<QuoteOptions, 'extras'>, items: ItemRow[], index: number) {
-  const main = items[index]
+export function extrasFor(options: Pick<QuoteOptions, 'extras'>, items: ItemRow[], rowId: string) {
+  const main = items.find((r) => r.rowId === rowId)
+  if (!main) return []
   const used = new Set([
     ...main.inclusions.map((i) => i.product_id),
     ...items.filter((r) => r.linkKey && r.linkKey === main.linkKey && r.origin?.source === 'extra').map((r) => r.product_id),
@@ -143,11 +144,14 @@ const masterRate = (a: Pick<AccessoryBrief, 'sale_price' | 'rental_price'>, sale
   saleType === 'Rental' ? a.rental_price : a.sale_price
 
 /**
- * Add an extra to the line at `index`. Charged separately (the default) inserts a priced
- * line directly under it, in the same group, with the master rate (blank when missing) and
- * the same link key. Included adds it to the "along with" text.
+ * Add an extra to the line with this row id (6d: never by index, rows shift). Charged
+ * separately (the default) inserts a priced line directly under it, in the same group, with
+ * the master rate (blank when missing) and the same link key. Included adds it to the
+ * "along with" text.
  */
-export function addExtra(items: ItemRow[], index: number, accessory: AccessoryBrief, mode: ExtraMode, saleType: QuotationCategory | ''): ItemRow[] {
+export function addExtra(items: ItemRow[], rowId: string, accessory: AccessoryBrief, mode: ExtraMode, saleType: QuotationCategory | ''): ItemRow[] {
+  const index = items.findIndex((r) => r.rowId === rowId)
+  if (index < 0) return items
   const main = items[index]
   const linkKey = main.linkKey || newLinkKey()
   if (mode === 'included') {

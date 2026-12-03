@@ -8,7 +8,8 @@
 | 6b-1: data, migration 021, seed, master API | **Done** | `3b049ce` |
 | 6b-2: master screens | **Done**, checked in the browser by the owner on 2026-12-03 (Sales sees no master menus) | `4f49601` |
 | 6c: quotation form automation | **Done**, waiting for the owner's check. Includes migration 022 (blank rate) and the 3 polish items | see `git log` ("phase 6c") |
-| 6d: templates | Later, out of Phase 6 scope | none |
+| 6d-fix: owner's 6c check (rows by id, letter attendees and intro, validity days, Outright Advance, Rental security deposit, duplicate report) | **Done**, waiting for the owner's check. Migration 023 to run by the owner. DD-015 rules 19-25 | see `git log` ("phase 6d-fix") |
+| Templates | Moved to Phase 7b | none |
 
 The owner applied migration 021 and ran `scripts/seed_accessories.py` on the real database. The result: 264 accessories, 324 compatibility links, 48 standard sets, 281 slot defaults, 12 accessories of type Other (mounting brackets) and 7 empty slots. These match the e2e trial run.
 

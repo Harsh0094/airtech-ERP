@@ -266,6 +266,8 @@ export interface QuotationItem extends QuotationItemIn {
   changed_fields?: string[]
   /** "along with Li-on Battery, …", empty without inclusions. */
   inclusions_text?: string
+  /** 6d: security deposit per unit snapshot (Rental parts); null elsewhere. */
+  deposit_per_unit?: Num | null
 }
 
 /** DD-014: a group of items within a part. The title is shown in the form only. */
@@ -301,6 +303,10 @@ export interface QuotationPart {
   scope_subtitle: string | null
   items: QuotationItem[]
   item_numbers: string[]
+  /** 6d: Rental parts: Σ qty × deposit per unit, whether Sales overrode it, and the "changed" tag. */
+  deposit_computed?: Num | null
+  deposit_overridden?: boolean
+  deposit_changed?: boolean
 }
 
 /** DD-014: a part sent on create / draft edit (backend QuotationPartIn). */
@@ -314,7 +320,9 @@ export interface QuotationPartIn {
   groups?: QuotationGroup[]
   tax_percent: number
   freight: number
-  security_deposit: number
+  /** 6d: a Rental part's deposit is computed by the server unless deposit_overridden is true. */
+  security_deposit?: number | null
+  deposit_overridden?: boolean | null
   terms?: string[]
   payment_terms?: string | null
   billing_terms?: string | null
@@ -754,6 +762,10 @@ export interface Product {
   accessory_type?: AccessoryType | null
   inclusion_label?: string | null
   catalogue_ref?: string | null
+  /** 6d: the product's own deposit per unit (null = category value), the category value and the one used. */
+  deposit_per_unit?: number | null
+  category_deposit_per_unit?: number | null
+  deposit_amount?: number
   active: boolean
   sale_price_missing: boolean
   rental_price_missing: boolean
@@ -772,6 +784,8 @@ export interface ProductCategory {
   category_id: string
   name: string
   active: boolean
+  /** 6d: security deposit per unit on Rental parts. */
+  deposit_per_unit?: number
 }
 
 export interface ProductInput {
@@ -787,6 +801,8 @@ export interface ProductInput {
   gst_rate: number
   hsn_code: string | null
   sac_code: string | null
+  /** 6d: blank = the category's deposit per unit. */
+  deposit_per_unit?: number | null
 }
 
 export interface ProductImportRow {

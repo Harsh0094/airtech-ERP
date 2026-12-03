@@ -13,7 +13,7 @@ import {
   Select,
   Textarea,
 } from "../../components/ui";
-import { formatDateTime } from "../../lib/format";
+import { formatDateTime, formatMoney } from "../../lib/format";
 import { useAction, useAsync } from "../../lib/useAsync";
 
 const PERIODS: RentalPeriodUnit[] = ["day", "week", "month", "year"];
@@ -31,6 +31,8 @@ interface FormState {
   gst_rate: string;
   hsn_code: string;
   sac_code: string;
+  /** 6d: blank = the category's security deposit per unit. */
+  deposit_per_unit: string;
 }
 
 const EMPTY: FormState = {
@@ -46,6 +48,7 @@ const EMPTY: FormState = {
   gst_rate: "18",
   hsn_code: "",
   sac_code: "",
+  deposit_per_unit: "",
 };
 
 /** Blank means "price missing" (DD-010). */
@@ -65,6 +68,10 @@ function toForm(p: Product): FormState {
     gst_rate: p.gst_rate === null ? "18" : String(p.gst_rate),
     hsn_code: p.hsn_code ?? "",
     sac_code: p.sac_code ?? "",
+    deposit_per_unit:
+      p.deposit_per_unit === null || p.deposit_per_unit === undefined
+        ? ""
+        : String(p.deposit_per_unit),
   };
 }
 
@@ -104,6 +111,9 @@ function ProductForm({
     [id],
   );
   const save = useAction();
+  const categoryDeposit =
+    categories.data?.find((c) => c.category_id === form.category_id)
+      ?.deposit_per_unit ?? 0;
 
   const set = (key: keyof FormState) => (e: { target: { value: string } }) =>
     setForm({ ...form, [key]: e.target.value });
@@ -118,7 +128,7 @@ function ProductForm({
     ] as const) {
       if (!form[key].trim()) next[key] = "Required";
     }
-    for (const key of ["sale_price", "rental_price"] as const) {
+    for (const key of ["sale_price", "rental_price", "deposit_per_unit"] as const) {
       const v = price(form[key]);
       if (v !== null && (Number.isNaN(v) || v < 0))
         next[key] = "Enter a number of 0 or more, or leave blank";
@@ -146,6 +156,7 @@ function ProductForm({
       gst_rate: Number(form.gst_rate),
       hsn_code: form.hsn_code.trim() || null,
       sac_code: form.sac_code.trim() || null,
+      deposit_per_unit: price(form.deposit_per_unit),
     };
     const saved = await save.run(() =>
       id ? productsApi.update(id, body) : productsApi.create(body),
@@ -256,6 +267,21 @@ function ProductForm({
                 step="0.01"
                 value={form.gst_rate}
                 onChange={set("gst_rate")}
+              />
+            </Field>
+            <Field
+              label="Security deposit / unit (₹)"
+              error={errors.deposit_per_unit}
+              className="sm:col-span-2"
+              hint={`Rental quotations: qty × this, no GST. Blank = the category's ${formatMoney(categoryDeposit)}.`}
+            >
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                value={form.deposit_per_unit}
+                onChange={set("deposit_per_unit")}
+                placeholder={String(categoryDeposit)}
               />
             </Field>
           </div>

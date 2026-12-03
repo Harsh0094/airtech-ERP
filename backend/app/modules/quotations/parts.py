@@ -55,6 +55,20 @@ def part_totals(items, freight, tax_percent, security_deposit) -> dict:
             "total_basic_amount": basic, "total_amount": money(basic + tax)}
 
 
+def deposit_total(items) -> Decimal:
+    """6d: a Rental part's security deposit: Σ quantity × deposit per unit (the line's
+    snapshot, blank = 0). Duration does not count. No GST is charged on it."""
+    return money(sum((Decimal(str(i.get("quantity") or 0)) * Decimal(str(i.get("deposit_per_unit") or 0))
+                      for i in items or []), Decimal("0")))
+
+
+def deposit_changed(part) -> bool:
+    """6d: True when Sales typed a deposit that differs from the computed one."""
+    computed = part.get("deposit_computed")
+    return bool(part.get("deposit_overridden")) and computed is not None \
+        and money(computed) != money(part.get("security_deposit"))
+
+
 def header_totals(parts) -> dict:
     """Sums over the parts: the quotation's overall totals, freight and deposit."""
     return {field: money(sum((money(p.get(field)) for p in parts), Decimal("0")))

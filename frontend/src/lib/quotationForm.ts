@@ -56,6 +56,16 @@ export interface ItemRow {
   origin: LineOrigin | null
   /** Ties kit and extra lines to their main line. '' for an ordinary line. */
   linkKey: string
+  /**
+   * 6d: client-only identity of the row for the life of the form (React key, edits, focus).
+   * Never sent to the API. Rows shift when kits or extras are added, so nothing may use the index.
+   */
+  rowId: string
+  /**
+   * 6d: security deposit per unit of the product (its snapshot once saved), '' when unknown.
+   * Rental parts only. Shown in the form; the server keeps its own snapshot on save.
+   */
+  depositPerUnit: string
 }
 
 export interface GroupValues {
@@ -78,7 +88,10 @@ export interface PartValues {
   groups: GroupValues[]
   taxPercent: string
   freight: string
+  /** The deposit typed by Sales. Used only when depositOverridden (Rental) or for other sale types. */
   deposit: string
+  /** 6d: Rental: true once Sales typed a deposit; otherwise it is Σ qty × deposit per unit. */
+  depositOverridden: boolean
   items: ItemRow[]
   /** One term per line. Auto-filled from the terms master until the user edits it (DD-011). */
   terms: string
@@ -107,6 +120,10 @@ export interface QuotationFormValues {
   parts: PartValues[]
 }
 
+let rowIds = 0
+/** A new client-only row id (6d). */
+export const newRowId = () => `row-${++rowIds}`
+
 export const emptyItem = (group_no = 1): ItemRow => ({
   description: '',
   product_code: '',
@@ -129,6 +146,8 @@ export const emptyItem = (group_no = 1): ItemRow => ({
   inclusions: [],
   origin: null,
   linkKey: '',
+  rowId: newRowId(),
+  depositPerUnit: '',
 })
 
 let partKeys = 0
@@ -145,10 +164,12 @@ export const emptyPart = (category: QuotationCategory | '' = '', title = ''): Pa
   taxPercent: '18',
   freight: '0',
   deposit: '0',
+  depositOverridden: false,
   items: [emptyItem()],
   terms: '',
   termsEdited: false,
-  paymentTerms: '',
+  // 6d: an Outright Sale part pays in Advance unless another option is chosen.
+  paymentTerms: defaultPayment(category),
   billingTerms: '',
   scope: '',
   scopeTable: null,
@@ -167,6 +188,43 @@ export const emptyQuotation = (category: QuotationCategory | '' = ''): Quotation
 })
 
 export const EMPTY_QUOTATION: QuotationFormValues = emptyQuotation()
+
+/** 6d: the default Payment of a new part: "Advance" for Outright Sale (backend engine.default_payment). */
+export function defaultPayment(category: QuotationCategory | '') {
+  return category === 'Outright Sale' ? 'Advance' : ''
+}
+
+// ---- Security deposit (6d) ----------------------------------------------------------
+
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+/** Σ quantity × deposit per unit of the lines (backend parts.deposit_total). */
+export function computedDeposit(items: Pick<ItemRow, 'quantity' | 'depositPerUnit'>[]) {
+  return round2(items.reduce((sum, r) => sum + (Number(r.quantity) || 0) * (Number(r.depositPerUnit) || 0), 0))
+}
+
+/** The deposit a part carries: computed for Rental unless overridden, none for Outright Sale. */
+export function effectiveDeposit(part: Pick<PartValues, 'category' | 'deposit' | 'depositOverridden' | 'items'>) {
+  if (part.category === 'Outright Sale') return 0
+  if (part.category === 'Rental' && !part.depositOverridden) return computedDeposit(part.items)
+  return round2(Number(part.deposit) || 0)
+}
+
+/** True when a Rental product line has no known deposit yet (a line saved before 6d): the server fills it on save. */
+export const depositPending = (part: Pick<PartValues, 'category' | 'depositOverridden' | 'items'>) =>
+  part.category === 'Rental' && !part.depositOverridden && part.items.some((r) => r.product_id && r.depositPerUnit === '')
+
+// ---- Validity (6d) -----------------------------------------------------------------------
+
+/** Every validity clause shows the quotation's validity days (backend engine.apply_validity). */
+export function applyValidity(terms: string, days: string | number) {
+  const n = Math.trunc(Number(days))
+  if (!(n > 0)) return terms
+  return terms
+    .split('\n')
+    .map((line) => (/\bvalid(ity)?\b/i.test(line) ? line.replace(/\d+\s*-?\s*days?\b/i, `${n} days`) : line))
+    .join('\n')
+}
 
 // QUOTATION_CATEGORIES (api/constants.ts) with Outright Sale and Rental first: they are the
 // sale types that use master prices (Phase 2). Spelled out because this module only takes
@@ -418,6 +476,7 @@ export function applyProduct(row: ItemRow, p: Product, saleType: QuotationCatego
     // DD-014: the product's HSN / SAC codes; a code typed on a free-text line is kept otherwise.
     hsn_code: p.hsn_code ?? row.hsn_code,
     sac_code: p.sac_code ?? row.sac_code,
+    depositPerUnit: p.deposit_amount === undefined || p.deposit_amount === null ? '' : String(p.deposit_amount),
   }
 }
 
@@ -435,6 +494,13 @@ export function repriceRows(rows: ItemRow[], saleType: QuotationCategory | ''): 
     return { ...r, rate: rate === null ? '' : String(rate), rate_unit: rentalUnit(r.product, saleType), origin }
   })
 }
+
+/** 6d: replace the row with this id by `update(row)`, on the latest items. Other rows are untouched. */
+export const updateRowById = (items: ItemRow[], rowId: string, update: (row: ItemRow) => ItemRow): ItemRow[] =>
+  items.map((r) => (r.rowId === rowId ? update(r) : r))
+
+/** 6d: the items without the row of this id. */
+export const removeRowById = (items: ItemRow[], rowId: string): ItemRow[] => items.filter((r) => r.rowId !== rowId)
 
 /** Unlink a row from the product master, keeping its text and numbers as free text. */
 export const unlinkProduct = (row: ItemRow): ItemRow => ({ ...row, product_id: '', productLabel: '', product: null })
@@ -464,6 +530,7 @@ function itemRowFromSaved(i: QuotationItem): ItemRow {
     inclusions: i.inclusions ?? [],
     origin: i.origin ?? null,
     linkKey: i.link_key ?? '',
+    depositPerUnit: i.deposit_per_unit === null || i.deposit_per_unit === undefined ? '' : String(i.deposit_per_unit),
   }
 }
 
@@ -480,6 +547,7 @@ export function partFromSaved(p: Pick<QuotationPart, 'category' | 'items' | 'ter
     taxPercent: String(p.tax_percent ?? 18),
     freight: String(p.freight ?? 0),
     deposit: String(p.security_deposit ?? 0),
+    depositOverridden: p.deposit_overridden ?? false,
     items: items.length ? items.map(itemRowFromSaved) : [emptyItem()],
     terms: (p.terms ?? []).join('\n'),
     termsEdited: true,
@@ -571,7 +639,9 @@ export function partsPayload(parts: PartValues[], mode: 'create' | 'edit'): Quot
       groups: used.map((g) => ({ group_no: g.group_no, title: g.title.trim() || null })),
       tax_percent: Number(p.taxPercent || 0),
       freight: Number(p.freight || 0),
-      security_deposit: Number(p.deposit || 0),
+      // 6d: a Rental part's deposit is recomputed by the server unless Sales overrode it.
+      security_deposit: effectiveDeposit(p),
+      deposit_overridden: p.category === 'Rental' ? p.depositOverridden : null,
       terms: lines(p.terms),
       payment_terms: p.paymentTerms || null,
       billing_terms: p.billingTerms || null,

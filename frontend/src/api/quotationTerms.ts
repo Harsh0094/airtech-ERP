@@ -21,9 +21,15 @@ export const quotationTermsApi = {
   setOptionActive: (id: string, active: boolean) =>
     apiFetch<TermOption>(`/quotation-terms/options/${id}/${active ? 'activate' : 'deactivate'}`, { method: 'POST' }),
 
-  preview: (category: QuotationCategory, paymentTerms?: string, billingTerms?: string) =>
+  /** 6d: validity clauses show validityDays; an Outright Sale part ends with Payment (default Advance). */
+  preview: (category: QuotationCategory, paymentTerms?: string, billingTerms?: string, validityDays?: number) =>
     apiFetch<GeneratedTerm[]>('/quotation-terms/preview', {
       method: 'POST',
-      body: { category, payment_terms: paymentTerms || null, billing_terms: billingTerms || null },
+      body: {
+        category,
+        payment_terms: paymentTerms || null,
+        billing_terms: billingTerms || null,
+        validity_days: validityDays && validityDays > 0 ? validityDays : null,
+      },
     }),
 }

@@ -10,8 +10,6 @@ from html import escape
 from fastapi import HTTPException
 from sqlalchemy import text
 
-from app.modules.auth.names import user_names
-
 COMPANY = "Airtech Solutions India Private Limited."
 
 
@@ -43,16 +41,31 @@ THANK_YOU = ("We take this opportunity to thank you very much for keeping trust 
 CLOSING = "Thanking & assuring you of our best attention and services at all time, we remain."
 
 
-def build_body_text(contact, attendee_names, requirement):
+# Single-part letters end with this line. With several parts the PDF prints only
+# "Further in continuation to your requirement, we are pleased to quote for:" (6d, formats).
+SINGLE_PART_LEAD = "We have pleasure in quoting for the same as under:"
+
+
+def build_body_text(contact, attendee_names, requirement, multi_part=False):
     """The letter text printed above the item table (10-10-2026 format wording, DD-014).
     Used only for new quotations: a saved body_text is a snapshot and is never regenerated."""
-    return (
+    body = (
         f"Dear {(contact or '').strip() or 'Sir / Madam'},\n\n"
         "Greetings from Airtech Solutions.\n\n"
         f"{_reference_line(attendee_names, requirement)}\n\n"
-        f"{THANK_YOU}\n\n"
-        "We have pleasure in quoting for the same as under:"
+        f"{THANK_YOU}"
     )
+    return body if multi_part else f"{body}\n\n{SINGLE_PART_LEAD}"
+
+
+def printed_paragraphs(body, multi_part):
+    """6d: the body paragraphs as printed. A multi-part quotation drops a closing
+    "We have pleasure in quoting ..." line (bodies saved before 6d): the part list follows
+    with its own lead-in."""
+    blocks = paragraphs(body)
+    if multi_part and blocks and blocks[-1].strip() == SINGLE_PART_LEAD:
+        blocks = blocks[:-1]
+    return blocks
 
 
 def signature_lines(sender_name=None, sender_mobile=None, sender_tel=None):
@@ -129,22 +142,48 @@ def build_eml(to, cc, subject, html_body, pdf_bytes, quotation_number, text_body
     return msg.as_bytes(policy=EML_POLICY)
 
 
+ADMIN_ROLE = "Admin"
+
+
+def _users(db, ids):
+    """{user_id: row} with name, role and status for these ids."""
+    if not ids:
+        return {}
+    rows = db.execute(text(
+        "SELECT CAST(user_id AS TEXT) AS user_id, name, role, status FROM users "
+        "WHERE CAST(user_id AS TEXT) = ANY(:ids)"), {"ids": list(ids)}).mappings()
+    return {str(r["user_id"]): dict(r) for r in rows}
+
+
 def attendee_names(db, ids):
-    """Names for attendee user ids, in the order given."""
+    """Names for attendee user ids, in the order given. 6d: an Admin is never printed,
+    also for attendee lists saved before 6d."""
     ids = [str(i) for i in ids or []]
-    names = user_names(db, ids) if ids else {}
-    return [names[i] for i in ids if i in names]
+    users = _users(db, ids)
+    return [users[i]["name"] for i in ids
+            if i in users and users[i].get("name") and users[i].get("role") != ADMIN_ROLE]
 
 
 def check_attendees(db, ids):
-    """422 unless every attendee id is an existing user. Returns the ids as strings, de-duplicated."""
+    """422 unless every attendee id is an existing user. Returns the ids as strings,
+    de-duplicated. 6d: Admin users are dropped, since an Admin is never an attendee."""
     ids = list(dict.fromkeys(str(i) for i in ids or []))
     if not ids:
         return []
-    found = {str(r) for r in db.execute(
-        text("SELECT CAST(user_id AS TEXT) FROM users WHERE CAST(user_id AS TEXT) = ANY(:ids)"),
-        {"ids": ids}).scalars()}
-    missing = [i for i in ids if i not in found]
+    users = _users(db, ids)
+    missing = [i for i in ids if i not in users]
     if missing:
         raise HTTPException(422, "Unknown attendee: " + ", ".join(missing))
-    return ids
+    return [i for i in ids if users[i].get("role") != ADMIN_ROLE]
+
+
+def default_attendee(db, user, enquiry):
+    """6d: the default attendee is the quotation sender: the user writing the quotation,
+    or the enquiry owner when that user is an Admin. Never an Admin, never inactive."""
+    for candidate in ((user or {}).get("user_id"), (enquiry or {}).get("assigned_to_user_id")):
+        if not candidate:
+            continue
+        row = _users(db, [str(candidate)]).get(str(candidate))
+        if row and row.get("role") != ADMIN_ROLE and str(row.get("status") or "active").lower() == "active":
+            return str(candidate)
+    return None

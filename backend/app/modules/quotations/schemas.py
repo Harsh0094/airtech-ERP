@@ -138,7 +138,10 @@ class QuotationPartIn(BaseModel):
     groups: list[QuotationGroupIn] = Field(default_factory=list, max_length=26)
     tax_percent: Decimal = Field(default=Decimal("18"), ge=0, le=100)
     freight: Decimal = Field(default=Decimal("0"), ge=0)
-    security_deposit: Decimal = Field(default=Decimal("0"), ge=0)
+    # 6d: a Rental part's deposit is computed (Σ qty × deposit per unit). A value sent with
+    # deposit_overridden=true is kept and tagged "changed". Unsent = the computed value.
+    security_deposit: Decimal | None = Field(default=None, ge=0)
+    deposit_overridden: bool | None = None
     terms: list[str] | None = None
     payment_terms: str | None = Field(default=None, max_length=120)
     billing_terms: str | None = Field(default=None, max_length=120)
@@ -231,6 +234,8 @@ class BodyPreviewIn(BaseModel):
     attendees: list[UUID] = Field(default_factory=list)
     requirement: str | None = None
     subject: str | None = None
+    # 6d: a multi-part letter leaves out "We have pleasure in quoting for the same as under:".
+    part_count: int = Field(default=1, ge=1, le=8)
 
 
 class OutlookDraftIn(BaseModel):

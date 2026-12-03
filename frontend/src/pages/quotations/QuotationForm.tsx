@@ -8,8 +8,11 @@ import type { AttendeeOption, KitExpansion } from '../../api/types'
 import { Button, Card, ErrorBanner, Field, Input, Select, Textarea } from '../../components/ui'
 import { applyKit, blankRateLines, linkedKits, rescaleKit, type LinkedKit } from '../../lib/accessoryForm'
 import { blocksEnterSubmit } from '../../lib/formKeys'
+import { dismissPrompt, emptyKitPrompts, offerKits, type KitPromptState } from '../../lib/kitPrompts'
 import { formatMoney } from '../../lib/format'
 import {
+  applyValidity,
+  effectiveDeposit,
   effectiveShowTax,
   emptyPart,
   partLetter,
@@ -81,11 +84,20 @@ export function QuotationForm({
     setV((current) => ({ ...current, parts: applyKit(current.parts, expansion, linkKey) }))
   const rescale = (kit: LinkedKit, units: number) =>
     setV((current) => ({ ...current, parts: rescaleKit(current.parts, kit.linkKey, kit.kitId, units) }))
+  // 6d: offered / dismissed kit prompts, keyed by the main line's link key (never by row position).
+  const [kitPromptState, setKitPromptState] = useState<KitPromptState>(emptyKitPrompts)
+  const offerLineKits = (linkKey: string) => setKitPromptState((s) => offerKits(s, linkKey))
+  const dismissKitPrompt = (key: string) => setKitPromptState((s) => dismissPrompt(s, key))
   const blankRates = blankRateLines(v.parts)
 
   const multi = v.parts.length > 1
   const partTotals = v.parts.map((p) =>
-    computePartTotals({ items: p.items, freight: p.freight, taxPercent: p.taxPercent, securityDeposit: p.deposit }),
+    computePartTotals({
+      items: p.items,
+      freight: p.freight,
+      taxPercent: p.taxPercent,
+      securityDeposit: String(effectiveDeposit(p)),
+    }),
   )
   const overall = computeOverall(partTotals)
 
@@ -95,21 +107,32 @@ export function QuotationForm({
   const [bodyLoading, setBodyLoading] = useState(false)
   const bodyRequest = useRef(0)
 
-  /** Replace the letter body with the generated wording for these attendees. */
-  async function fillBody(attendees: string[], subject: string) {
+  /**
+   * Replace the letter body with the generated wording for these attendees. 6d: a
+   * multi-part quotation leaves out "We have pleasure …"; with `useDefault` an empty
+   * attendee list becomes the sender (never an Admin).
+   */
+  async function fillBody(attendees: string[], subject: string, partCount: number, useDefault = false) {
     if (!enquiryId) return
     const request = ++bodyRequest.current
     setBodyLoading(true)
     try {
-      const { body_text } = await quotationsApi.bodyPreview({
+      const { body_text, default_attendee_id } = await quotationsApi.bodyPreview({
         enquiry_id: enquiryId,
         attendees,
         requirement: requirement || null,
         subject: subject.trim() || undefined,
+        part_count: partCount,
       })
       if (request !== bodyRequest.current) return
       setBodyError(null)
-      setV((current) => ({ ...current, bodyText: body_text, bodyEdited: false }))
+      setV((current) => ({
+        ...current,
+        bodyText: body_text,
+        bodyEdited: false,
+        attendees:
+          useDefault && !current.attendees.length && default_attendee_id ? [default_attendee_id] : current.attendees,
+      }))
     } catch (err) {
       if (request === bodyRequest.current) setBodyError(err as ApiError)
     } finally {
@@ -123,19 +146,37 @@ export function QuotationForm({
     if (initialFill.current) return
     initialFill.current = true
     // Deferred so the fetch never sets state synchronously inside the effect.
-    if (!initial.bodyEdited && !initial.bodyText.trim()) queueMicrotask(() => void fillBody(initial.attendees, initial.subject))
+    if (!initial.bodyEdited && !initial.bodyText.trim())
+      queueMicrotask(() => void fillBody(initial.attendees, initial.subject, initial.parts.length, true))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, [])
 
   function changeAttendees(attendees: string[]) {
     set('attendees', attendees)
-    if (!v.bodyEdited) void fillBody(attendees, v.subject)
+    if (!v.bodyEdited) void fillBody(attendees, v.subject, v.parts.length)
   }
 
   function regenerateBody() {
     if (v.bodyEdited && !window.confirm('Replace the edited letter body with the generated wording?')) return
-    void fillBody(v.attendees, v.subject)
+    void fillBody(v.attendees, v.subject, v.parts.length)
   }
+
+  // 6d: going from one part to several (or back) changes the closing line of a generated body.
+  const lastMulti = useRef(multi)
+  useEffect(() => {
+    if (lastMulti.current === multi) return
+    lastMulti.current = multi
+    if (!v.bodyEdited) queueMicrotask(() => void fillBody(v.attendees, v.subject, v.parts.length))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on single / multi part only
+  }, [multi])
+
+  /** 6d: the validity days also go into every part's validity clause. */
+  const changeValidity = (validity: string) =>
+    setV((current) => ({
+      ...current,
+      validity,
+      parts: current.parts.map((p) => ({ ...p, terms: applyValidity(p.terms, validity) })),
+    }))
 
   function submit(ev: FormEvent) {
     ev.preventDefault()
@@ -164,14 +205,14 @@ export function QuotationForm({
               value={v.subject}
               onChange={(ev) => set('subject', ev.target.value)}
               // With no enquiry requirement, the body quotes the subject: refresh it once typed.
-              onBlur={() => !v.bodyEdited && !requirement && void fillBody(v.attendees, v.subject)}
+              onBlur={() => !v.bodyEdited && !requirement && void fillBody(v.attendees, v.subject, v.parts.length)}
               required
               maxLength={1000}
               autoFocus
             />
           </Field>
           <Field label="Validity (days)" required>
-            <Input type="number" min="1" max="365" value={v.validity} onChange={(ev) => set('validity', ev.target.value)} required />
+            <Input type="number" min="1" max="365" value={v.validity} onChange={(ev) => changeValidity(ev.target.value)} required />
           </Field>
           <Field label="Tax type" hint="GST prints CGST + SGST; IGST one row. Applies to every part.">
             <Select value={v.taxType} onChange={(ev) => set('taxType', ev.target.value as TaxType)} options={TAX_TYPES} />
@@ -233,6 +274,10 @@ export function QuotationForm({
           linkedKits={kits}
           onApplyKit={addKit}
           onRescaleKit={rescale}
+          kitPrompts={kitPromptState}
+          validityDays={v.validity}
+          onOfferKits={offerLineKits}
+          onDismissKitPrompt={dismissKitPrompt}
         />
       ))}
 

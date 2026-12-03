@@ -14,6 +14,7 @@ from app.modules.auth.names import add_names
 from app.modules.auth.scoping import is_store, store_quotation_clause
 from app.modules.configuration.service import get_config_value
 from app.modules.enquiries.service import mark_enquiry_lost, sync_enquiry_status
+from app.modules.quotation_terms import engine as terms_engine
 from app.modules.quotation_terms.engine import build_quotation_terms, snapshot_for
 from app.modules.quotations import letter
 from app.modules.quotations import scope as scope_of_work
@@ -204,12 +205,16 @@ def _assemble_parts(h, rows):
                 "master_terms_snapshot": _decode_json_value(row.get("master_terms_snapshot"), {}) or None,
                 "scope_clauses": scope_of_work.normalize_clauses(_decode_json_value(row.get("scope_json"), [])),
                 "scope_subtitle": row.get("scope_subtitle"),
+                # 6d: the computed security deposit and whether Sales overrode it.
+                "deposit_computed": row.get("deposit_computed"),
+                "deposit_overridden": bool(row.get("deposit_overridden")),
                 "items": [],
             })
         by_id = {p["part_id"]: p for p in parts}
         for item in items:
             by_id.get(str(item.get("part_id") or ""), parts[0])["items"].append(item)
     for part in parts:
+        part["deposit_changed"] = quotation_parts.deposit_changed(part)
         part["groups"] = quotation_parts.normalize_groups(part["groups"], part["items"])
         part["item_numbers"] = quotation_parts.item_numbers(part["items"])
         for item, number in zip(part["items"], part["item_numbers"]):
@@ -317,7 +322,7 @@ def _check_accessories(db, parts, kept=frozenset()):
 
 _ITEM_DEFAULTS = {"group_no": 1, "hsn_code": None, "sac_code": None, "remark": None,
                   "locations_title": None, "locations": [], "inclusions": [], "origin": None,
-                  "link_key": None}
+                  "link_key": None, "deposit_per_unit": None}
 
 
 def _json_safe(value):
@@ -380,7 +385,8 @@ def _insert_items(db, qid, items, part_id=None):
                     locations,
                     inclusions,
                     origin,
-                    link_key
+                    link_key,
+                    deposit_per_unit
                 )
                 VALUES (
                     :id,
@@ -407,7 +413,8 @@ def _insert_items(db, qid, items, part_id=None):
                     CAST(:locations AS jsonb),
                     CAST(:inclusions AS jsonb),
                     CAST(:origin AS jsonb),
-                    :link_key
+                    :link_key,
+                    :deposit_per_unit
                 )
                 """
             ),
@@ -482,7 +489,9 @@ def _flat_spec(payload) -> dict:
     return {
         "part_id": None, "category": payload.category, "title": None, "show_tax": None, "note": None,
         "groups": [], "tax_percent": payload.tax_percent, "freight": payload.freight,
-        "security_deposit": payload.security_deposit, "terms": payload.terms,
+        # 6d: an unsent deposit means "computed" for a Rental part, not 0.
+        "security_deposit": payload.security_deposit if "security_deposit" in payload.model_fields_set else None,
+        "terms": payload.terms,
         "payment_terms": payload.payment_terms, "billing_terms": payload.billing_terms,
         "scope_clauses": payload.scope_clauses, "items": [i.model_dump() for i in payload.items],
     }
@@ -498,17 +507,68 @@ def _part_specs(parts) -> list[dict]:
     return specs
 
 
-def _build_part(db, enquiry, spec, position, previous=None, multi=False):
+def _deposit_rates(db, product_ids) -> dict:
+    """6d: the current deposit per unit of these products: the product's own value, else
+    its category's."""
+    ids = sorted({str(p) for p in product_ids if p})
+    if not ids:
+        return {}
+    rows = db.execute(text("""SELECT CAST(p.product_id AS TEXT) AS product_id, p.deposit_per_unit,
+            c.deposit_per_unit AS category_deposit_per_unit
+        FROM products p LEFT JOIN product_categories c ON c.category_id = p.category_id
+        WHERE CAST(p.product_id AS TEXT) = ANY(:ids)"""), {"ids": ids}).mappings()
+    out = {}
+    for r in rows:
+        value = r.get("deposit_per_unit")
+        out[str(r["product_id"])] = money(value if value is not None else r.get("category_deposit_per_unit"))
+    return out
+
+
+def _part_deposit(db, category, spec, items, previous):
+    """6d: the security deposit of a part -> (deposit, computed, overridden).
+
+    Rental: every product line snapshots its deposit per unit (kept from the stored part
+    for the same product, else read from the master), and the computed deposit is
+    Σ quantity × deposit per unit. Sales may override it: the sent value is kept and the
+    part shows "changed". An unset flag counts as an override only when a different
+    value is sent. Outright Sale: no deposit. Other sale types keep the sent value."""
+    if category != "Rental":
+        for item in items:
+            item["deposit_per_unit"] = None
+        if category == "Outright Sale":
+            return money(0), None, False
+        return money(spec.get("security_deposit") or 0), None, False
+    kept = {}
+    for item in (previous or {}).get("items") or []:
+        if item.get("product_id") and item.get("deposit_per_unit") is not None:
+            kept.setdefault(str(item["product_id"]), money(item["deposit_per_unit"]))
+    rates = _deposit_rates(db, [i.get("product_id") for i in items
+                                if i.get("product_id") and str(i["product_id"]) not in kept])
+    for item in items:
+        product = str(item.get("product_id") or "")
+        item["deposit_per_unit"] = kept.get(product, rates.get(product)) if product else None
+    computed = quotation_parts.deposit_total(items)
+    sent = spec.get("security_deposit")
+    overridden = spec.get("deposit_overridden")
+    if overridden is None:
+        overridden = sent is not None and money(sent) != computed
+    return (money(sent or 0) if overridden else computed), computed, bool(overridden)
+
+
+def _build_part(db, enquiry, spec, position, previous=None, multi=False, validity_days=None):
     """One part ready to store: terms snapshot (DD-011), scope (DD-013), totals and groups.
 
     `previous` is the stored part with the same part_id on a draft edit. While its sale
     type is unchanged, omitted terms / scope keep its snapshot. Otherwise they are built
-    from the master and the defaults, as on create."""
+    from the master and the defaults, as on create.
+
+    6d: an Outright Sale part without a Payment choice gets "Advance", printed as its last
+    term, and every validity clause takes the quotation's validity days."""
     category = spec["category"]
     items = [dict(i) for i in spec["items"]]
     _check_products(db, items)
     same = previous is not None and previous.get("category") == category
-    payment_terms = _clean_option(spec.get("payment_terms"))
+    payment_terms = terms_engine.default_payment(category, _clean_option(spec.get("payment_terms")))
     billing_terms = _clean_option(spec.get("billing_terms"))
     previous_lines = ((previous or {}).get("master_terms_snapshot") or {}).get("terms") or []
     if same and spec.get("terms") is None:
@@ -518,11 +578,16 @@ def _build_part(db, enquiry, spec, position, previous=None, multi=False):
         terms = _clean_terms(spec["terms"])
         generated = previous_lines
     else:
-        generated = build_quotation_terms(db, category, payment_terms, billing_terms)
+        generated = build_quotation_terms(db, category, payment_terms, billing_terms, validity_days)
         terms = _clean_terms(spec["terms"] if spec.get("terms") is not None else [t["text"] for t in generated])
+    if terms_engine.payment_last(category):
+        terms = terms_engine.outright_terms(terms, payment_terms)
+    terms = terms_engine.apply_validity(terms, validity_days)
+    generated = [{**g, "text": t} for g, t in
+                 zip(generated, terms_engine.apply_validity([g.get("text") for g in generated], validity_days))]
     snapshot = snapshot_for(terms, category, payment_terms, billing_terms, generated)
 
-    deposit = spec.get("security_deposit") or 0
+    deposit, deposit_computed, deposit_overridden = _part_deposit(db, category, spec, items, previous)
     if spec.get("scope_clauses") is not None:
         scope = scope_of_work.normalize_clauses(spec["scope_clauses"])
     elif same:
@@ -554,6 +619,8 @@ def _build_part(db, enquiry, spec, position, previous=None, multi=False):
         "tax_percent": spec.get("tax_percent"),
         "freight": spec.get("freight") or 0,
         "security_deposit": deposit,
+        "deposit_computed": deposit_computed,
+        "deposit_overridden": deposit_overridden,
         **quotation_parts.part_totals(items, spec.get("freight"), spec.get("tax_percent"), deposit),
         "terms": terms,
         "payment_terms": payment_terms,
@@ -583,7 +650,8 @@ def _header_from_parts(parts) -> dict:
 
 
 _PART_COLUMNS = ("part_id", "position", "category", "title", "show_tax", "note", "tax_percent", "freight",
-                 "security_deposit", "payment_terms", "billing_terms", "scope_subtitle")
+                 "security_deposit", "payment_terms", "billing_terms", "scope_subtitle",
+                 "deposit_computed", "deposit_overridden")
 
 
 def _insert_parts(db, qid, parts):
@@ -595,12 +663,14 @@ def _insert_parts(db, qid, parts):
                 part_id, quotation_id, position, category, title, show_tax, note, groups,
                 tax_percent, freight, security_deposit, subtotal, taxable_amount, tax_amount,
                 total_basic_amount, total_amount, terms_json, payment_terms, billing_terms,
-                master_terms_snapshot, scope_json, scope_subtitle, created_at)
+                master_terms_snapshot, scope_json, scope_subtitle, deposit_computed, deposit_overridden,
+                created_at)
             VALUES (
                 :part_id, :qid, :position, :category, :title, :show_tax, :note, CAST(:groups AS jsonb),
                 :tax_percent, :freight, :security_deposit, :subtotal, :taxable_amount, :tax_amount,
                 :total_basic_amount, :total_amount, CAST(:terms AS jsonb), :payment_terms, :billing_terms,
-                CAST(:snapshot AS jsonb), CAST(:scope AS jsonb), :scope_subtitle, CURRENT_TIMESTAMP)
+                CAST(:snapshot AS jsonb), CAST(:scope AS jsonb), :scope_subtitle, :deposit_computed,
+                COALESCE(:deposit_overridden, FALSE), CURRENT_TIMESTAMP)
         """), {
             "qid": str(qid),
             **{k: part.get(k) for k in _PART_COLUMNS},
@@ -740,14 +810,15 @@ def create_quotation(db, payload, user):
     #   damage table filtered by the equipment quoted) unless the user sent their own list.
     #   Either way it is stored as a snapshot and never regenerated from the defaults.
     specs = _part_specs(payload.parts) if payload.parts is not None else [_flat_spec(payload)]
-    parts = [_build_part(db, enquiry, spec, n, multi=len(specs) > 1) for n, spec in enumerate(specs, 1)]
+    parts = [_build_part(db, enquiry, spec, n, multi=len(specs) > 1, validity_days=payload.validity_days)
+             for n, spec in enumerate(specs, 1)]
     _check_accessories(db, parts)
     head = _header_from_parts(parts)
 
     # DD-012: the letter body is generated from the attendees unless the user sent their own text.
     attendees = letter.check_attendees(db, payload.attendees)
     body_text = (payload.body_text or "").strip() or generate_body_text(
-        db, enquiry, attendees, payload.requirement, payload.subject)
+        db, enquiry, attendees, payload.requirement, payload.subject, user=user, multi_part=len(parts) > 1)
 
     db.execute(
         text(
@@ -1100,7 +1171,8 @@ def _update_draft_parts(db, qid, old, payload, user):
         key = str(spec.get("part_id") or "")
         previous = stored.get(key) if key not in used else None
         used.add(key)
-        parts.append(_build_part(db, enquiry, spec, n, previous, multi=len(specs) > 1))
+        parts.append(_build_part(db, enquiry, spec, n, previous, multi=len(specs) > 1,
+                                 validity_days=data.get("validity_days", old.get("validity_days"))))
     _check_accessories(db, parts, _kept_products(_parts_of(old)))
     head = _header_from_parts(parts)
 
@@ -1812,11 +1884,15 @@ def _enquiry_row(db, enquiry_id):
     return dict(row) if row else {}
 
 
-def generate_body_text(db, enquiry, attendees, requirement, subject=None):
-    """DD-012: the letter body for this enquiry contact, attendees and requirement."""
-    return letter.build_body_text((enquiry or {}).get("contact_person"),
-                                  letter.attendee_names(db, attendees),
-                                  (requirement or "").strip() or subject)
+def generate_body_text(db, enquiry, attendees, requirement, subject=None, user=None, multi_part=False):
+    """DD-012: the letter body for this enquiry contact, attendees and requirement.
+    6d: with no (non-Admin) attendee, the default attendee is the quotation sender."""
+    names = letter.attendee_names(db, attendees)
+    if not names:
+        default = letter.default_attendee(db, user, enquiry)
+        names = letter.attendee_names(db, [default]) if default else []
+    return letter.build_body_text((enquiry or {}).get("contact_person"), names,
+                                  (requirement or "").strip() or subject, multi_part=multi_part)
 
 
 def body_preview(db, payload, user):
@@ -1829,7 +1905,12 @@ def body_preview(db, payload, user):
     ):
         raise HTTPException(status_code=404, detail="Enquiry not found")
     attendees = letter.check_attendees(db, payload.attendees)
-    return {"body_text": generate_body_text(db, enquiry, attendees, payload.requirement, payload.subject)}
+    return {
+        "body_text": generate_body_text(db, enquiry, attendees, payload.requirement, payload.subject,
+                                        user=user, multi_part=payload.part_count > 1),
+        # 6d: the form pre-selects the sender as attendee on a new quotation.
+        "default_attendee_id": letter.default_attendee(db, user, enquiry),
+    }
 
 
 def scope_preview(db, payload, user):
@@ -1849,9 +1930,10 @@ def scope_preview(db, payload, user):
 
 
 def attendee_options(db):
-    """Active users as {user_id, name}, for the attendee picker (no emails or roles)."""
+    """Active users as {user_id, name}, for the attendee picker (no emails or roles).
+    6d: Admin users are never offered as attendees."""
     rows = db.execute(text("SELECT CAST(user_id AS TEXT) AS user_id, name FROM users "
-                           "WHERE LOWER(status)='active' ORDER BY name")).mappings()
+                           "WHERE LOWER(status)='active' AND role <> 'Admin' ORDER BY name")).mappings()
     return [dict(r) for r in rows]
 
 

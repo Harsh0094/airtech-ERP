@@ -3871,7 +3871,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"category\": \"Outright Sale\",\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 30,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    {\n      \"text\": \"Postman test\",\n      \"damage_table\": [\n        {\n          \"sr\": 1,\n          \"description\": \"Postman test\",\n          \"rate\": \"Postman test\",\n          \"equipment\": \"Postman test\"\n        }\n      ],\n      \"table_note\": \"Postman test\"\n    }\n  ],\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"body_text\": \"Postman test\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1,\n      \"group_no\": 1,\n      \"hsn_code\": \"Postman test\",\n      \"sac_code\": \"Postman test\",\n      \"remark\": \"Postman test\",\n      \"locations_title\": \"Postman test\",\n      \"locations\": [\n        \"Postman test\"\n      ],\n      \"inclusions\": [\n        {\n          \"slot_type\": \"Postman test\",\n          \"label\": \"Postman test\",\n          \"inclusion_label\": \"Postman test\",\n          \"product_id\": \"{{testId}}\",\n          \"product_code\": \"Postman test\",\n          \"name\": \"Postman test\",\n          \"qty\": 1,\n          \"source\": \"default\"\n        }\n      ],\n      \"origin\": {\n        \"source\": \"standard\",\n        \"kit_id\": \"{{kitId}}\",\n        \"kit_item_id\": \"Postman test\",\n        \"link_key\": \"Postman test\",\n        \"units\": 1,\n        \"kit_name\": \"Postman test\",\n        \"default\": {}\n      },\n      \"link_key\": \"Postman test\"\n    }\n  ],\n  \"parts\": [\n    {\n      \"part_id\": \"{{testId}}\",\n      \"category\": \"Outright Sale\",\n      \"title\": \"Postman test\",\n      \"show_tax\": true,\n      \"note\": \"Postman test\",\n      \"groups\": [\n        {\n          \"group_no\": 1.0,\n          \"title\": \"Postman test\"\n        }\n      ],\n      \"tax_percent\": 0.0,\n      \"freight\": 0.0,\n      \"security_deposit\": 0.0,\n      \"terms\": [\n        \"Postman test\"\n      ],\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"scope_clauses\": [\n        {\n          \"text\": \"Postman test\",\n          \"damage_table\": [\n            null\n          ],\n          \"table_note\": \"Postman test\"\n        }\n      ],\n      \"items\": [\n        {\n          \"description\": \"Postman test\",\n          \"product_id\": \"{{testId}}\",\n          \"product_code\": \"Postman test\",\n          \"quantity\": 1,\n          \"unit\": \"Nos\",\n          \"rate\": 0.0,\n          \"rate_unit\": \"Postman test\",\n          \"duration\": 1,\n          \"payment_terms\": \"Postman test\",\n          \"billing_terms\": \"Postman test\",\n          \"position\": 1,\n          \"group_no\": 1,\n          \"hsn_code\": \"Postman test\",\n          \"sac_code\": \"Postman test\",\n          \"remark\": \"Postman test\",\n          \"locations_title\": \"Postman test\",\n          \"locations\": [\n            null\n          ],\n          \"inclusions\": [\n            null\n          ],\n          \"origin\": {\n            \"source\": null,\n            \"kit_id\": null,\n            \"kit_item_id\": null,\n            \"link_key\": null,\n            \"units\": null,\n            \"kit_name\": null,\n            \"default\": null\n          },\n          \"link_key\": \"Postman test\"\n        }\n      ]\n    }\n  ]\n}",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"category\": \"Outright Sale\",\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 30,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    {\n      \"text\": \"Postman test\",\n      \"damage_table\": [\n        {\n          \"sr\": 1,\n          \"description\": \"Postman test\",\n          \"rate\": \"Postman test\",\n          \"equipment\": \"Postman test\"\n        }\n      ],\n      \"table_note\": \"Postman test\"\n    }\n  ],\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"body_text\": \"Postman test\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1,\n      \"group_no\": 1,\n      \"hsn_code\": \"Postman test\",\n      \"sac_code\": \"Postman test\",\n      \"remark\": \"Postman test\",\n      \"locations_title\": \"Postman test\",\n      \"locations\": [\n        \"Postman test\"\n      ],\n      \"inclusions\": [\n        {\n          \"slot_type\": \"Postman test\",\n          \"label\": \"Postman test\",\n          \"inclusion_label\": \"Postman test\",\n          \"product_id\": \"{{testId}}\",\n          \"product_code\": \"Postman test\",\n          \"name\": \"Postman test\",\n          \"qty\": 1,\n          \"source\": \"default\"\n        }\n      ],\n      \"origin\": {\n        \"source\": \"standard\",\n        \"kit_id\": \"{{kitId}}\",\n        \"kit_item_id\": \"Postman test\",\n        \"link_key\": \"Postman test\",\n        \"units\": 1,\n        \"kit_name\": \"Postman test\",\n        \"default\": {}\n      },\n      \"link_key\": \"Postman test\"\n    }\n  ],\n  \"parts\": [\n    {\n      \"part_id\": \"{{testId}}\",\n      \"category\": \"Outright Sale\",\n      \"title\": \"Postman test\",\n      \"show_tax\": true,\n      \"note\": \"Postman test\",\n      \"groups\": [\n        {\n          \"group_no\": 1.0,\n          \"title\": \"Postman test\"\n        }\n      ],\n      \"tax_percent\": 0.0,\n      \"freight\": 0.0,\n      \"security_deposit\": 0.0,\n      \"deposit_overridden\": true,\n      \"terms\": [\n        \"Postman test\"\n      ],\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"scope_clauses\": [\n        {\n          \"text\": \"Postman test\",\n          \"damage_table\": [\n            null\n          ],\n          \"table_note\": \"Postman test\"\n        }\n      ],\n      \"items\": [\n        {\n          \"description\": \"Postman test\",\n          \"product_id\": \"{{testId}}\",\n          \"product_code\": \"Postman test\",\n          \"quantity\": 1,\n          \"unit\": \"Nos\",\n          \"rate\": 0.0,\n          \"rate_unit\": \"Postman test\",\n          \"duration\": 1,\n          \"payment_terms\": \"Postman test\",\n          \"billing_terms\": \"Postman test\",\n          \"position\": 1,\n          \"group_no\": 1,\n          \"hsn_code\": \"Postman test\",\n          \"sac_code\": \"Postman test\",\n          \"remark\": \"Postman test\",\n          \"locations_title\": \"Postman test\",\n          \"locations\": [\n            null\n          ],\n          \"inclusions\": [\n            null\n          ],\n          \"origin\": {\n            \"source\": null,\n            \"kit_id\": null,\n            \"kit_item_id\": null,\n            \"link_key\": null,\n            \"units\": null,\n            \"kit_name\": null,\n            \"default\": null\n          },\n          \"link_key\": \"Postman test\"\n        }\n      ]\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4084,7 +4084,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"requirement\": \"Postman test\",\n  \"subject\": \"Postman test\"\n}",
+              "raw": "{\n  \"enquiry_id\": \"{{enquiryId}}\",\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"requirement\": \"Postman test\",\n  \"subject\": \"Postman test\",\n  \"part_count\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4234,7 +4234,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 1.0,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    {\n      \"text\": \"Postman test\",\n      \"damage_table\": [\n        {\n          \"sr\": 1,\n          \"description\": \"Postman test\",\n          \"rate\": \"Postman test\",\n          \"equipment\": \"Postman test\"\n        }\n      ],\n      \"table_note\": \"Postman test\"\n    }\n  ],\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"body_text\": \"Postman test\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1,\n      \"group_no\": 1,\n      \"hsn_code\": \"Postman test\",\n      \"sac_code\": \"Postman test\",\n      \"remark\": \"Postman test\",\n      \"locations_title\": \"Postman test\",\n      \"locations\": [\n        \"Postman test\"\n      ],\n      \"inclusions\": [\n        {\n          \"slot_type\": \"Postman test\",\n          \"label\": \"Postman test\",\n          \"inclusion_label\": \"Postman test\",\n          \"product_id\": \"{{testId}}\",\n          \"product_code\": \"Postman test\",\n          \"name\": \"Postman test\",\n          \"qty\": 1,\n          \"source\": \"default\"\n        }\n      ],\n      \"origin\": {\n        \"source\": \"standard\",\n        \"kit_id\": \"{{kitId}}\",\n        \"kit_item_id\": \"Postman test\",\n        \"link_key\": \"Postman test\",\n        \"units\": 1,\n        \"kit_name\": \"Postman test\",\n        \"default\": {}\n      },\n      \"link_key\": \"Postman test\"\n    }\n  ],\n  \"parts\": [\n    {\n      \"part_id\": \"{{testId}}\",\n      \"category\": \"Outright Sale\",\n      \"title\": \"Postman test\",\n      \"show_tax\": true,\n      \"note\": \"Postman test\",\n      \"groups\": [\n        {\n          \"group_no\": 1.0,\n          \"title\": \"Postman test\"\n        }\n      ],\n      \"tax_percent\": 0.0,\n      \"freight\": 0.0,\n      \"security_deposit\": 0.0,\n      \"terms\": [\n        \"Postman test\"\n      ],\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"scope_clauses\": [\n        {\n          \"text\": \"Postman test\",\n          \"damage_table\": [\n            null\n          ],\n          \"table_note\": \"Postman test\"\n        }\n      ],\n      \"items\": [\n        {\n          \"description\": \"Postman test\",\n          \"product_id\": \"{{testId}}\",\n          \"product_code\": \"Postman test\",\n          \"quantity\": 1,\n          \"unit\": \"Nos\",\n          \"rate\": 0.0,\n          \"rate_unit\": \"Postman test\",\n          \"duration\": 1,\n          \"payment_terms\": \"Postman test\",\n          \"billing_terms\": \"Postman test\",\n          \"position\": 1,\n          \"group_no\": 1,\n          \"hsn_code\": \"Postman test\",\n          \"sac_code\": \"Postman test\",\n          \"remark\": \"Postman test\",\n          \"locations_title\": \"Postman test\",\n          \"locations\": [\n            null\n          ],\n          \"inclusions\": [\n            null\n          ],\n          \"origin\": {\n            \"source\": null,\n            \"kit_id\": null,\n            \"kit_item_id\": null,\n            \"link_key\": null,\n            \"units\": null,\n            \"kit_name\": null,\n            \"default\": null\n          },\n          \"link_key\": \"Postman test\"\n        }\n      ]\n    }\n  ]\n}",
+              "raw": "{\n  \"subject\": \"Postman test\",\n  \"requirement\": \"Postman test\",\n  \"validity_days\": 1.0,\n  \"tax_percent\": 0.0,\n  \"freight\": 0.0,\n  \"security_deposit\": 0.0,\n  \"tax_type\": \"GST\",\n  \"terms\": [\n    \"Postman test\"\n  ],\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"scope_clauses\": [\n    {\n      \"text\": \"Postman test\",\n      \"damage_table\": [\n        {\n          \"sr\": 1,\n          \"description\": \"Postman test\",\n          \"rate\": \"Postman test\",\n          \"equipment\": \"Postman test\"\n        }\n      ],\n      \"table_note\": \"Postman test\"\n    }\n  ],\n  \"attendees\": [\n    \"{{testId}}\"\n  ],\n  \"body_text\": \"Postman test\",\n  \"items\": [\n    {\n      \"description\": \"Postman test\",\n      \"product_id\": \"{{testId}}\",\n      \"product_code\": \"Postman test\",\n      \"quantity\": 1,\n      \"unit\": \"Nos\",\n      \"rate\": 0.0,\n      \"rate_unit\": \"Postman test\",\n      \"duration\": 1,\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"position\": 1,\n      \"group_no\": 1,\n      \"hsn_code\": \"Postman test\",\n      \"sac_code\": \"Postman test\",\n      \"remark\": \"Postman test\",\n      \"locations_title\": \"Postman test\",\n      \"locations\": [\n        \"Postman test\"\n      ],\n      \"inclusions\": [\n        {\n          \"slot_type\": \"Postman test\",\n          \"label\": \"Postman test\",\n          \"inclusion_label\": \"Postman test\",\n          \"product_id\": \"{{testId}}\",\n          \"product_code\": \"Postman test\",\n          \"name\": \"Postman test\",\n          \"qty\": 1,\n          \"source\": \"default\"\n        }\n      ],\n      \"origin\": {\n        \"source\": \"standard\",\n        \"kit_id\": \"{{kitId}}\",\n        \"kit_item_id\": \"Postman test\",\n        \"link_key\": \"Postman test\",\n        \"units\": 1,\n        \"kit_name\": \"Postman test\",\n        \"default\": {}\n      },\n      \"link_key\": \"Postman test\"\n    }\n  ],\n  \"parts\": [\n    {\n      \"part_id\": \"{{testId}}\",\n      \"category\": \"Outright Sale\",\n      \"title\": \"Postman test\",\n      \"show_tax\": true,\n      \"note\": \"Postman test\",\n      \"groups\": [\n        {\n          \"group_no\": 1.0,\n          \"title\": \"Postman test\"\n        }\n      ],\n      \"tax_percent\": 0.0,\n      \"freight\": 0.0,\n      \"security_deposit\": 0.0,\n      \"deposit_overridden\": true,\n      \"terms\": [\n        \"Postman test\"\n      ],\n      \"payment_terms\": \"Postman test\",\n      \"billing_terms\": \"Postman test\",\n      \"scope_clauses\": [\n        {\n          \"text\": \"Postman test\",\n          \"damage_table\": [\n            null\n          ],\n          \"table_note\": \"Postman test\"\n        }\n      ],\n      \"items\": [\n        {\n          \"description\": \"Postman test\",\n          \"product_id\": \"{{testId}}\",\n          \"product_code\": \"Postman test\",\n          \"quantity\": 1,\n          \"unit\": \"Nos\",\n          \"rate\": 0.0,\n          \"rate_unit\": \"Postman test\",\n          \"duration\": 1,\n          \"payment_terms\": \"Postman test\",\n          \"billing_terms\": \"Postman test\",\n          \"position\": 1,\n          \"group_no\": 1,\n          \"hsn_code\": \"Postman test\",\n          \"sac_code\": \"Postman test\",\n          \"remark\": \"Postman test\",\n          \"locations_title\": \"Postman test\",\n          \"locations\": [\n            null\n          ],\n          \"inclusions\": [\n            null\n          ],\n          \"origin\": {\n            \"source\": null,\n            \"kit_id\": null,\n            \"kit_item_id\": null,\n            \"link_key\": null,\n            \"units\": null,\n            \"kit_name\": null,\n            \"default\": null\n          },\n          \"link_key\": \"Postman test\"\n        }\n      ]\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6377,7 +6377,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"category_id\": \"Postman test\",\n  \"brand\": \"Postman test\",\n  \"model_number\": \"Postman test\",\n  \"name\": \"Postman test\",\n  \"description\": \"Postman test\",\n  \"product_code\": \"Postman test\",\n  \"unit\": \"Nos\",\n  \"sale_price\": 0.0,\n  \"rental_price\": 0.0,\n  \"rental_period_unit\": \"month\",\n  \"gst_rate\": 0.0,\n  \"hsn_code\": \"Postman test\",\n  \"sac_code\": \"Postman test\"\n}",
+              "raw": "{\n  \"category_id\": \"Postman test\",\n  \"brand\": \"Postman test\",\n  \"model_number\": \"Postman test\",\n  \"name\": \"Postman test\",\n  \"description\": \"Postman test\",\n  \"product_code\": \"Postman test\",\n  \"unit\": \"Nos\",\n  \"sale_price\": 0.0,\n  \"rental_price\": 0.0,\n  \"rental_period_unit\": \"month\",\n  \"gst_rate\": 0.0,\n  \"hsn_code\": \"Postman test\",\n  \"sac_code\": \"Postman test\",\n  \"deposit_per_unit\": 0.0\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6406,6 +6406,70 @@
                 "v1",
                 "products",
                 "categories"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Category",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/categories/{{category_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "categories",
+                "{{category_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deposit_per_unit\": 0.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Category History",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/categories/{{category_id}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "categories",
+                "{{category_id}}",
+                "history"
               ]
             }
           }
@@ -6568,7 +6632,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"category_id\": \"Postman test\",\n  \"brand\": \"Postman test\",\n  \"model_number\": \"Postman test\",\n  \"name\": \"Postman test\",\n  \"description\": \"Postman test\",\n  \"unit\": \"Postman test\",\n  \"sale_price\": 0.0,\n  \"rental_price\": 0.0,\n  \"rental_period_unit\": \"day\",\n  \"gst_rate\": 0.0,\n  \"hsn_code\": \"Postman test\",\n  \"sac_code\": \"Postman test\"\n}",
+              "raw": "{\n  \"category_id\": \"Postman test\",\n  \"brand\": \"Postman test\",\n  \"model_number\": \"Postman test\",\n  \"name\": \"Postman test\",\n  \"description\": \"Postman test\",\n  \"unit\": \"Postman test\",\n  \"sale_price\": 0.0,\n  \"rental_price\": 0.0,\n  \"rental_period_unit\": \"day\",\n  \"gst_rate\": 0.0,\n  \"hsn_code\": \"Postman test\",\n  \"sac_code\": \"Postman test\",\n  \"deposit_per_unit\": 0.0\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7812,7 +7876,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"category\": \"Outright Sale\",\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\"\n}",
+              "raw": "{\n  \"category\": \"Outright Sale\",\n  \"payment_terms\": \"Postman test\",\n  \"billing_terms\": \"Postman test\",\n  \"validity_days\": 1.0\n}",
               "options": {
                 "raw": {
                   "language": "json"

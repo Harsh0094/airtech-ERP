@@ -46,8 +46,14 @@ export const quotationsApi = {
   history: (id: string) => apiFetch<QuotationHistoryRow[]>(`/quotations/${id}/history`),
   pdf: (id: string) => apiFetch<Response>(`/quotations/${id}/pdf`, { raw: true }),
   /** DD-012: the generated letter body for an enquiry, attendees and requirement. */
-  bodyPreview: (body: { enquiry_id: string; attendees: string[]; requirement?: string | null; subject?: string }) =>
-    apiFetch<{ body_text: string }>('/quotations/body-preview', { method: 'POST', body }),
+  /** 6d: part_count > 1 leaves out "We have pleasure …"; default_attendee_id is the sender (never an Admin). */
+  bodyPreview: (body: {
+    enquiry_id: string
+    attendees: string[]
+    requirement?: string | null
+    subject?: string
+    part_count?: number
+  }) => apiFetch<{ body_text: string; default_attendee_id: string | null }>('/quotations/body-preview', { method: 'POST', body }),
   /** DD-012: active users (id and name) for the attendee picker. */
   attendeeOptions: () => apiFetch<AttendeeOption[]>('/quotations/attendee-options'),
   /** DD-012: defaults of the Send quotation form. */

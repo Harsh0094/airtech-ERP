@@ -18,8 +18,12 @@ import {
 import { formatMoney } from '../../lib/format'
 import {
   applyProduct,
+  computedDeposit,
   damageClauseIndex,
+  defaultPayment,
   defaultShowTax,
+  depositPending,
+  effectiveDeposit,
   effectiveShowTax,
   emptyItem,
   equipmentText,
@@ -30,6 +34,8 @@ import {
   partGroups,
   partLetter,
   presetChoices,
+  removeRowById,
+  updateRowById,
   priceMissing,
   productRate,
   replaceSelectedTerm,
@@ -47,6 +53,7 @@ import { computePartTotals, lineTotal } from '../../lib/totals'
 import { CategoryPicker, ProductPicker } from './ItemPickers'
 import { loadQuoteOptions } from '../../api/accessories'
 import { KitPrompts, LineAccessories } from './LineAccessories'
+import type { KitPromptState } from '../../lib/kitPrompts'
 
 export type PartUpdate = (update: (part: PartValues) => PartValues) => void
 
@@ -69,6 +76,10 @@ export function QuotationPartCard({
   linkedKits = [],
   onApplyKit,
   onRescaleKit,
+  kitPrompts,
+  onOfferKits,
+  onDismissKitPrompt,
+  validityDays = '',
 }: {
   part: PartValues
   index: number
@@ -85,14 +96,23 @@ export function QuotationPartCard({
   /** Put an expanded kit into the quotation (it may create the Outright Sale part as Part A). */
   onApplyKit?: (expansion: KitExpansion, linkKey: string) => void
   onRescaleKit?: (kit: LinkedKit, units: number) => void
+  /** 6d: kit prompt state of the whole form, keyed by link key (see lib/kitPrompts.ts). */
+  kitPrompts?: KitPromptState
+  onOfferKits?: (linkKey: string) => void
+  onDismissKitPrompt?: (key: string) => void
+  /** 6d: the quotation's validity days, shown in the validity clause of generated terms. */
+  validityDays?: string
 }) {
   const multi = count > 1
   const letter = partLetter(index)
+  // 6d: a Rental part's deposit is Σ qty × deposit per unit unless Sales typed one.
+  const deposit = effectiveDeposit(part)
+  const computed = computedDeposit(part.items)
   const totals = computePartTotals({
     items: part.items,
     freight: part.freight,
     taxPercent: part.taxPercent,
-    securityDeposit: part.deposit,
+    securityDeposit: String(deposit),
   })
   const set = <K extends keyof PartValues>(key: K, value: PartValues[K]) => onChange((p) => ({ ...p, [key]: value }))
   const groups = partGroups(part)
@@ -100,7 +120,9 @@ export function QuotationPartCard({
   const order = orderedIndexes(part.items)
 
   // ---- Items and groups ------------------------------------------------------------------
-  const replaceRow = (i: number, row: ItemRow) => onChange((p) => ({ ...p, items: p.items.map((r, j) => (j === i ? row : r)) }))
+  // 6d: rows are addressed by their row id, never by position: kits and extras insert rows.
+  const updateRow = (rowId: string, update: (row: ItemRow) => ItemRow) =>
+    onChange((p) => ({ ...p, items: updateRowById(p.items, rowId, update) }))
   /** DD-015 (6c): update the main line of a link key once its quote options arrive. */
   const updateMainLine = (linkKey: string, update: (row: ItemRow) => ItemRow) =>
     onChange((p) => ({
@@ -109,9 +131,9 @@ export function QuotationPartCard({
         r.linkKey === linkKey && r.origin?.source !== 'kit' && r.origin?.source !== 'extra' ? update(r) : r,
       ),
     }))
-  const categoryInputs = useRef<Record<number, HTMLInputElement | null>>({})
+  const categoryInputs = useRef<Record<string, HTMLInputElement | null>>({})
   const addButtons = useRef<Record<number, HTMLButtonElement | null>>({})
-  const focusRow = useRef<number | null>(null)
+  const focusRow = useRef<string | null>(null)
   useEffect(() => {
     if (focusRow.current === null) return
     categoryInputs.current[focusRow.current]?.focus()
@@ -119,20 +141,24 @@ export function QuotationPartCard({
   }, [part.items.length])
 
   // The end of a row tabs to the next row of its group, or to that group's "+ Add item".
-  const nextRow = (i: number) => {
-    const next = order[order.indexOf(i) + 1]
-    const group = part.items[i].group_no
-    if (next !== undefined && part.items[next].group_no === group) categoryInputs.current[next]?.focus()
+  const nextRow = (rowId: string) => {
+    const at = order.findIndex((i) => part.items[i].rowId === rowId)
+    if (at < 0) return
+    const group = part.items[order[at]].group_no
+    const next = order[at + 1]
+    if (next !== undefined && part.items[next].group_no === group) categoryInputs.current[part.items[next].rowId]?.focus()
     else addButtons.current[group]?.focus()
   }
   const addItem = (group: number) => {
-    focusRow.current = part.items.length
-    onChange((p) => ({ ...p, items: [...p.items, emptyItem(group)] }))
+    const row = emptyItem(group)
+    focusRow.current = row.rowId
+    onChange((p) => ({ ...p, items: [...p.items, row] }))
   }
   const addGroup = () => {
     const group = Math.max(...groups.map((g) => g.group_no)) + 1
-    focusRow.current = part.items.length
-    onChange((p) => ({ ...p, groups: [...partGroups(p), { group_no: group, title: '' }], items: [...p.items, emptyItem(group)] }))
+    const row = emptyItem(group)
+    focusRow.current = row.rowId
+    onChange((p) => ({ ...p, groups: [...partGroups(p), { group_no: group, title: '' }], items: [...p.items, row] }))
   }
   const removeGroup = (group: number) =>
     onChange((p) => ({
@@ -144,8 +170,10 @@ export function QuotationPartCard({
     onChange((p) => ({ ...p, groups: partGroups(p).map((g) => (g.group_no === group ? { ...g, title } : g)) }))
 
   const changeSaleType = (saleType: QuotationCategory) => {
-    onChange((p) => ({ ...p, category: saleType, items: repriceRows(p.items, saleType) }))
-    if (!part.termsEdited) void fillTerms(saleType, part.paymentTerms, part.billingTerms)
+    // 6d: an Outright Sale part pays in Advance unless another option was chosen.
+    const payment = part.paymentTerms || defaultPayment(saleType)
+    onChange((p) => ({ ...p, category: saleType, paymentTerms: payment, items: repriceRows(p.items, saleType) }))
+    if (!part.termsEdited) void fillTerms(saleType, payment, part.billingTerms)
   }
 
   // ---- Terms (DD-011) ----------------------------------------------------------------
@@ -161,7 +189,7 @@ export function QuotationPartCard({
     const request = ++termsRequest.current
     setTermsLoading(true)
     try {
-      const generated = await quotationTermsApi.preview(category, payment, billing)
+      const generated = await quotationTermsApi.preview(category, payment, billing, Number(validityDays) || undefined)
       if (request !== termsRequest.current) return
       setTermsError(null)
       onChange((p) => ({ ...p, terms: generated.map((t) => t.text).join('\n'), termsEdited: false }))
@@ -245,13 +273,15 @@ export function QuotationPartCard({
 
   // Refresh when the sale type, the equipment or "has a deposit" changes. A saved part
   // opens with its snapshot, so nothing is fetched until the user changes one.
-  const currentScopeKey = scopeKey(part)
-  const lastScopeKey = useRef(part.scopeEdited ? scopeKey(part) : '')
+  // The scope sees the deposit the part carries (computed for Rental, 6d).
+  const scopeValues = { ...part, deposit: String(deposit) }
+  const currentScopeKey = scopeKey(scopeValues)
+  const lastScopeKey = useRef(part.scopeEdited ? scopeKey(scopeValues) : '')
   useEffect(() => {
     if (currentScopeKey === lastScopeKey.current) return
     lastScopeKey.current = currentScopeKey
     if (!part.category) return
-    const values = part
+    const values = scopeValues
     const timer = setTimeout(() => void fillScope(values, false), 400)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the inputs that decide the scope
@@ -260,7 +290,7 @@ export function QuotationPartCard({
   function refillScope() {
     if (part.scopeEdited && part.scope.trim() && !window.confirm('Replace the edited scope of work with the standard clauses?'))
       return
-    void fillScope(part, true)
+    void fillScope(scopeValues, true)
   }
 
   const tableAt = damageClauseIndex(part.scope, part.scopeTable)
@@ -375,31 +405,38 @@ export function QuotationPartCard({
               )}
               {order
                 .filter((i) => (part.items[i].group_no || 1) === group.group_no)
-                .map((i) => (
-                  <ItemEditor
-                    key={i}
-                    row={part.items[i]}
-                    sr={numbers[i]}
-                    saleType={part.category}
-                    categories={categories}
-                    canRemove={part.items.length > 1}
-                    onChange={(next) => replaceRow(i, next)}
-                    onRemove={() => onChange((p) => ({ ...p, items: p.items.filter((_, j) => j !== i) }))}
-                    categoryRef={(el) => {
-                      categoryInputs.current[i] = el
-                    }}
-                    onNextRow={() => nextRow(i)}
-                    partItems={part.items}
-                    index={i}
-                    linkedKits={linkedKits}
-                    onUpdateMainLine={updateMainLine}
-                    onAddExtra={(accessory, mode) =>
-                      onChange((p) => ({ ...p, items: addExtra(p.items, i, accessory, mode, p.category) }))
-                    }
-                    onApplyKit={onApplyKit}
-                    onRescaleKit={onRescaleKit}
-                  />
-                ))}
+                .map((i) => {
+                  const row = part.items[i]
+                  const rowId = row.rowId
+                  return (
+                    <ItemEditor
+                      key={rowId}
+                      row={row}
+                      sr={numbers[i]}
+                      saleType={part.category}
+                      categories={categories}
+                      canRemove={part.items.length > 1}
+                      onChange={(next) => updateRow(rowId, () => next)}
+                      onUpdate={(update) => updateRow(rowId, update)}
+                      onRemove={() => onChange((p) => ({ ...p, items: removeRowById(p.items, rowId) }))}
+                      categoryRef={(el) => {
+                        categoryInputs.current[rowId] = el
+                      }}
+                      onNextRow={() => nextRow(rowId)}
+                      partItems={part.items}
+                      linkedKits={linkedKits}
+                      onUpdateMainLine={updateMainLine}
+                      onAddExtra={(accessory, mode) =>
+                        onChange((p) => ({ ...p, items: addExtra(p.items, rowId, accessory, mode, p.category) }))
+                      }
+                      onApplyKit={onApplyKit}
+                      onRescaleKit={onRescaleKit}
+                      kitPrompts={kitPrompts}
+                      onOfferKits={onOfferKits}
+                      onDismissKitPrompt={onDismissKitPrompt}
+                    />
+                  )
+                })}
               <Button
                 ref={(el) => {
                   addButtons.current[group.group_no] = el
@@ -430,9 +467,50 @@ export function QuotationPartCard({
               <Field label="Freight (₹)">
                 <Input type="number" min="0" step="0.01" value={part.freight} onChange={(ev) => set('freight', ev.target.value)} />
               </Field>
-              <Field label="Security deposit (₹)">
-                <Input type="number" min="0" step="0.01" value={part.deposit} onChange={(ev) => set('deposit', ev.target.value)} />
-              </Field>
+              {part.category === 'Rental' ? (
+                <Field
+                  label="Security deposit (₹)"
+                  hint={
+                    part.depositOverridden
+                      ? undefined
+                      : depositPending(part)
+                        ? 'Qty × deposit per unit. Lines saved before the deposit master get theirs on save.'
+                        : 'Qty × deposit per unit (no GST). Type to override.'
+                  }
+                >
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={part.depositOverridden ? part.deposit : String(computed)}
+                    onChange={(ev) => onChange((p) => ({ ...p, deposit: ev.target.value, depositOverridden: true }))}
+                    aria-label="Security deposit"
+                  />
+                  {part.depositOverridden && (
+                    <span className="mt-1 flex items-center gap-2 text-xs">
+                      {Number(part.deposit || 0) !== computed && (
+                        <span
+                          className="rounded bg-amber-50 px-1.5 py-0.5 font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
+                          title={`Computed ${formatMoney(computed)} (qty × deposit per unit)`}
+                        >
+                          changed
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="text-slate-500 underline hover:text-slate-800"
+                        onClick={() => onChange((p) => ({ ...p, depositOverridden: false }))}
+                      >
+                        Use computed {formatMoney(computed)}
+                      </button>
+                    </span>
+                  )}
+                </Field>
+              ) : part.category !== 'Outright Sale' ? (
+                <Field label="Security deposit (₹)">
+                  <Input type="number" min="0" step="0.01" value={part.deposit} onChange={(ev) => set('deposit', ev.target.value)} />
+                </Field>
+              ) : null}
             </div>
             <label className="flex items-start gap-2 text-sm text-slate-700">
               <input
@@ -655,16 +733,19 @@ function ItemEditor({
   categories,
   canRemove,
   onChange,
+  onUpdate,
   onRemove,
   categoryRef,
   onNextRow,
   partItems,
-  index,
   linkedKits,
   onUpdateMainLine,
   onAddExtra,
   onApplyKit,
   onRescaleKit,
+  kitPrompts,
+  onOfferKits,
+  onDismissKitPrompt,
 }: {
   row: ItemRow
   sr: string
@@ -672,16 +753,20 @@ function ItemEditor({
   categories: ProductCategory[]
   canRemove: boolean
   onChange: (row: ItemRow) => void
+  /** Update this row from its latest state (for changes made after an await). */
+  onUpdate: (update: (row: ItemRow) => ItemRow) => void
   onRemove: () => void
   categoryRef: (el: HTMLInputElement | null) => void
   onNextRow: () => void
   partItems: ItemRow[]
-  index: number
   linkedKits: LinkedKit[]
   onUpdateMainLine: (linkKey: string, update: (row: ItemRow) => ItemRow) => void
   onAddExtra: (accessory: AccessoryBrief, mode: ExtraMode) => void
   onApplyKit?: (expansion: KitExpansion, linkKey: string) => void
   onRescaleKit?: (kit: LinkedKit, units: number) => void
+  kitPrompts?: KitPromptState
+  onOfferKits?: (linkKey: string) => void
+  onDismissKitPrompt?: (key: string) => void
 }) {
   const productRef = useRef<HTMLInputElement>(null)
   const qtyRef = useRef<HTMLInputElement>(null)
@@ -699,8 +784,6 @@ function ItemEditor({
   const [loaded, setLoaded] = useState<QuoteOptions | null>(null)
   const options = isMain && loaded?.product_id === row.product_id ? loaded : null
   const [optionsError, setOptionsError] = useState<ApiError | null>(null)
-  // Kits are offered after a product is picked or its quantity changes in this session.
-  const [offerKits, setOfferKits] = useState(false)
   useEffect(() => {
     if (!isMain) return
     let live = true
@@ -717,12 +800,8 @@ function ItemEditor({
   const rateBlank = row.rate.trim() === '' && !!(row.description.trim() || row.product_id)
 
   function applyKitHere(expansion: KitExpansion) {
-    let key = row.linkKey
-    if (!key) {
-      key = newLinkKey()
-      onChange({ ...row, linkKey: key })
-    }
-    onApplyKit?.(expansion, key)
+    // The prompt only shows for a line with a link key (lib/kitPrompts.ts).
+    if (row.linkKey) onApplyKit?.(expansion, row.linkKey)
   }
 
   function pickProduct(product: Product) {
@@ -730,7 +809,8 @@ function ItemEditor({
     const linkKey = newLinkKey()
     const next = { ...applyProduct(row, product, saleType), linkKey, inclusions: [], origin: null }
     onChange(next)
-    setOfferKits(true)
+    // Kits are offered after a product is picked or its quantity changes in this session.
+    onOfferKits?.(linkKey)
     loadQuoteOptions(product.product_id)
       .then((o) => onUpdateMainLine(linkKey, (r) => (r.product_id === product.product_id ? fillFromOptions(r, o) : r)))
       .catch((err) => setOptionsError(err as ApiError))
@@ -812,8 +892,15 @@ function ItemEditor({
           step="any"
           value={row.quantity}
           onChange={(ev) => {
-            onChange({ ...row, quantity: ev.target.value })
-            if (isMain) setOfferKits(true)
+            const quantity = ev.target.value
+            if (isMain) {
+              // A main line saved before 6c has no link key yet: give it one so its kits can follow it.
+              const linkKey = row.linkKey || newLinkKey()
+              onUpdate((r) => ({ ...r, quantity, linkKey: r.linkKey || linkKey }))
+              onOfferKits?.(row.linkKey || linkKey)
+            } else {
+              onUpdate((r) => ({ ...r, quantity }))
+            }
           }}
           onKeyDown={(ev) => tabFrom(ev, 'quantity')}
           aria-label="Quantity"
@@ -950,18 +1037,19 @@ function ItemEditor({
           <LineAccessories
             row={row}
             options={options}
-            extras={options ? extrasFor(options, partItems, index) : []}
+            extras={options ? extrasFor(options, partItems, row.rowId) : []}
             onChange={onChange}
             onAddExtra={onAddExtra}
           />
-          {onApplyKit && onRescaleKit && (
+          {onApplyKit && onRescaleKit && kitPrompts && onDismissKitPrompt && (
             <KitPrompts
               row={row}
               options={options}
-              offer={offerKits}
+              prompts={kitPrompts}
               linked={linked}
               onApply={applyKitHere}
               onRescale={onRescaleKit}
+              onDismiss={onDismissKitPrompt}
             />
           )}
         </>

@@ -44,3 +44,5 @@ class TermsPreviewIn(BaseModel):
     category: QuotationCategory
     payment_terms: str | None = Field(default=None, max_length=120)
     billing_terms: str | None = Field(default=None, max_length=120)
+    # 6d: validity clauses show the quotation's validity days.
+    validity_days: int | None = Field(default=None, ge=1, le=365)

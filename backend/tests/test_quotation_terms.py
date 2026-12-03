@@ -63,7 +63,8 @@ class MasterDB(FakeDB):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("category, expected", [
-    ("Outright Sale", ["Delivery within 4 weeks.", "Warranty 12 months."]),
+    # 6d: an Outright Sale part without a Payment choice ends with "Payment: Advance.".
+    ("Outright Sale", ["Delivery within 4 weeks.", "Warranty 12 months.", "Payment: Advance."]),
     ("Rental", ["WPC licence by customer.", "Rent is payable monthly."]),
     ("Airtime/Frequency", ["WPC licence by customer."]),
     ("CAMC", ["Visits once a quarter.", "Warranty 12 months."]),
@@ -73,7 +74,7 @@ def test_engine_matches_active_clauses_per_sale_type(category, expected):
     terms = engine.build_quotation_terms(MasterDB(), category)
     assert [t["text"] for t in terms] == expected
     assert [t["sequence"] for t in terms] == list(range(1, len(expected) + 1))
-    assert all(t["source"] == "master" for t in terms)
+    assert all(t["source"] == ("payment" if t["text"].startswith("Payment:") else "master") for t in terms)
 
 
 def test_engine_query_filters_active_and_sale_type():

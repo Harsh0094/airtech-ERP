@@ -12,6 +12,7 @@ import {
   type ExtraMode,
   type LinkedKit,
 } from '../../lib/accessoryForm'
+import { addPromptKey, kitPromptsFor, rescalePromptKey, type KitPromptState } from '../../lib/kitPrompts'
 import type { ItemRow } from '../../lib/quotationForm'
 
 const accessoryOption = (a: AccessoryBrief) => ({ value: a.product_id, label: `${a.name} · ${a.product_code}` })
@@ -149,35 +150,31 @@ export function LineAccessories({
 /**
  * Kit prompts of a main line: "Add <kit> (x<qty>)?" for kits not added yet, and
  * "Update <kit> quantities to x<n>?" when the line's quantity no longer matches.
+ * 6d: which prompts show (offered / dismissed) is form state keyed by the line's link key,
+ * so it never moves to another line when rows shift.
  */
 export function KitPrompts({
   row,
   options,
-  offer,
+  prompts,
   linked,
   onApply,
   onRescale,
+  onDismiss,
 }: {
   row: ItemRow
   options: QuoteOptions | null
-  /** True once a product was picked or the quantity changed in this session. */
-  offer: boolean
+  prompts: KitPromptState
   linked: LinkedKit[]
   onApply: (expansion: KitExpansion) => void
   onRescale: (kit: LinkedKit, units: number) => void
+  onDismiss: (key: string) => void
 }) {
-  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set())
   const [busy, setBusy] = useState('')
   const [error, setError] = useState<ApiError | null>(null)
   const [skipped, setSkipped] = useState<string[]>([])
-  const units = Number(row.quantity)
-  if (!(units > 0)) return null
-  const dismiss = (key: string) => setDismissed((d) => new Set(d).add(key))
-
-  const toAdd = offer
-    ? (options?.kits ?? []).filter((k) => !linked.some((l) => l.kitId === k.kit_id) && !dismissed.has(`add:${k.kit_id}`))
-    : []
-  const toRescale = linked.filter((l) => l.units !== units && !dismissed.has(`rescale:${l.kitId}:${units}`))
+  const { units, toAdd: addIds, toRescale } = kitPromptsFor(prompts, row.linkKey, row.quantity, options?.kits, linked)
+  const toAdd = (options?.kits ?? []).filter((k) => addIds.includes(k.kit_id))
   if (!toAdd.length && !toRescale.length && !error && !skipped.length) return null
 
   async function add(kitId: string) {
@@ -214,7 +211,7 @@ export function KitPrompts({
           <Button size="sm" onClick={() => void add(k.kit_id)} loading={busy === k.kit_id}>
             Yes
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => dismiss(`add:${k.kit_id}`)}>
+          <Button size="sm" variant="secondary" onClick={() => onDismiss(addPromptKey(row.linkKey, k.kit_id))}>
             No
           </Button>
         </div>
@@ -228,7 +225,7 @@ export function KitPrompts({
           <Button size="sm" onClick={() => onRescale(l, units)}>
             Yes
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => dismiss(`rescale:${l.kitId}:${units}`)}>
+          <Button size="sm" variant="secondary" onClick={() => onDismiss(rescalePromptKey(row.linkKey, l.kitId, units))}>
             No
           </Button>
         </div>

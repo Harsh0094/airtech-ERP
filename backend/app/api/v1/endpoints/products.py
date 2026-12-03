@@ -7,6 +7,7 @@ from app.modules.auth.dependencies import require_roles
 from app.modules.products import service
 from app.modules.products.schemas import (
     CategoryResponse,
+    CategoryUpdate,
     ImportResult,
     ProductCreate,
     ProductPage,
@@ -43,6 +44,20 @@ def list_products(
 @router.get("/categories", response_model=list[CategoryResponse])
 def list_categories(db: Session = Depends(get_db), user: dict = Depends(require_roles(*PICKERS))):
     return service.list_categories(db)
+
+
+@router.patch("/categories/{category_id}", response_model=CategoryResponse)
+def update_category(category_id: str, payload: CategoryUpdate, db: Session = Depends(get_db),
+                    user: dict = Depends(require_roles(*MANAGERS))):
+    """6d: a category's security deposit per unit (Rental parts). Audited."""
+    return service.update_category(db, category_id, payload.model_dump(), user)
+
+
+@router.get("/categories/{category_id}/history")
+def category_history(category_id: str, db: Session = Depends(get_db),
+                     user: dict = Depends(require_roles(*MANAGERS))):
+    """6d: the audit trail of a category's deposit changes."""
+    return service.category_history(db, category_id)
 
 
 @router.get("/search", response_model=list[ProductResponse])

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { LOST_REASONS, SENT_CHANNELS, type CustomerOutcome, type LostReason, type SentChannel } from '../../api/constants'
 import { quotationsApi } from '../../api/quotations'
@@ -342,7 +342,7 @@ export function QuotationDetailPage() {
   )
 }
 
-function TotalRow({ label, value }: { label: string; value: number | string }) {
+function TotalRow({ label, value }: { label: ReactNode; value: number | string }) {
   return (
     <div className="flex justify-between text-slate-600">
       <dt>{label}</dt>
@@ -923,7 +923,26 @@ function PartView({ part: p, multi, taxType }: { part: QuotationPart; multi: boo
         <dl className="ml-auto w-80 space-y-1 px-5 py-4 text-sm">
           <TotalRow label="Subtotal" value={p.subtotal} />
           {Number(p.freight) > 0 && <TotalRow label="Freight" value={p.freight} />}
-          {Number(p.security_deposit) > 0 && <TotalRow label="Security deposit" value={p.security_deposit} />}
+          {Number(p.security_deposit) > 0 && (
+            <TotalRow
+              label={
+                p.deposit_changed ? (
+                  <>
+                    Security deposit{' '}
+                    <span
+                      className="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
+                      title={`Computed ${formatMoney(p.deposit_computed ?? 0)} (qty × deposit per unit)`}
+                    >
+                      changed
+                    </span>
+                  </>
+                ) : (
+                  'Security deposit'
+                )
+              }
+              value={p.security_deposit}
+            />
+          )}
           <TotalRow label={`Total Basic Amount${of}`} value={p.total_basic_amount} />
           <TotalRow label={`${taxType} @ ${p.tax_percent}%${p.show_tax ? '' : ' (not printed)'}`} value={p.tax_amount} />
           <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">

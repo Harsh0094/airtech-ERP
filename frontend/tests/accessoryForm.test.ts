@@ -18,7 +18,16 @@ import {
   slotOptions,
   swapSlot,
 } from '../src/lib/accessoryForm.ts'
-import { emptyItem, emptyPart, itemsPayload, valuesFromQuotation, type ItemRow } from '../src/lib/quotationForm.ts'
+import { dismissPrompt, emptyKitPrompts, kitPromptsFor, offerKits, addPromptKey } from '../src/lib/kitPrompts.ts'
+import {
+  emptyItem,
+  emptyPart,
+  itemsPayload,
+  updateRowById,
+  valuesFromQuotation,
+  type ItemRow,
+  type PartValues,
+} from '../src/lib/quotationForm.ts'
 
 const acc = (id: string, name: string, type: string, extra: Partial<AccessoryBrief> = {}): AccessoryBrief => ({
   product_id: id,
@@ -126,9 +135,9 @@ test('swaps offer only active compatible options; swapping or removing marks the
 test('an extra is either a priced line under the radio or an Included inclusion', () => {
   const main = fillFromOptions(radio(), OPTIONS)
   const items = [main, { ...emptyItem(), description: 'Base Station', product_id: 'BS', rate: '5000' }]
-  assert.deepEqual(extrasFor(OPTIONS, items, 0).map((a) => a.product_id), ['P2', 'P5'])
+  assert.deepEqual(extrasFor(OPTIONS, items, main.rowId).map((a) => a.product_id), ['P2', 'P5'])
 
-  const charged = addExtra(items, 0, EARPIECE, 'charged', 'Rental')
+  const charged = addExtra(items, main.rowId, EARPIECE, 'charged', 'Rental')
   assert.equal(charged.length, 3)
   const line = charged[1]
   assert.equal(line.description, 'Earpiece EMC-12')
@@ -138,10 +147,11 @@ test('an extra is either a priced line under the radio or an Included inclusion'
   assert.equal(line.linkKey, main.linkKey)
   assert.equal(line.origin?.source, 'extra')
   assert.deepEqual(lineChanges(line), [])
+  assert.notEqual(line.rowId, main.rowId) // 6d: a new row has its own id
   assert.equal(charged[2].description, 'Base Station')
-  assert.deepEqual(extrasFor(OPTIONS, charged, 0).map((a) => a.product_id), ['P2'])
+  assert.deepEqual(extrasFor(OPTIONS, charged, main.rowId).map((a) => a.product_id), ['P2'])
 
-  const included = addExtra(items, 0, EARPIECE, 'included', 'Rental')
+  const included = addExtra(items, main.rowId, EARPIECE, 'included', 'Rental')
   assert.equal(included.length, 2)
   assert.deepEqual(included[0].inclusions.at(-1), {
     slot_type: 'Earpiece/Headset',
@@ -155,7 +165,7 @@ test('an extra is either a priced line under the radio or an Included inclusion'
   })
   assert.deepEqual(lineChanges(included[0]), ['inclusions'])
   // A missing master price stays blank.
-  assert.equal(addExtra(items, 0, BATTERY_IS, 'charged', 'Outright Sale')[1].rate, '')
+  assert.equal(addExtra(items, main.rowId, BATTERY_IS, 'charged', 'Outright Sale')[1].rate, '')
 })
 
 const kitLine = (id: string, description: string, qty: number, rate: number | null, unit = 'Nos') => ({
@@ -303,4 +313,126 @@ test('a saved line keeps its snapshot, link key and blank rate when opened for e
   assert.equal(row.linkKey, main.linkKey)
   assert.deepEqual(row.inclusions, main.inclusions)
   assert.deepEqual(lineChanges(row), ['rate'])
+})
+
+// ---- 6d: quantities and kit prompts follow the line, never its position ------------------
+
+const main = (description: string, productId: string, linkKey: string): ItemRow => ({
+  ...emptyItem(),
+  description,
+  product_id: productId,
+  product_code: productId,
+  rate: '1000',
+  duration: '12',
+  linkKey,
+})
+
+/** The saved quotation the backend returns for these parts (positions across the quotation). */
+function savedFrom(parts: PartValues[]) {
+  let position = 0
+  return {
+    quotation_id: 'q',
+    subject: 'Orion',
+    category: parts[0].category,
+    items: [],
+    terms: [],
+    scope_clauses: [],
+    parts: parts.map((p, n) => ({
+      part_id: `p${n}`,
+      position: n + 1,
+      letter: 'ABC'[n],
+      category: p.category,
+      title: p.title,
+      show_tax: true,
+      note: null,
+      groups: [],
+      terms: [],
+      scope_clauses: [],
+      items: itemsPayload(p.items).map((i) => ({
+        ...i,
+        item_id: `i${position}`,
+        quotation_id: 'q',
+        quantity: Number(i.quantity),
+        duration: Number(i.duration),
+        line_total: 0,
+        position: ++position,
+      })),
+    })),
+  } as never
+}
+
+const qty = (parts: PartValues[], description: string) =>
+  parts.flatMap((p) => p.items).filter((r) => r.description === description).map((r) => r.quantity)
+
+test('6d: Amp x2 -> kit -> Base x1 -> kit keeps each quantity on its own line through save and reload', () => {
+  // As in the 10-10-2026 formats: the Outright part holds Amp and Base, with a blank row between.
+  const amp = main('Amplifier BDA', 'AMP', 'LA')
+  const blank = emptyItem()
+  const base = main('Base Station NX-3720', 'BS', 'LB')
+  let parts: PartValues[] = [
+    { ...emptyPart('Rental'), items: [main('Walkie-talkie', 'HS', 'LH')] },
+    { ...emptyPart('Outright Sale'), items: [amp, blank, base] },
+  ]
+  const baseIndexBefore = parts[1].items.findIndex((r) => r.rowId === base.rowId)
+
+  const edit = (rowId: string, quantity: string) => {
+    parts = parts.map((p) => ({ ...p, items: updateRowById(p.items, rowId, (r) => ({ ...r, quantity })) }))
+  }
+  edit(amp.rowId, '2')
+  parts = applyKit(parts, { ...AMP_KIT, units: 2 }, 'LA')
+  // The kit dropped the blank row: Base moved up, so its old index now holds another row.
+  assert.notEqual(parts[1].items[baseIndexBefore]?.rowId, base.rowId)
+
+  edit(base.rowId, '1')
+  const BS_KIT: KitExpansion = {
+    ...AMP_KIT,
+    kit_id: 'KIT-BS',
+    kit_name: 'Base Station installation kit',
+    units: 1,
+    lines: [kitLine('B1', 'Antenna for Base Station', 1, 4200)].map((l) => ({ ...l, origin: { ...l.origin, kit_id: 'KIT-BS' } })),
+  }
+  parts = applyKit(parts, BS_KIT, 'LB')
+
+  assert.deepEqual(qty(parts, 'Amplifier BDA'), ['2'])
+  assert.deepEqual(qty(parts, 'Base Station NX-3720'), ['1'])
+  assert.deepEqual(qty(parts, 'Antenna for Amplifier'), ['10'])
+  assert.deepEqual(qty(parts, 'Antenna for Base Station'), ['1'])
+
+  const reloaded = valuesFromQuotation(savedFrom(parts)).parts
+  assert.deepEqual(qty(reloaded, 'Amplifier BDA'), ['2'])
+  assert.deepEqual(qty(reloaded, 'Base Station NX-3720'), ['1'])
+  assert.deepEqual(qty(reloaded, 'Antenna for Amplifier'), ['10'])
+  assert.deepEqual(qty(reloaded, 'Antenna for Base Station'), ['1'])
+  // Every reloaded row has its own id; link keys survive the round trip.
+  const rows = reloaded.flatMap((p) => p.items)
+  assert.equal(new Set(rows.map((r) => r.rowId)).size, rows.length)
+  assert.deepEqual(linkedKits(reloaded).map((k) => [k.linkKey, k.kitId]), [
+    ['LA', 'KIT-AMP'],
+    ['LB', 'KIT-BS'],
+  ])
+})
+
+test('6d: a dismissed kit prompt stays with its line and never hides the prompt of another line', () => {
+  const kits = [{ kit_id: 'KIT-AMP' }, { kit_id: 'KIT-BS' }]
+  let state = emptyKitPrompts()
+  // Nothing is offered until the product is picked or the quantity changes.
+  assert.deepEqual(kitPromptsFor(state, 'LA', '2', kits, []).toAdd, [])
+  state = offerKits(offerKits(state, 'LA'), 'LB')
+  assert.deepEqual(kitPromptsFor(state, 'LA', '2', kits, []).toAdd, ['KIT-AMP', 'KIT-BS'])
+
+  state = dismissPrompt(state, addPromptKey('LA', 'KIT-AMP'))
+  assert.deepEqual(kitPromptsFor(state, 'LA', '2', kits, []).toAdd, ['KIT-BS'])
+  // The same kit on another line (another link key) is still offered.
+  assert.deepEqual(kitPromptsFor(state, 'LB', '1', kits, []).toAdd, ['KIT-AMP', 'KIT-BS'])
+
+  // A linked kit whose units no longer match asks to rescale; dismissing is per line and units.
+  const linked = [{ linkKey: 'LA', kitId: 'KIT-AMP', kitName: 'Amp kit', units: 2 }]
+  assert.deepEqual(kitPromptsFor(state, 'LA', '3', kits, linked).toRescale.map((l) => l.kitId), ['KIT-AMP'])
+  assert.deepEqual(kitPromptsFor(state, 'LB', '3', kits, linked).toRescale, [])
+  state = dismissPrompt(state, 'rescale:LA:KIT-AMP:3')
+  assert.deepEqual(kitPromptsFor(state, 'LA', '3', kits, linked).toRescale, [])
+  assert.deepEqual(kitPromptsFor(state, 'LA', '4', kits, linked).toRescale.map((l) => l.kitId), ['KIT-AMP'])
+  // No link key or no quantity: no prompts.
+  assert.deepEqual(kitPromptsFor(state, '', '2', kits, []).toAdd, [])
+  assert.deepEqual(kitPromptsFor(state, 'LB', '0', kits, []).toAdd, [])
 })

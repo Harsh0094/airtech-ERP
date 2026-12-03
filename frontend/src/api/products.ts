@@ -23,6 +23,9 @@ export interface ProductFilters {
 export const productsApi = {
   list: (filters: ProductFilters = {}) => apiFetch<ProductPage>('/products', { query: { ...filters } }),
   categories: () => apiFetch<ProductCategory[]>('/products/categories'),
+  /** 6d: Store Manager / Admin set a category's security deposit per unit (audited). */
+  updateCategory: (id: string, body: { deposit_per_unit: number }) =>
+    apiFetch<ProductCategory>(`/products/categories/${id}`, { method: 'PATCH', body }),
   /** Quotation picker search (Phase 2): active products, prefix matches first. */
   search: (q: string, categoryId?: string, limit = 10) =>
     apiFetch<Product[]>('/products/search', { query: { q: q.trim() || undefined, category_id: categoryId || undefined, limit } }),

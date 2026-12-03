@@ -26,6 +26,8 @@ class ProductCreate(BaseModel):
     # DD-014: HSN (goods) / SAC (services) codes, printed under the quotation line.
     hsn_code: str | None = Field(default=None, max_length=20)
     sac_code: str | None = Field(default=None, max_length=20)
+    # 6d: security deposit per unit on Rental parts. Blank = the category's value.
+    deposit_per_unit: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
 
 
 class ProductUpdate(BaseModel):
@@ -43,6 +45,7 @@ class ProductUpdate(BaseModel):
     gst_rate: Decimal | None = Field(default=None, ge=0, le=28)
     hsn_code: str | None = Field(default=None, max_length=20)
     sac_code: str | None = Field(default=None, max_length=20)
+    deposit_per_unit: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
 
 
 class ProductResponse(BaseModel):
@@ -65,6 +68,11 @@ class ProductResponse(BaseModel):
     accessory_type: str | None = None
     inclusion_label: str | None = None
     catalogue_ref: str | None = None
+    # 6d: the product's own deposit per unit (None = category value), the category value
+    # and the effective one used on Rental parts.
+    deposit_per_unit: float | None = None
+    category_deposit_per_unit: float | None = None
+    deposit_amount: float = 0
     active: bool
     sale_price_missing: bool
     rental_price_missing: bool
@@ -83,6 +91,13 @@ class CategoryResponse(BaseModel):
     category_id: str
     name: str
     active: bool
+    # 6d: security deposit per unit on Rental parts.
+    deposit_per_unit: float = 0
+
+
+class CategoryUpdate(BaseModel):
+    """6d: Store Manager / Admin set a category's security deposit per unit."""
+    deposit_per_unit: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
 
 
 class ImportRowResult(BaseModel):
