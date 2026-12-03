@@ -9,6 +9,38 @@ from app.modules.enquiries.schemas import LostReason
 QuotationCategory = Literal["Outright Sale", "Airtime/Frequency", "Rental", "CAMC", "NAMC"]
 QuotationStatus = Literal["Draft", "Pending Approval", "Sent", "Under Negotiation", "Won", "Lost", "Expired", "Superseded", "Cancelled"]
 
+InclusionSource = Literal["default", "swapped", "extra"]
+LineSource = Literal["standard", "kit", "extra"]
+
+
+class InclusionIn(BaseModel):
+    """DD-015 (6c): one accessory included in a radio line ("along with ..."). A snapshot:
+    the master is never read again for it."""
+    slot_type: str | None = Field(default=None, max_length=40)
+    label: str | None = Field(default=None, max_length=100)
+    inclusion_label: str | None = Field(default=None, max_length=100)
+    product_id: UUID | None = None
+    product_code: str | None = Field(default=None, max_length=120)
+    name: str | None = Field(default=None, max_length=300)
+    qty: Decimal = Field(default=Decimal("1"), gt=0)
+    source: InclusionSource = "default"
+
+
+class LineOrigin(BaseModel):
+    """DD-015 (6c): where a line came from and its default values, for the "changed" tag.
+    `default` is the snapshot taken when the line was filled (description, quantity, unit,
+    rate, hsn_code, sac_code, remark, inclusions)."""
+    source: LineSource
+    kit_id: str | None = Field(default=None, max_length=64)
+    kit_item_id: str | None = Field(default=None, max_length=64)
+    link_key: str | None = Field(default=None, max_length=64)
+    # Kit lines: the main-line units the quantities were expanded for, and the kit's name,
+    # so the form can offer "Update <kit> quantities to x<n>?".
+    units: Decimal | None = Field(default=None, gt=0)
+    kit_name: str | None = Field(default=None, max_length=200)
+    default: dict = Field(default_factory=dict)
+
+
 class QuotationItemIn(BaseModel):
     description: str = Field(min_length=1, max_length=2000)
     # Optional link to the product master (Phase 2). Free-text lines leave it empty.
@@ -16,7 +48,9 @@ class QuotationItemIn(BaseModel):
     product_code: str | None = Field(default=None, max_length=120)
     quantity: Decimal = Field(gt=0)
     unit: str = Field(default="Nos", max_length=60)
-    rate: Decimal = Field(ge=0)
+    # DD-015 (6c): a Draft line may keep a blank rate (a missing master price is never
+    # auto-filled). It counts as 0 in totals and blocks Submit for approval.
+    rate: Decimal | None = Field(default=None, ge=0)
     rate_unit: str | None = Field(default=None, max_length=100)
     duration: Decimal = Field(default=Decimal("1"), gt=0)
     payment_terms: str | None = None
@@ -30,8 +64,13 @@ class QuotationItemIn(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
     locations_title: str | None = Field(default=None, max_length=200)
     locations: list[str] = Field(default_factory=list, max_length=50)
+    # DD-015 (6c): included accessories, the origin snapshot and the key that ties kit and
+    # extra lines to their main line across replace-all saves.
+    inclusions: list[InclusionIn] = Field(default_factory=list, max_length=30)
+    origin: LineOrigin | None = None
+    link_key: str | None = Field(default=None, max_length=64)
 
-    @field_validator("hsn_code", "sac_code", "remark", "locations_title")
+    @field_validator("hsn_code", "sac_code", "remark", "locations_title", "link_key")
     @classmethod
     def _blank_is_none(cls, value):
         value = (value or "").strip()

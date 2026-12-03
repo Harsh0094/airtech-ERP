@@ -174,3 +174,99 @@ def test_catalogue_seed_runs_against_the_real_schema(e2e_client, e2e_database_ur
         db.rollback()
         db.close()
         engine.dispose()
+
+
+def test_quotation_with_standard_set_kit_and_blank_rate(e2e_client, e2e_database_url):
+    """Phase 6c (DD-015): a radio line with its standard set, the Format C amplifier kit in an
+    Outright part, the compatibility check, the "changed" tag, and a blank rate that blocks
+    Submit for approval until it is filled (migration 022)."""
+    client, run = e2e_client, uuid4().hex[:6].upper()
+    users = _setup_users(client, e2e_database_url, run.lower())
+    manager, sales = users["manager"]["headers"], users["sales"]["headers"]
+    store_manager = users["store_manager"]["headers"]
+
+    categories = {c["name"]: c["category_id"] for c in _ok(client.get(f"{API}/products/categories", headers=sales))}
+    model = _ok(client.post(f"{API}/products", headers=store_manager, json={
+        "category_id": categories["Handset"], "brand": "Kenwood", "model_number": f"NX{run}",
+        "name": f"Kenwood NX{run}", "rental_price": 900}), 201)
+    battery = _ok(client.post(f"{API}/accessories", headers=store_manager, json={
+        "code": f"QB{run}", "name": "Battery KNB-45L", "accessory_type": "Battery",
+        "inclusion_label": "Li-on Battery"}), 201)
+    foreign = _ok(client.post(f"{API}/accessories", headers=store_manager, json={
+        "code": f"QF{run}", "name": "Foreign battery", "accessory_type": "Battery"}), 201)
+    clip = _ok(client.post(f"{API}/accessories", headers=store_manager, json={
+        "code": f"QC{run}", "name": "Belt clip", "accessory_type": "Belt Clip", "inclusion_label": "Belt Clip"}), 201)
+    mid = model["product_id"]
+    _ok(client.put(f"{API}/products/{mid}/compatibility", headers=store_manager,
+                   json={"accessory_ids": [battery["product_id"], clip["product_id"]]}))
+    _ok(client.put(f"{API}/products/{mid}/standard-set", headers=store_manager, json={"slots": [
+        {"slot_type": "Battery", "label": "Li-on Battery", "default_accessory_id": battery["product_id"]},
+        {"slot_type": "Belt Clip", "label": "Belt Clip", "default_accessory_id": clip["product_id"]}]}))
+    options = _ok(client.get(f"{API}/products/{mid}/quote-options", headers=sales))
+
+    def inclusion(slot, source="default", accessory=None):
+        a = accessory or slot["default"]
+        return {"slot_type": slot["slot_type"], "label": slot["label"], "inclusion_label": a["inclusion_label"],
+                "product_id": a["product_id"], "product_code": a["product_code"], "name": a["name"], "qty": 1,
+                "source": source}
+
+    inclusions = [inclusion(s) for s in options["slots"]]
+    radio = {"description": "Rental Charges for Walkie-talkie", "product_id": mid, "quantity": 2, "rate": 900,
+             "duration": 12, "link_key": "L1", "inclusions": inclusions,
+             "origin": {"source": "standard", "link_key": "L1", "default": {
+                 "description": "Rental Charges for Walkie-talkie", "unit": "Nos", "rate": 900,
+                 "inclusions": inclusions}}}
+    kit = _ok(client.post(f"{API}/kits/{AMP_KIT}/expand", headers=sales, json={"units": 2, "link_key": "L1"}))
+    kit_lines = [{**line, "link_key": "L1", "origin": {**line["origin"], "units": 2, "kit_name": kit["kit_name"]}}
+                 for line in kit["lines"]]
+    kit_lines[5] = {**kit_lines[5], "rate": None}  # installation rate left blank
+
+    enquiry_id = _ok(client.post(f"{API}/enquiries/", headers=manager, json={
+        "customer_name": "Zen Atlantis", "company_name": "Zen Atlantis", "phone": "+91 98200 22222",
+        "enquiry_type": "New Client", "enquiry_category": "Rental",
+        "requirement": "Walkie-talkie and Amplifier"}), 201)["enquiry_id"]
+    _ok(client.patch(f"{API}/enquiries/{enquiry_id}/assign", headers=manager,
+                     json={"assigned_to_user_id": users["sales"]["id"]}))
+    parts = [{"category": "Outright Sale", "title": kit["part_title"],
+              "groups": [{"group_no": 1, "title": kit["kit_name"]}], "items": kit_lines},
+             {"category": "Rental", "title": "Rental offer", "items": [radio]}]
+
+    # An accessory that is not compatible with the model is refused.
+    bad_radio = {**radio, "inclusions": [inclusion(options["slots"][0], "swapped", foreign)]}
+    bad = client.post(f"{API}/quotations/", headers=sales, json={
+        "enquiry_id": enquiry_id, "subject": "Radios", "parts": [parts[0], {**parts[1], "items": [bad_radio]}]})
+    assert bad.status_code == 422 and "Foreign battery is not compatible" in bad.json()["detail"]
+
+    q = _ok(client.post(f"{API}/quotations/", headers=sales, json={
+        "enquiry_id": enquiry_id, "subject": "Radios", "parts": parts}), 201)
+    qid = q["quotation_id"]
+    a, b = q["parts"]
+    assert [i["quantity"] for i in a["items"]] == [10, 300, 20, 8, 2, 2] or \
+        [float(i["quantity"]) for i in a["items"]] == [10, 300, 20, 8, 2, 2]
+    assert a["items"][5]["rate"] is None and float(a["items"][5]["line_total"]) == 0
+    assert float(a["subtotal"]) == 42000 + 118500 + 8500 + 3400 + 7000
+    assert [i["changed"] for i in a["items"]] == [False, False, False, False, False, True]
+    assert a["items"][5]["changed_fields"] == ["rate"] and a["items"][0]["link_key"] == "L1"
+    [line] = b["items"]
+    assert line["inclusions_text"] == "along with Li-on Battery, Belt Clip" and line["changed"] is False
+    assert line["origin"]["source"] == "standard"
+
+    # A blank rate blocks Submit for approval and names the line.
+    refused = client.post(f"{API}/quotations/{qid}/status", headers=sales, json={"status": "Pending Approval"})
+    assert refused.status_code == 422 and refused.json()["detail"].startswith("Rate is blank on Part A 06.")
+
+    # The clip is deactivated: the saved draft keeps it, and a swap records the change.
+    _ok(client.post(f"{API}/accessories/{clip['product_id']}/deactivate", headers=store_manager))
+    kit_lines[5] = {**kit_lines[5], "rate": 10000}
+    swapped = {**radio, "inclusions": [inclusions[1]]}  # battery removed, clip kept
+    edited = _ok(client.patch(f"{API}/quotations/{qid}", headers=sales, json={"parts": [
+        {**parts[0], "part_id": a["part_id"], "items": kit_lines},
+        {**parts[1], "part_id": b["part_id"], "items": [swapped]}]}))
+    [line] = edited["parts"][1]["items"]
+    assert line["changed_fields"] == ["inclusions"] and line["inclusions_text"] == "along with Belt Clip"
+    assert edited["parts"][0]["items"][5]["changed"] is False
+    history = _ok(client.get(f"{API}/quotations/{qid}/history", headers=sales))
+    assert any("part_B.items" in (h.get("note") or "") for h in history)
+
+    submitted = _ok(client.post(f"{API}/quotations/{qid}/status", headers=sales, json={"status": "Pending Approval"}))
+    assert submitted["status"] == "Pending Approval"

@@ -283,30 +283,38 @@ function StandardSetPanel({
               <div key={r.key} className="grid grid-cols-12 items-center gap-2 rounded-md bg-slate-50 p-2">
                 <span className="col-span-12 text-xs font-medium text-slate-500 sm:col-span-1">{i + 1}.</span>
                 <Select
-                  className="col-span-6 sm:col-span-3"
+                  className="col-span-12 sm:col-span-3"
                   value={r.slot_type}
                   onChange={(e) => change(i, { slot_type: e.target.value as AccessoryType })}
                   options={ACCESSORY_TYPES}
                   aria-label={`Slot ${i + 1} type`}
                 />
+                {/* Phase 6c polish: wide enough for labels such as "Leather Carrying Case". */}
                 <Input
-                  className="col-span-6 sm:col-span-3"
+                  className="col-span-12 min-w-0 sm:col-span-6"
                   value={r.label}
                   onChange={(e) => change(i, { label: e.target.value })}
                   maxLength={100}
-                  placeholder="Label"
+                  placeholder="Label, e.g. Leather Carrying Case"
+                  title={r.label}
                   aria-label={`Slot ${i + 1} label`}
                 />
-                <Input
-                  className="col-span-3 sm:col-span-1"
-                  type="number"
-                  min={0}
-                  step="1"
-                  value={r.qty}
-                  onChange={(e) => change(i, { qty: e.target.value })}
-                  aria-label={`Slot ${i + 1} qty`}
-                />
-                <div className="col-span-9 flex justify-end gap-1 sm:col-span-4">
+                <label className="col-span-12 flex items-center gap-1 text-xs text-slate-500 sm:col-span-2">
+                  Qty
+                  <span className="block w-20 shrink-0">
+                    <Input
+                      className="px-2 text-right tabular-nums"
+                      type="number"
+                      min={1}
+                      step="1"
+                      value={r.qty}
+                      placeholder="1"
+                      onChange={(e) => change(i, { qty: e.target.value })}
+                      aria-label={`Slot ${i + 1} qty`}
+                    />
+                  </span>
+                </label>
+                <div className="col-span-12 flex justify-end gap-1 sm:col-span-3 sm:col-start-10 sm:row-start-2">
                   <Button size="sm" variant="ghost" onClick={() => update(moveItem(rows, i, -1))} disabled={i === 0} aria-label="Move up">
                     ↑
                   </Button>
@@ -324,7 +332,7 @@ function StandardSetPanel({
                   </Button>
                 </div>
                 <Select
-                  className="col-span-12 sm:col-span-11 sm:col-start-2"
+                  className="col-span-12 sm:col-span-8 sm:col-start-2 sm:row-start-2"
                   value={r.default_accessory_id}
                   onChange={(e) => change(i, { default_accessory_id: e.target.value })}
                   placeholder={candidates.length ? 'No default (Sales picks)' : `No ${r.slot_type} available`}

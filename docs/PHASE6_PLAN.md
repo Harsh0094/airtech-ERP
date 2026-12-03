@@ -7,7 +7,7 @@
 | 6a: Indian amounts, multi-part intro, preset notes, sender | **Done** | `d466453`, `f3ec64d` (sender rule change) |
 | 6b-1: data, migration 021, seed, master API | **Done** | `3b049ce` |
 | 6b-2: master screens | **Done**, checked in the browser by the owner on 2026-12-03 (Sales sees no master menus) | `4f49601` |
-| 6c: quotation form automation | **Next.** Not started. | none |
+| 6c: quotation form automation | **Done**, waiting for the owner's check. Includes migration 022 (blank rate) and the 3 polish items | see `git log` ("phase 6c") |
 | 6d: templates | Later, out of Phase 6 scope | none |
 
 The owner applied migration 021 and ran `scripts/seed_accessories.py` on the real database. The result: 264 accessories, 324 compatibility links, 48 standard sets, 281 slot defaults, 12 accessories of type Other (mounting brackets) and 7 empty slots. These match the e2e trial run.
@@ -168,7 +168,9 @@ All screens use `canManageProducts`. They sit in the "Master data" nav section o
 
 ---
 
-## 6c — Quotation form automation (commit 4) — NEXT
+## 6c — Quotation form automation (commit 4) — DONE (waiting for the owner's check)
+
+**Agreed at the start of 6c (2026-12-03).** `quotation_items.rate` was NOT NULL, so a blank rate could not be saved. The owner chose a nullable rate: migration `022_quotation_item_blank_rate.sql`, which the owner applies. A blank rate counts as 0, prints empty and blocks Submit for approval (DD-015 rule 18). Kit lines also store `origin.units` and `origin.kit_name`, so the form can offer the quantity update.
 Also includes the 3 polish items listed under Status → Polish items.
 
 ### Backend (`app/modules/quotations/`)

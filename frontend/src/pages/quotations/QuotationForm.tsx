@@ -4,8 +4,9 @@ import { TAX_TYPES, UNITS, type QuotationCategory, type TaxType } from '../../ap
 import { productsApi } from '../../api/products'
 import { quotationsApi } from '../../api/quotations'
 import { quotationTermsApi } from '../../api/quotationTerms'
-import type { AttendeeOption } from '../../api/types'
+import type { AttendeeOption, KitExpansion } from '../../api/types'
 import { Button, Card, ErrorBanner, Field, Input, Select, Textarea } from '../../components/ui'
+import { applyKit, blankRateLines, linkedKits, rescaleKit, type LinkedKit } from '../../lib/accessoryForm'
 import { blocksEnterSubmit } from '../../lib/formKeys'
 import { formatMoney } from '../../lib/format'
 import {
@@ -73,6 +74,14 @@ export function QuotationForm({
     setV((current) => ({ ...current, parts: [...current.parts, emptyPart(newPart.category, newPart.title.trim())] }))
     setNewPart({ category: '', title: '' })
   }
+
+  // ---- Kits (DD-015, 6c) ---------------------------------------------------------------
+  const kits = linkedKits(v.parts)
+  const addKit = (expansion: KitExpansion, linkKey: string) =>
+    setV((current) => ({ ...current, parts: applyKit(current.parts, expansion, linkKey) }))
+  const rescale = (kit: LinkedKit, units: number) =>
+    setV((current) => ({ ...current, parts: rescaleKit(current.parts, kit.linkKey, kit.kitId, units) }))
+  const blankRates = blankRateLines(v.parts)
 
   const multi = v.parts.length > 1
   const partTotals = v.parts.map((p) =>
@@ -221,6 +230,9 @@ export function QuotationForm({
           onChange={updatePart(part.key)}
           onMove={(delta) => movePart(i, delta)}
           onRemove={() => removePart(part.key)}
+          linkedKits={kits}
+          onApplyKit={addKit}
+          onRescaleKit={rescale}
         />
       ))}
 
@@ -272,6 +284,12 @@ export function QuotationForm({
         </Card>
       )}
 
+      {blankRates.length > 0 && (
+        <p role="status" className="rounded-md border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-800">
+          Rate is blank on {blankRates.join(', ')}. You can save the draft, but Submit for approval stays blocked until
+          every rate is entered.
+        </p>
+      )}
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onCancel}>
           Cancel

@@ -9,6 +9,7 @@ from pathlib import Path
 from app.modules.quotations.service import get_quotation as _get_quote, resolved_sender
 from app.modules.quotations.letter import clean_requirement, paragraphs
 from app.modules.quotations import scope as scope_of_work
+from app.modules.quotations import parts as quotation_parts
 import html
 from markupsafe import Markup
 from app.db.session import SessionLocal
@@ -110,7 +111,14 @@ def prepare_parts(q):
     """The parts of a fetched quotation (service.get_quotation) ready for the template."""
     out = []
     for n, part in enumerate(q.get('parts') or [], 1):
-        items = _prepare_items(list(part.get('items') or []))
+        raw = list(part.get('items') or [])
+        # DD-015 (6c): "<description>, along with Li-on Battery, ..." from the line's snapshot.
+        items = _prepare_items([{**i, 'description': quotation_parts.described(i)} for i in raw])
+        for item, source in zip(items, raw):
+            if source.get('rate') in (None, ''):
+                # A blank rate (Draft only) prints empty cells, never 0.00.
+                item['rate'] = ''
+                item['line_total'] = ''
         spans = remark_spans(items)
         for item, span in zip(items, spans):
             item['qty_display'] = quantity_display(item.get('quantity'), item.get('unit'))

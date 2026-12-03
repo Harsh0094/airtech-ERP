@@ -23,8 +23,11 @@ export const isEditable = (q: Pick<Quotation, 'status' | 'is_latest_revision'>) 
 /** DD-014: SOR lines from the won quotation: every part's items, labelled with their part when there are several. */
 export function sorItemsFromQuotation(quotation: Pick<Quotation, 'items' | 'parts'>): SorItemIn[] {
   const parts = quotation.parts ?? []
-  if (parts.length <= 1) return quotation.items.map((i) => ({ ...i, part: null }))
+  // DD-015 (6c): a blank rate only exists on a Draft; it is 0 here, as in the totals.
+  if (parts.length <= 1) return quotation.items.map((i) => ({ ...i, rate: i.rate ?? 0, part: null }))
   return parts.flatMap((p) =>
-    [...p.items].sort((a, b) => a.position - b.position).map((i) => ({ ...i, part: `Part ${p.letter}` })),
+    [...p.items]
+      .sort((a, b) => a.position - b.position)
+      .map((i) => ({ ...i, rate: i.rate ?? 0, part: `Part ${p.letter}` })),
   )
 }

@@ -36,8 +36,13 @@ def default_show_tax(category) -> bool:
     return category != "Outright Sale"
 
 
+def rate_or_zero(rate) -> Decimal:
+    """DD-015 (6c): a blank rate counts as 0 in every total."""
+    return Decimal(str(rate)) if rate not in (None, "") else Decimal("0")
+
+
 def line_total(item) -> Decimal:
-    return money(Decimal(str(item["quantity"])) * Decimal(str(item["rate"]))
+    return money(Decimal(str(item["quantity"])) * rate_or_zero(item.get("rate"))
                  * Decimal(str(item.get("duration") or 1)))
 
 
@@ -124,3 +129,75 @@ def legacy_part(header: dict, items) -> dict:
         "scope_clauses": header.get("scope_clauses") or [], "scope_subtitle": header.get("scope_subtitle"),
         "items": list(items or []),
     }
+
+
+# ---------------------------------------------------------------------------
+# DD-015 (6c): "along with ..." text, the "changed" tag and blank rates
+# ---------------------------------------------------------------------------
+
+CHANGE_FIELDS = ("description", "quantity", "unit", "rate", "hsn_code", "sac_code", "remark")
+
+
+def inclusions_text(inclusions) -> str:
+    """'along with Li-on Battery, Belt Clip, ...' of a line's included accessories (shared by
+    the API and the PDF). Empty when the line includes nothing."""
+    from app.modules.accessories.expand import inclusions_text as text_of
+    return text_of(inclusions)
+
+
+def described(item) -> str:
+    """The description with its "along with ..." text, as the PDF prints it (before the
+    template's closing full stop)."""
+    description = str(item.get("description") or "").strip()
+    extra = inclusions_text(item.get("inclusions"))
+    if not extra:
+        return description
+    return f"{description.rstrip(' .,')}, {extra}" if description else extra[0].upper() + extra[1:]
+
+
+def _same_value(field, a, b) -> bool:
+    if field in ("quantity", "rate"):
+        if a in (None, "") or b in (None, ""):
+            return a in (None, "") and b in (None, "")
+        return Decimal(str(a)) == Decimal(str(b))
+    if field == "unit":
+        a, b = a or "Nos", b or "Nos"
+    clean = lambda v: (str(v).strip() or None) if v is not None else None  # noqa: E731
+    return clean(a) == clean(b)
+
+
+def _inclusion_keys(inclusions):
+    return sorted((str(i.get("product_id") or i.get("product_code") or i.get("name") or ""),
+                   str(Decimal(str(i.get("qty") or 1)).normalize())) for i in inclusions or [])
+
+
+def line_changes(item) -> list[str]:
+    """Fields of a line that differ from its `origin.default` snapshot.
+
+    A line without an origin (typed by hand, or saved before 6c) is never "changed".
+    Inclusions count as changed when one was swapped, removed or added, and always when the
+    line carries an Included extra (source 'extra')."""
+    origin = item.get("origin")
+    if not isinstance(origin, dict) or not origin.get("source"):
+        return []
+    default = origin.get("default") or {}
+    changed = [f for f in CHANGE_FIELDS if f in default and not _same_value(f, item.get(f), default.get(f))]
+    inclusions = item.get("inclusions") or []
+    if (any(i.get("source") in ("swapped", "extra") for i in inclusions)
+            or ("inclusions" in default and _inclusion_keys(inclusions) != _inclusion_keys(default["inclusions"]))):
+        changed.append("inclusions")
+    return changed
+
+
+def blank_rate_lines(parts) -> list[str]:
+    """'Part A 1c', 'Part B 02' (or '02' on a one-part quotation) for every line whose rate
+    is blank. Submit for approval is refused while this list is not empty."""
+    parts = list(parts or [])
+    out = []
+    for n, part in enumerate(parts, 1):
+        items = ordered_items(part.get("items") or [])
+        for item, number in zip(items, item_numbers(items)):
+            if item.get("rate") in (None, ""):
+                label = number.rstrip(".")
+                out.append(f"Part {part.get('letter') or letter(n)} {label}" if len(parts) > 1 else label)
+    return out

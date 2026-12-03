@@ -188,6 +188,43 @@ export interface ActivityComplete {
 }
 
 // ---- Quotations ------------------------------------------------------------
+/** DD-015 (6c): one accessory included in a radio line, printed in "along with …". A snapshot. */
+export interface QuotationInclusion {
+  slot_type: string | null
+  label: string | null
+  inclusion_label: string | null
+  product_id: string | null
+  product_code: string | null
+  name: string | null
+  qty: number
+  /** default = the slot's default, swapped = another compatible option, extra = an Included extra. */
+  source: 'default' | 'swapped' | 'extra'
+}
+
+/** The values a line had when the form filled it, for the "changed" tag. */
+export interface LineDefaults {
+  description?: string
+  quantity?: Num
+  unit?: string
+  rate?: Num | null
+  hsn_code?: string | null
+  sac_code?: string | null
+  remark?: string | null
+  inclusions?: QuotationInclusion[]
+}
+
+/** DD-015 (6c): where a line came from (standard set, kit or extra) and its default values. */
+export interface LineOrigin {
+  source: 'standard' | 'kit' | 'extra'
+  kit_id?: string | null
+  kit_item_id?: string | null
+  link_key?: string | null
+  /** Kit lines: the main-line units the quantities were expanded for, and the kit's name. */
+  units?: number | null
+  kit_name?: string | null
+  default: LineDefaults
+}
+
 export interface QuotationItemIn {
   description: string
   /** Link to the product master (Phase 2); null for free-text lines. */
@@ -195,7 +232,8 @@ export interface QuotationItemIn {
   product_code?: string | null
   quantity: Num
   unit?: string
-  rate: Num
+  /** DD-015 (6c): null = blank. Counts as 0; Submit for approval is refused until it is filled. */
+  rate: Num | null
   rate_unit?: string | null
   duration?: Num
   position?: number
@@ -206,6 +244,10 @@ export interface QuotationItemIn {
   remark?: string | null
   locations_title?: string | null
   locations?: string[]
+  /** DD-015 (6c): included accessories, origin snapshot and the key tying kit / extra lines to their main line. */
+  inclusions?: QuotationInclusion[]
+  origin?: LineOrigin | null
+  link_key?: string | null
 }
 
 export interface QuotationItem extends QuotationItemIn {
@@ -219,6 +261,11 @@ export interface QuotationItem extends QuotationItemIn {
   /** DD-014: the part's letter and the printed Sr. No. ("1a.", "01."). */
   part_letter?: string
   sr?: string
+  /** DD-015 (6c): true when the line differs from its origin snapshot; the fields that differ. */
+  changed?: boolean
+  changed_fields?: string[]
+  /** "along with Li-on Battery, …", empty without inclusions. */
+  inclusions_text?: string
 }
 
 /** DD-014: a group of items within a part. The title is shown in the form only. */
@@ -884,7 +931,7 @@ export interface KitLine {
   hsn_code: string | null
   sac_code: string | null
   remark: string | null
-  origin: Record<string, unknown>
+  origin: LineOrigin
 }
 
 export interface KitExpansion {

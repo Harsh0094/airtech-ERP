@@ -1,5 +1,5 @@
 from decimal import Decimal, ROUND_HALF_UP
-from uuid import uuid4
+from uuid import UUID, uuid4
 from datetime import datetime, timedelta, timezone
 import json
 import re
@@ -152,6 +152,14 @@ def _fetch(db, qid):
     for item in h["items"]:
         item["locations"] = [str(v) for v in (_decode_json_value(item.get("locations"), []) or [])]
         item["group_no"] = int(item.get("group_no") or 1)
+        # DD-015 (6c): included accessories, origin snapshot and the "changed" tag.
+        item["inclusions"] = [dict(i) for i in (_decode_json_value(item.get("inclusions"), []) or [])
+                              if isinstance(i, dict)]
+        origin = _decode_json_value(item.get("origin"), None)
+        item["origin"] = origin if isinstance(origin, dict) else None
+        item["changed_fields"] = quotation_parts.line_changes(item)
+        item["changed"] = bool(item["changed_fields"])
+        item["inclusions_text"] = quotation_parts.inclusions_text(item["inclusions"])
 
     # DD-014: the parts, each with its own items. A quotation without part rows is one part.
     part_rows = [
@@ -250,7 +258,7 @@ def _totals(items, freight, tax_percent, security_deposit=0):
         sum(
             (
                 Decimal(str(i["quantity"]))
-                * Decimal(str(i["rate"]))
+                * quotation_parts.rate_or_zero(i.get("rate"))
                 * Decimal(str(i.get("duration") or 1))
                 for i in items
             ),
@@ -287,8 +295,42 @@ def _check_products(db, items):
         raise HTTPException(status_code=422, detail="Unknown product: " + ", ".join(missing))
 
 
+def _kept_products(parts) -> set[str]:
+    """Product ids already on a stored draft (its lines and their inclusions). A revision
+    draft holds the lines copied from the quotation it was revised from. These stay
+    accepted even when the master has since deactivated them or dropped the link."""
+    kept = set()
+    for part in parts or []:
+        for item in part.get("items") or []:
+            if item.get("product_id"):
+                kept.add(str(item["product_id"]))
+            kept.update(str(i["product_id"]) for i in item.get("inclusions") or [] if i.get("product_id"))
+    return kept
+
+
+def _check_accessories(db, parts, kept=frozenset()):
+    """DD-015 (6c): inclusions, extra lines and kit lines must be active, and inclusions and
+    extras compatible with their main line's model (skipped for an unverified model)."""
+    from app.modules.accessories.service import validate_quote_lines
+    validate_quote_lines(db, [item for part in parts for item in part.get("items") or []], kept)
+
+
 _ITEM_DEFAULTS = {"group_no": 1, "hsn_code": None, "sac_code": None, "remark": None,
-                  "locations_title": None, "locations": []}
+                  "locations_title": None, "locations": [], "inclusions": [], "origin": None,
+                  "link_key": None}
+
+
+def _json_safe(value):
+    """JSON form of a snapshot: UUIDs become text and Decimals plain numbers."""
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, UUID):
+        return str(value)
+    return value
 
 
 def _insert_items(db, qid, items, part_id=None):
@@ -298,6 +340,9 @@ def _insert_items(db, qid, items, part_id=None):
             if d.get(key) is None:
                 d[key] = default
         d["locations"] = json.dumps(list(d["locations"] or []))
+        # DD-015 (6c): snapshot columns. Revision copies pass the stored values through.
+        d["inclusions"] = json.dumps(_json_safe(list(d["inclusions"] or [])))
+        d["origin"] = json.dumps(_json_safe(d["origin"])) if d.get("origin") else None
         d["part_id"] = str(part_id) if part_id else None
         # Stored rows passed through by a revision copy carry their old ids.
         d.pop("item_id", None)
@@ -305,11 +350,7 @@ def _insert_items(db, qid, items, part_id=None):
         # stored rows through, so the link is kept.
         d["product_id"] = str(d["product_id"]) if d.get("product_id") else None
 
-        line = money(
-            Decimal(str(d["quantity"]))
-            * Decimal(str(d["rate"]))
-            * Decimal(str(d.get("duration") or 1))
-        )
+        line = quotation_parts.line_total(d)
 
         db.execute(
             text(
@@ -336,7 +377,10 @@ def _insert_items(db, qid, items, part_id=None):
                     sac_code,
                     remark,
                     locations_title,
-                    locations
+                    locations,
+                    inclusions,
+                    origin,
+                    link_key
                 )
                 VALUES (
                     :id,
@@ -360,7 +404,10 @@ def _insert_items(db, qid, items, part_id=None):
                     :sac_code,
                     :remark,
                     :locations_title,
-                    CAST(:locations AS jsonb)
+                    CAST(:locations AS jsonb),
+                    CAST(:inclusions AS jsonb),
+                    CAST(:origin AS jsonb),
+                    :link_key
                 )
                 """
             ),
@@ -694,6 +741,7 @@ def create_quotation(db, payload, user):
     #   Either way it is stored as a snapshot and never regenerated from the defaults.
     specs = _part_specs(payload.parts) if payload.parts is not None else [_flat_spec(payload)]
     parts = [_build_part(db, enquiry, spec, n, multi=len(specs) > 1) for n, spec in enumerate(specs, 1)]
+    _check_accessories(db, parts)
     head = _header_from_parts(parts)
 
     # DD-012: the letter body is generated from the attendees unless the user sent their own text.
@@ -943,7 +991,7 @@ _TRACKED_FIELDS = ("subject", "requirement", "validity_days", "tax_percent", "ta
                    "attendees", "body_text")
 _TRACKED_TOTALS = (("subtotal", 0), ("taxable_amount", 1), ("tax_amount", 2), ("total_amount", 3))
 _ITEM_KEYS = ("description", "product_id", "quantity", "unit", "rate", "rate_unit", "duration",
-              "group_no", "hsn_code", "sac_code", "remark", "locations_title", "locations")
+              "group_no", "hsn_code", "sac_code", "remark", "locations_title", "locations", "inclusions")
 # DD-014: part values recorded by F23 (besides its items).
 _PART_KEYS = ("category", "title", "show_tax", "note", "groups", "tax_percent", "freight", "security_deposit",
               "payment_terms", "billing_terms", "terms", "scope_clauses")
@@ -1053,6 +1101,7 @@ def _update_draft_parts(db, qid, old, payload, user):
         previous = stored.get(key) if key not in used else None
         used.add(key)
         parts.append(_build_part(db, enquiry, spec, n, previous, multi=len(specs) > 1))
+    _check_accessories(db, parts, _kept_products(_parts_of(old)))
     head = _header_from_parts(parts)
 
     changes = []
@@ -1142,6 +1191,7 @@ def update_draft(db, qid, payload, user):
         # (exclude_unset above would drop, for example, an unsent product_code).
         items = [item.model_dump() for item in payload.items]
         _check_products(db, items)
+        _check_accessories(db, [{"items": items}], _kept_products(_parts_of(old)))
 
     # Check every field before writing anything.
     unknown = sorted(k for k in data if k not in _DRAFT_COLUMNS)
@@ -1393,6 +1443,13 @@ def change_status(db, qid, payload, user):
 
     if old == "Pending Approval" and new == "Sent" and q.get("approval_status") not in ("Approved", "Not Required"):
         raise HTTPException(status_code=409, detail="A manager must approve the quotation before it can be sent")
+
+    if new == "Pending Approval":
+        # DD-015 (6c): a blank rate is never auto-filled, so it must be typed before approval.
+        blank = quotation_parts.blank_rate_lines(_parts_of(q))
+        if blank:
+            raise HTTPException(status_code=422, detail="Rate is blank on " + ", ".join(blank)
+                                + ". Enter a rate on every line before submitting for approval.")
 
     db.execute(
         text(

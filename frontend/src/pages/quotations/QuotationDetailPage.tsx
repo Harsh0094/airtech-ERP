@@ -34,6 +34,7 @@ import {
   toLocalInput,
 } from '../../lib/format'
 import { isEditable, isOwnSubmission, quotationStatusLabel } from '../../lib/quotation'
+import { inclusionLabel, savedBlankRateLines } from '../../lib/accessoryForm'
 import { DamageTable } from './QuotationForm'
 import { canApproveQuotation, canWriteQuotation } from '../../lib/role'
 import { useAction, useAsync } from '../../lib/useAsync'
@@ -63,6 +64,8 @@ export function QuotationDetailPage() {
   const awaitingDecision = q.status === 'Pending Approval' && q.approval_status === 'Pending'
   // DD-008: the submitter cannot approve or reject their own quotation.
   const ownSubmission = isOwnSubmission(q, user?.user_id)
+  // DD-015 (6c): a blank rate blocks Submit for approval (the backend refuses it too).
+  const blankRates = savedBlankRateLines(q.parts?.length ? q.parts : [{ letter: 'A', items: q.items }])
 
   const onSaved = (updated: Quotation, message: string) => {
     quote.setData({ ...q, ...updated })
@@ -106,7 +109,15 @@ export function QuotationDetailPage() {
                 Edit
               </Button>
             )}
-            {canWrite && q.status === 'Draft' && <Button onClick={() => setDialog('submit')}>Submit for approval</Button>}
+            {canWrite && q.status === 'Draft' && (
+              <Button
+                onClick={() => setDialog('submit')}
+                disabled={blankRates.length > 0}
+                title={blankRates.length ? `Rate is blank on ${blankRates.join(', ')}` : undefined}
+              >
+                Submit for approval
+              </Button>
+            )}
             {canApprove && awaitingDecision && !ownSubmission && (
               <>
                 <Button variant="danger" onClick={() => setDialog('reject')}>
@@ -144,6 +155,11 @@ export function QuotationDetailPage() {
       <div className="space-y-4">
         {flash && <Notice tone="success">{flash}</Notice>}
         <ErrorBanner error={pdf.error} />
+        {q.status === 'Draft' && blankRates.length > 0 && (
+          <Notice tone="warning">
+            Rate is blank on {blankRates.join(', ')}. Edit the draft and enter every rate before submitting for approval.
+          </Notice>
+        )}
         {awaitingDecision && (
           <Notice tone="warning">
             {ownSubmission && canApprove
@@ -849,6 +865,31 @@ function PartView({ part: p, multi, taxType }: { part: QuotationPart; multi: boo
                   <Td>{i.sr ?? i.position}</Td>
                   <Td>
                     {i.description}
+                    {i.changed && (
+                      <span
+                        className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
+                        title={`Differs from the default: ${(i.changed_fields ?? []).join(', ')}`}
+                      >
+                        changed
+                      </span>
+                    )}
+                    {i.origin?.source === 'kit' && (
+                      <span className="ml-2 text-xs text-sky-700">Kit{i.origin.kit_name ? `: ${i.origin.kit_name}` : ''}</span>
+                    )}
+                    {i.origin?.source === 'extra' && <span className="ml-2 text-xs text-sky-700">Extra, charged separately</span>}
+                    {i.inclusions && i.inclusions.length > 0 && (
+                      <div className="text-xs text-slate-700">
+                        along with{' '}
+                        {i.inclusions.map((inc, k) => (
+                          <span key={`${inc.product_id}-${k}`}>
+                            {k > 0 && ', '}
+                            {inclusionLabel(inc)}
+                            {inc.source === 'extra' && <span className="text-amber-700"> (included extra)</span>}
+                            {inc.source === 'swapped' && <span className="text-amber-700"> (swapped)</span>}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     {(i.hsn_code || i.sac_code) && (
                       <div className="text-xs font-medium text-slate-700">
                         {[i.hsn_code && `HSN ${i.hsn_code}`, i.sac_code && `SAC ${i.sac_code}`].filter(Boolean).join(' · ')}
@@ -865,7 +906,13 @@ function PartView({ part: p, multi, taxType }: { part: QuotationPart; multi: boo
                   <Td align="right">
                     {formatQty(i.quantity)} {i.unit}
                   </Td>
-                  <Td align="right">{formatMoney(i.rate)}</Td>
+                  <Td align="right">
+                    {i.rate === null || i.rate === undefined ? (
+                      <span className="text-xs font-medium text-rose-700">Rate blank</span>
+                    ) : (
+                      formatMoney(i.rate)
+                    )}
+                  </Td>
                   <Td align="right">{formatQty(i.duration)}</Td>
                   <Td align="right">{formatMoney(i.line_total)}</Td>
                 </tr>,
@@ -981,7 +1028,13 @@ function describeValue(rawField: string, value: unknown): string {
   }
   if (field === 'items' && Array.isArray(value)) {
     return value
-      .map((i: Record<string, unknown>) => `${String(i.quantity)} × ${String(i.description)} @ ${String(i.rate)}`)
+      .map(
+        (i: Record<string, unknown>) =>
+          `${String(i.quantity)} × ${String(i.description)} @ ${i.rate === null || i.rate === undefined ? 'blank rate' : String(i.rate)}` +
+          (Array.isArray(i.inclusions) && i.inclusions.length
+            ? ` (along with ${i.inclusions.map((inc: Record<string, unknown>) => String(inc.inclusion_label || inc.label || inc.name)).join(', ')})`
+            : ''),
+      )
       .join('; ')
   }
   if (field === 'scope_clauses' && Array.isArray(value)) {

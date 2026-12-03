@@ -599,6 +599,83 @@ def quote_options(db: Session, product_id):
             "inclusions_text": expand.inclusions_text(entries)}
 
 
+def _source(item) -> str | None:
+    origin = item.get("origin")
+    origin = origin.model_dump() if hasattr(origin, "model_dump") else origin
+    return (origin or {}).get("source")
+
+
+def _pid(value) -> str | None:
+    return str(value) if value else None
+
+
+def validate_quote_lines(db: Session, items: list[dict], kept=frozenset()):
+    """Save-time check of a quotation's lines (DD-015, Phase 6c). Read-only.
+
+    - Every included accessory and every extra line (origin 'extra') must be compatible with
+      its main line's model. The main line of an extra is the line with the same link_key
+      that is not itself a kit or extra line. A model without active compatibility rows is
+      unverified: the check is skipped for it, as quote-options offers every accessory.
+    - Every included accessory, extra line and kit line must be active.
+    - Products in `kept` (already on the stored draft, or copied from the quotation it was
+      revised from) are exempt, so older quotations keep their accessories.
+    Raises 422 with every problem in readable text."""
+    kept = {str(k) for k in kept or ()}
+    mains = {}
+    for item in items:
+        if item.get("link_key") and _source(item) not in ("kit", "extra") and item.get("product_id"):
+            mains.setdefault(item["link_key"], item)
+
+    checks = []  # (accessory id, model id or None, where)
+    for item in items:
+        model = _pid(item.get("product_id"))
+        where = (item.get("description") or "").strip()[:60] or "a line"
+        for inc in item.get("inclusions") or []:
+            inc = inc.model_dump() if hasattr(inc, "model_dump") else inc
+            if inc.get("product_id"):
+                checks.append((_pid(inc["product_id"]), model, where))
+        source = _source(item)
+        if source == "extra" and model:
+            main = mains.get(item.get("link_key"))
+            checks.append((model, _pid(main.get("product_id")) if main else None, where))
+        elif source == "kit" and model:
+            checks.append((model, None, where))
+    checks = [c for c in checks if c[0] not in kept]
+    if not checks:
+        return
+
+    ids = sorted({c[0] for c in checks} | {c[1] for c in checks if c[1]})
+    rows = db.execute(text("SELECT product_id, product_code, name, status FROM products "
+                           "WHERE CAST(product_id AS TEXT) IN :ids").bindparams(_expanding("ids")),
+                      {"ids": ids}).mappings().all()
+    found = {str(r["product_id"]): dict(r) for r in rows}
+    models = sorted({c[1] for c in checks if c[1]})
+    links: dict[str, set] = {}
+    if models:
+        rows = db.execute(text("""SELECT pc.model_product_id, pc.accessory_product_id FROM product_compatibility pc
+            JOIN products p ON p.product_id = pc.accessory_product_id
+            WHERE p.status = 'Active' AND CAST(pc.model_product_id AS TEXT) IN :models""")
+            .bindparams(_expanding("models")), {"models": models}).mappings().all()
+        for r in rows:
+            links.setdefault(str(r["model_product_id"]), set()).add(str(r["accessory_product_id"]))
+
+    def name(pid):
+        row = found.get(pid) or {}
+        return row.get("name") or row.get("product_code") or pid
+
+    errors = []
+    for accessory, model, where in checks:
+        row = found.get(accessory)
+        if not row:
+            errors.append(f"{where}: unknown accessory {accessory}")
+        elif (row.get("status") or "Active") != "Active":
+            errors.append(f"{where}: {name(accessory)} is inactive and cannot be added to a new line")
+        elif model and links.get(model) and accessory not in links[model]:
+            errors.append(f"{where}: {name(accessory)} is not compatible with {name(model)}")
+    if errors:
+        raise HTTPException(422, "; ".join(dict.fromkeys(errors)))
+
+
 # ---------------------------------------------------------------------------
 # Excel import / export
 # ---------------------------------------------------------------------------

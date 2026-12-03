@@ -3,8 +3,18 @@ import type { ApiError } from '../../api/client'
 import type { QuotationCategory } from '../../api/constants'
 import { quotationsApi } from '../../api/quotations'
 import { quotationTermsApi } from '../../api/quotationTerms'
-import type { DamageRow, Product, ProductCategory, TermOption } from '../../api/types'
+import type { AccessoryBrief, DamageRow, KitExpansion, Product, ProductCategory, QuoteOptions, TermOption } from '../../api/types'
 import { Button, Card, ErrorBanner, Field, Input, Select, Textarea } from '../../components/ui'
+import {
+  addExtra,
+  describedText,
+  extrasFor,
+  fillFromOptions,
+  lineChanges,
+  newLinkKey,
+  type ExtraMode,
+  type LinkedKit,
+} from '../../lib/accessoryForm'
 import { formatMoney } from '../../lib/format'
 import {
   applyProduct,
@@ -35,6 +45,8 @@ import {
 } from '../../lib/quotationForm'
 import { computePartTotals, lineTotal } from '../../lib/totals'
 import { CategoryPicker, ProductPicker } from './ItemPickers'
+import { loadQuoteOptions } from '../../api/accessories'
+import { KitPrompts, LineAccessories } from './LineAccessories'
 
 export type PartUpdate = (update: (part: PartValues) => PartValues) => void
 
@@ -54,6 +66,9 @@ export function QuotationPartCard({
   onChange,
   onMove,
   onRemove,
+  linkedKits = [],
+  onApplyKit,
+  onRescaleKit,
 }: {
   part: PartValues
   index: number
@@ -65,6 +80,11 @@ export function QuotationPartCard({
   onChange: PartUpdate
   onMove: (delta: -1 | 1) => void
   onRemove: () => void
+  /** DD-015 (6c): kits already added in the whole quotation, by main-line link key. */
+  linkedKits?: LinkedKit[]
+  /** Put an expanded kit into the quotation (it may create the Outright Sale part as Part A). */
+  onApplyKit?: (expansion: KitExpansion, linkKey: string) => void
+  onRescaleKit?: (kit: LinkedKit, units: number) => void
 }) {
   const multi = count > 1
   const letter = partLetter(index)
@@ -81,6 +101,14 @@ export function QuotationPartCard({
 
   // ---- Items and groups ------------------------------------------------------------------
   const replaceRow = (i: number, row: ItemRow) => onChange((p) => ({ ...p, items: p.items.map((r, j) => (j === i ? row : r)) }))
+  /** DD-015 (6c): update the main line of a link key once its quote options arrive. */
+  const updateMainLine = (linkKey: string, update: (row: ItemRow) => ItemRow) =>
+    onChange((p) => ({
+      ...p,
+      items: p.items.map((r) =>
+        r.linkKey === linkKey && r.origin?.source !== 'kit' && r.origin?.source !== 'extra' ? update(r) : r,
+      ),
+    }))
   const categoryInputs = useRef<Record<number, HTMLInputElement | null>>({})
   const addButtons = useRef<Record<number, HTMLButtonElement | null>>({})
   const focusRow = useRef<number | null>(null)
@@ -361,6 +389,15 @@ export function QuotationPartCard({
                       categoryInputs.current[i] = el
                     }}
                     onNextRow={() => nextRow(i)}
+                    partItems={part.items}
+                    index={i}
+                    linkedKits={linkedKits}
+                    onUpdateMainLine={updateMainLine}
+                    onAddExtra={(accessory, mode) =>
+                      onChange((p) => ({ ...p, items: addExtra(p.items, i, accessory, mode, p.category) }))
+                    }
+                    onApplyKit={onApplyKit}
+                    onRescaleKit={onRescaleKit}
                   />
                 ))}
               <Button
@@ -621,6 +658,13 @@ function ItemEditor({
   onRemove,
   categoryRef,
   onNextRow,
+  partItems,
+  index,
+  linkedKits,
+  onUpdateMainLine,
+  onAddExtra,
+  onApplyKit,
+  onRescaleKit,
 }: {
   row: ItemRow
   sr: string
@@ -631,6 +675,13 @@ function ItemEditor({
   onRemove: () => void
   categoryRef: (el: HTMLInputElement | null) => void
   onNextRow: () => void
+  partItems: ItemRow[]
+  index: number
+  linkedKits: LinkedKit[]
+  onUpdateMainLine: (linkKey: string, update: (row: ItemRow) => ItemRow) => void
+  onAddExtra: (accessory: AccessoryBrief, mode: ExtraMode) => void
+  onApplyKit?: (expansion: KitExpansion, linkKey: string) => void
+  onRescaleKit?: (kit: LinkedKit, units: number) => void
 }) {
   const productRef = useRef<HTMLInputElement>(null)
   const qtyRef = useRef<HTMLInputElement>(null)
@@ -642,9 +693,47 @@ function ItemEditor({
   const field = (key: keyof ItemRow) => (ev: { target: { value: string } }) => onChange({ ...row, [key]: ev.target.value })
   const hasDuration = usesDuration(saleType)
 
+  // ---- DD-015 (6c): accessories and kits of a main line ----------------------------------
+  const source = row.origin?.source
+  const isMain = !!row.product_id && source !== 'kit' && source !== 'extra'
+  const [loaded, setLoaded] = useState<QuoteOptions | null>(null)
+  const options = isMain && loaded?.product_id === row.product_id ? loaded : null
+  const [optionsError, setOptionsError] = useState<ApiError | null>(null)
+  // Kits are offered after a product is picked or its quantity changes in this session.
+  const [offerKits, setOfferKits] = useState(false)
+  useEffect(() => {
+    if (!isMain) return
+    let live = true
+    loadQuoteOptions(row.product_id)
+      .then((o) => live && setLoaded(o))
+      .catch((err) => live && setOptionsError(err as ApiError))
+    return () => {
+      live = false
+    }
+  }, [isMain, row.product_id])
+  const linked = row.linkKey ? linkedKits.filter((k) => k.linkKey === row.linkKey) : []
+  const changes = lineChanges(row)
+  const along = describedText(row.description, row.inclusions)
+  const rateBlank = row.rate.trim() === '' && !!(row.description.trim() || row.product_id)
+
+  function applyKitHere(expansion: KitExpansion) {
+    let key = row.linkKey
+    if (!key) {
+      key = newLinkKey()
+      onChange({ ...row, linkKey: key })
+    }
+    onApplyKit?.(expansion, key)
+  }
+
   function pickProduct(product: Product) {
-    const next = applyProduct(row, product, saleType)
+    // DD-015 (6c): a new link key; the standard set fills in once the quote options arrive.
+    const linkKey = newLinkKey()
+    const next = { ...applyProduct(row, product, saleType), linkKey, inclusions: [], origin: null }
     onChange(next)
+    setOfferKits(true)
+    loadQuoteOptions(product.product_id)
+      .then((o) => onUpdateMainLine(linkKey, (r) => (r.product_id === product.product_id ? fillFromOptions(r, o) : r)))
+      .catch((err) => setOptionsError(err as ApiError))
     // DD-010: a missing price is never filled in, so send the user to the rate.
     rateFirst.current = next.rate === ''
     const target = rateFirst.current ? rateRef : qtyRef
@@ -722,7 +811,10 @@ function ItemEditor({
           min="0"
           step="any"
           value={row.quantity}
-          onChange={field('quantity')}
+          onChange={(ev) => {
+            onChange({ ...row, quantity: ev.target.value })
+            if (isMain) setOfferKits(true)
+          }}
           onKeyDown={(ev) => tabFrom(ev, 'quantity')}
           aria-label="Quantity"
           required
@@ -737,10 +829,13 @@ function ItemEditor({
             onChange={(ev) => onChange({ ...row, rate: ev.target.value, rateOverridden: row.product !== null })}
             onKeyDown={(ev) => tabFrom(ev, 'rate')}
             aria-label="Rate"
-            required
+            aria-invalid={rateBlank || undefined}
+            className={rateBlank ? 'bg-rose-50 ring-rose-400!' : undefined}
           />
-          {missing && row.rate === '' && (
-            <span className="mt-0.5 block text-xs font-medium text-amber-700">Price missing — enter manually</span>
+          {rateBlank && (
+            <span className="mt-0.5 block text-xs font-medium text-rose-700">
+              {missing ? 'Price missing — ' : ''}Rate blank: enter it before Submit for approval
+            </span>
           )}
           {overridden && <span className="mt-0.5 block text-xs text-slate-500">Master price {formatMoney(master)}</span>}
           {row.rate_unit && <span className="mt-0.5 block text-xs text-slate-500">{row.rate_unit}</span>}
@@ -822,6 +917,55 @@ function ItemEditor({
           tabIndex={-1}
         />
       </div>
+      {(along !== row.description.trim() || changes.length > 0 || source === 'kit' || source === 'extra') && (
+        <div className="flex flex-wrap items-center gap-2 pl-[8.33%] text-xs">
+          {source === 'kit' && (
+            <span className="rounded bg-sky-50 px-1.5 py-0.5 font-medium text-sky-800 ring-1 ring-inset ring-sky-200">
+              Kit: {row.origin?.kit_name ?? 'kit'}
+            </span>
+          )}
+          {source === 'extra' && (
+            <span className="rounded bg-sky-50 px-1.5 py-0.5 font-medium text-sky-800 ring-1 ring-inset ring-sky-200">
+              Extra, charged separately
+            </span>
+          )}
+          {changes.length > 0 && (
+            <span
+              className="rounded bg-amber-50 px-1.5 py-0.5 font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
+              title={`Differs from the default: ${changes.join(', ')}`}
+            >
+              changed
+            </span>
+          )}
+          {along !== row.description.trim() && (
+            <span className="text-slate-600">
+              Prints as: <span className="text-slate-800">{along}.</span>
+            </span>
+          )}
+        </div>
+      )}
+      {isMain && (
+        <>
+          <ErrorBanner error={optionsError} />
+          <LineAccessories
+            row={row}
+            options={options}
+            extras={options ? extrasFor(options, partItems, index) : []}
+            onChange={onChange}
+            onAddExtra={onAddExtra}
+          />
+          {onApplyKit && onRescaleKit && (
+            <KitPrompts
+              row={row}
+              options={options}
+              offer={offerKits}
+              linked={linked}
+              onApply={applyKitHere}
+              onRescale={onRescaleKit}
+            />
+          )}
+        </>
+      )}
       <details open={hasExtras} className="text-sm">
         <summary className="cursor-pointer select-none text-xs text-slate-500 hover:text-slate-700">
           Remark and locations{hasExtras ? '' : ' (optional)'}

@@ -62,9 +62,73 @@ function show(value: unknown): string {
   return String(value)
 }
 
+/** One slot as the standard-set audit stores it (product code of the default, or null). */
+export interface AuditSlot {
+  slot_type: string
+  label: string
+  qty: number
+  default: string | null
+}
+
+const qtyText = (q: unknown) => String(Number(q ?? 1))
+
+/**
+ * Phase 6c polish: one readable line per standard-set change, from the audit's before /
+ * after slot lists (the audit rows themselves are unchanged). Slots are matched by type and
+ * label; a slot whose label changed is matched by type when that is unambiguous.
+ */
+export function formatStandardSetChange(before: readonly AuditSlot[] | null | undefined, after: readonly AuditSlot[]): string[] {
+  const old = [...(before ?? [])]
+  const now = [...after]
+  const pairs: [AuditSlot, AuditSlot][] = []
+  const key = (s: AuditSlot) => `${s.slot_type}|${s.label}`
+  const unmatchedOld = old.filter((o) => !now.some((n) => key(n) === key(o)))
+  const unmatchedNew = now.filter((n) => !old.some((o) => key(o) === key(n)))
+  for (const n of now) {
+    const o = old.find((x) => key(x) === key(n))
+    if (o) pairs.push([o, n])
+  }
+  // A renamed slot: the only unmatched slot of its type on each side.
+  for (const n of [...unmatchedNew]) {
+    const sameTypeOld = unmatchedOld.filter((o) => o.slot_type === n.slot_type)
+    const sameTypeNew = unmatchedNew.filter((x) => x.slot_type === n.slot_type)
+    if (sameTypeOld.length === 1 && sameTypeNew.length === 1) {
+      pairs.push([sameTypeOld[0], n])
+      unmatchedOld.splice(unmatchedOld.indexOf(sameTypeOld[0]), 1)
+      unmatchedNew.splice(unmatchedNew.indexOf(n), 1)
+    }
+  }
+
+  const lines: string[] = []
+  for (const n of now) {
+    if (unmatchedNew.includes(n)) {
+      lines.push(`Added slot ${n.label}: ${n.default ?? 'no default'} (qty ${qtyText(n.qty)})`)
+      continue
+    }
+    const pair = pairs.find(([, x]) => x === n)
+    if (!pair) continue
+    const [o] = pair
+    if (o.label !== n.label) lines.push(`Renamed slot ${o.label} → ${n.label}`)
+    if ((o.default ?? null) !== (n.default ?? null))
+      lines.push(`Changed default ${n.label}: ${o.default ?? 'none'} → ${n.default ?? 'none'}`)
+    if (Number(o.qty ?? 1) !== Number(n.qty ?? 1)) lines.push(`Changed qty ${n.label}: ${qtyText(o.qty)} → ${qtyText(n.qty)}`)
+  }
+  for (const o of unmatchedOld) lines.push(`Removed slot ${o.label}`)
+
+  // Order: compare the kept slots' sequence before and after.
+  const keptOld = old.filter((o) => pairs.some(([x]) => x === o))
+  const keptNewOrder = now.filter((n) => pairs.some(([, x]) => x === n)).map((n) => pairs.find(([, x]) => x === n)![0])
+  if (keptOld.some((o, i) => keptNewOrder[i] !== o)) lines.push(`Changed slot order: ${now.map((n) => n.label).join(', ')}`)
+  return lines.length ? lines : ['No change to the slots']
+}
+
 /** One line per changed field of a change-log entry: "field: old → new". */
 export function describeChange(entry: { before_data: Record<string, unknown> | null; after_data: Record<string, unknown> }) {
   const after = entry.after_data ?? {}
+  if (Array.isArray(after.slots)) {
+    const before = entry.before_data?.slots
+    return formatStandardSetChange(Array.isArray(before) ? (before as AuditSlot[]) : [], after.slots as AuditSlot[])
+  }
   if (Array.isArray(after.added) || Array.isArray(after.removed)) {
     const parts = []
     if ((after.added as unknown[] | undefined)?.length) parts.push(`added ${show(after.added)}`)

@@ -90,3 +90,18 @@ export async function downloadExport(load: () => Promise<Response>, name: string
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
+
+// DD-015 (Phase 6c): the quotation form reads a model's quote options once per page load.
+// They only fill the form; every line keeps its own snapshot.
+const quoteOptionsCache = new Map<string, Promise<QuoteOptions>>()
+
+export function loadQuoteOptions(productId: string): Promise<QuoteOptions> {
+  let pending = quoteOptionsCache.get(productId)
+  if (!pending) {
+    pending = accessoriesApi.quoteOptions(productId)
+    // A failed request is retried the next time.
+    pending.catch(() => quoteOptionsCache.delete(productId))
+    quoteOptionsCache.set(productId, pending)
+  }
+  return pending
+}

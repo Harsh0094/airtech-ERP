@@ -535,9 +535,14 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 
 ## DD-015: Accessories, compatibility, standard sets and kits
 
-- **Status:** Decided, 2026-12-03 (owner decision, Phase 6). 6b-1 delivered (data, migration, seed, master API). 6b-2 delivered (master screens). 6c (quotation form automation) follows.
+- **Status:** Decided, 2026-12-03 (owner decision, Phase 6). 6b-1 delivered (data, migration, seed, master API). 6b-2 delivered (master screens). 6c delivered (quotation form automation, rules 13 to 18).
 - **PRD:** §10 (quotations), §23 (audit). Source: the three 10-10-2026 formats in `docs/reference/formate/` and `docs/Airtech_Product_Catalogue_Clean.xlsx` (sheets Models, Products, Compatibility). Test quotation QT-202612-969650 (Format C) needed 9 hand-typed accessory lines. This removes that work.
 - **Implemented in:** `backend/migrations/021_accessories_kits.sql`, `backend/app/modules/accessories/` (`service.py`, `schemas.py`, `expand.py`), `backend/app/api/v1/endpoints/accessories.py` and `kits.py`, `backend/scripts/seed_accessories.py`.
+- **Implemented in (6c):**
+  - Migration: `backend/migrations/022_quotation_item_blank_rate.sql` (drops NOT NULL on `quotation_items.rate`).
+  - Backend: `InclusionIn` / `LineOrigin` and the nullable `rate` in `backend/app/modules/quotations/schemas.py`; `_insert_items`, `_fetch`, `_kept_products`, `_check_accessories` and the Submit check in `change_status` (`backend/app/modules/quotations/service.py`); `rate_or_zero`, `described`, `line_changes` and `blank_rate_lines` in `backend/app/modules/quotations/parts.py`; `validate_quote_lines` in `backend/app/modules/accessories/service.py`; the "along with" description and blank rate cells in `pdf_service.prepare_parts`.
+  - Frontend: `frontend/src/lib/accessoryForm.ts`, `frontend/src/pages/quotations/LineAccessories.tsx`, the item editor in `QuotationPartCard.tsx`, kit handling and the blank-rate notice in `QuotationForm.tsx`, the detail page tags, and `formatStandardSetChange` in `frontend/src/lib/accessoryMaster.ts`.
+  - Tests: `backend/tests/test_quotation_accessories.py`, the e2e test `test_quotation_with_standard_set_kit_and_blank_rate`, `frontend/tests/accessoryForm.test.ts` and `frontend/tests/accessoryMaster.test.ts`.
 
 **Decision.** An accessory is a product with an accessory type. Three master tables link accessories to models: compatibility, a standard set per model, and kits (a bill of materials). The Store Manager and Admin manage them. Sales only reads them, to fill quotations. A quotation keeps its own snapshot and never changes the master.
 
@@ -616,4 +621,34 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
       - the change log.
     - The Products list hides accessories (`GET /products?accessories=false`).
     - Every screen shows its change log as who, when and old → new. Kit items are logged by product code.
+    - Phase 6c: the standard-set log reads one line per change ("Added slot Battery: KENWOOD-P0401 (qty 1)", "Changed default Charger Tray: X → Y", "Removed slot Belt Clip", plus qty, rename and order lines). It is formatted from the stored before / after slots; the audit rows are unchanged.
+13. **Quotation line snapshot (6c).** A quotation line may carry:
+    - `inclusions`: the accessories printed in "along with …", each with slot type, label, inclusion label, product id and code, name, qty and `source` (`default`, `swapped` or `extra`);
+    - `origin`: `{source: standard | kit | extra, kit_id, kit_item_id, link_key, units, kit_name, default}`, where `default` holds the values the form filled in (description, unit, rate, HSN/SAC, remark, inclusions, and quantity for kit lines);
+    - `link_key`: ties a main line to its charged extras and kit lines across replace-all saves.
+
+    They are stored as sent, copied by revisions, and recorded by the F23 draft history (`inclusions`). The master is never read again for a saved line, and a quotation never writes the master.
+14. **Filling the form.** Picking a model calls `quote-options`:
+    - the slots with a default become the line's inclusions, in slot order, and the line gets `origin.source = standard`;
+    - a model without slots stays an ordinary line (no origin) but gets a link key for kits;
+    - the Accessories panel offers, per slot, only the compatible active options of its type (every active accessory of the type for an unverified model, with a warning) and × to remove it;
+    - **+ Add extra** offers the compatible extras not yet on the line. *Charged separately* (the default) inserts a priced line directly under the main line, in the same group, with the master rate (rental price on a Rental part, sale price otherwise, blank when missing) and the same link key. *Included* adds it to the inclusions with `source = extra`.
+15. **Kits in the form.** After a product is picked or its quantity changes, each applicable kit is offered as "Add <kit> (x<qty>)?". Yes expands the kit for the main quantity:
+    - the lines go into the first part of the kit's sale type; when there is none, that part is created with the kit's part title and placed first, as Part A, and the other parts move down a letter;
+    - they go into a new group titled with the kit name, or replace this kit's earlier lines for the same main line;
+    - when the main quantity later differs, "Update <kit> quantities to x<n>?" rescales only the kit lines' quantities. Rates, typed or not, are kept.
+
+    Every line stays fully editable.
+16. **Save-time check.** On create and on every draft edit:
+    - every inclusion and every extra line must be compatible with its main line's model (the main line is the line with the same link key that is not a kit or extra line). The check is skipped for an unverified model;
+    - every inclusion, extra line and kit line must be an active product;
+    - products already on the stored draft (and so copied from the quotation it was revised from) are exempt, so older quotations keep their accessories;
+    - a violation returns 422 with readable text, for example "Rental Charges for Walkie-talkie: Foreign battery is not compatible with Kenwood NX-3220".
+17. **"changed" tag.** On read, each line with an origin gets `changed` and `changed_fields`: the fields in `origin.default` that now differ, plus `inclusions` when a slot was swapped, removed or added, or when the line carries an Included extra. A line typed by hand, or saved before 6c, is never "changed". The form shows the tag live; the detail page shows it with the fields as a tooltip, the inclusions with "(swapped)" and "(included extra)" markers, and kit / extra labels, so approvers see them in Pending Approval.
+18. **Blank rate.** A missing master price is never auto-filled (DD-010), so a Draft line may keep a blank rate (migration 022):
+    - it counts as 0 in totals, the SOR prefill and the PO check, and the PDF prints its rate and amount cells empty;
+    - the form shows it in red and lists the lines above Save; the draft can still be saved;
+    - Submit for approval is refused while any rate is blank: the detail page disables the button with the line numbers, and `POST /quotations/{id}/status` (Draft → Pending Approval) returns 422 "Rate is blank on Part A 06, …".
+
+    The PDF prints a radio line as "<description>, along with <labels joined with commas>." (`parts.described`, shared with the API's `inclusions_text`).
 

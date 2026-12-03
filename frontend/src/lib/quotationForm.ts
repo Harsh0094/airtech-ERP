@@ -1,10 +1,12 @@
 import type { QuotationCategory, TaxType, TermType } from '../api/constants'
 import type {
   DamageRow,
+  LineOrigin,
   Product,
   ProductCategory,
   Quotation,
   QuotationItem,
+  QuotationInclusion,
   QuotationItemIn,
   QuotationPart,
   QuotationPartIn,
@@ -48,6 +50,12 @@ export interface ItemRow {
   remark: string
   locations_title: string
   locations: string
+  /** DD-015 (6c): accessories printed in "along with …" (a snapshot), see lib/accessoryForm.ts. */
+  inclusions: QuotationInclusion[]
+  /** Where the line came from (standard set, kit, extra) and its default values, for the "changed" tag. */
+  origin: LineOrigin | null
+  /** Ties kit and extra lines to their main line. '' for an ordinary line. */
+  linkKey: string
 }
 
 export interface GroupValues {
@@ -118,6 +126,9 @@ export const emptyItem = (group_no = 1): ItemRow => ({
   remark: '',
   locations_title: '',
   locations: '',
+  inclusions: [],
+  origin: null,
+  linkKey: '',
 })
 
 let partKeys = 0
@@ -419,7 +430,9 @@ export function repriceRows(rows: ItemRow[], saleType: QuotationCategory | ''): 
     const r = usesDuration(saleType) ? row : { ...row, duration: '1' }
     if (!r.product || r.rateOverridden) return r
     const rate = productRate(r.product, saleType)
-    return { ...r, rate: rate === null ? '' : String(rate), rate_unit: rentalUnit(r.product, saleType) }
+    // DD-015 (6c): the snapshot follows the master price the line now shows.
+    const origin = r.origin ? { ...r.origin, default: { ...r.origin.default, rate } } : r.origin
+    return { ...r, rate: rate === null ? '' : String(rate), rate_unit: rentalUnit(r.product, saleType), origin }
   })
 }
 
@@ -435,7 +448,8 @@ function itemRowFromSaved(i: QuotationItem): ItemRow {
     product_code: i.product_code ?? '',
     quantity: String(i.quantity),
     unit: i.unit ?? 'Nos',
-    rate: String(i.rate),
+    // DD-015 (6c): a blank rate stays blank.
+    rate: i.rate === null || i.rate === undefined ? '' : String(i.rate),
     rate_unit: i.rate_unit ?? '',
     duration: String(i.duration ?? 1),
     product_id: i.product_id ?? '',
@@ -447,6 +461,9 @@ function itemRowFromSaved(i: QuotationItem): ItemRow {
     remark: i.remark ?? '',
     locations_title: i.locations_title ?? '',
     locations: (i.locations ?? []).join('\n'),
+    inclusions: i.inclusions ?? [],
+    origin: i.origin ?? null,
+    linkKey: i.link_key ?? '',
   }
 }
 
@@ -520,7 +537,8 @@ export const itemsPayload = (items: ItemRow[]): QuotationItemIn[] =>
       product_code: r.product_code.trim() || null,
       quantity: r.quantity,
       unit: r.unit.trim() || 'Nos',
-      rate: r.rate || '0',
+      // DD-015 (6c): a blank rate is sent as blank, never as 0. It blocks Submit for approval.
+      rate: r.rate.trim() === '' ? null : r.rate,
       rate_unit: r.rate_unit.trim() || null,
       duration: r.duration || '1',
       position: n + 1,
@@ -530,6 +548,9 @@ export const itemsPayload = (items: ItemRow[]): QuotationItemIn[] =>
       remark: r.remark.trim() || null,
       locations_title: r.locations_title.trim() || null,
       locations: lines(r.locations),
+      inclusions: r.inclusions,
+      origin: r.origin,
+      link_key: r.linkKey || null,
     }
   })
 
