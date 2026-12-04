@@ -27,6 +27,8 @@ interface FormState {
   unit: string;
   sale_price: string;
   rental_price: string;
+  /** DD-019: blank = daily price missing (never calculated from the monthly price). */
+  rental_price_daily: string;
   rental_period_unit: RentalPeriodUnit;
   gst_rate: string;
   hsn_code: string;
@@ -44,6 +46,7 @@ const EMPTY: FormState = {
   unit: "Nos",
   sale_price: "",
   rental_price: "",
+  rental_price_daily: "",
   rental_period_unit: "month",
   gst_rate: "18",
   hsn_code: "",
@@ -64,6 +67,8 @@ function toForm(p: Product): FormState {
     unit: p.unit ?? "Nos",
     sale_price: p.sale_price === null ? "" : String(p.sale_price),
     rental_price: p.rental_price === null ? "" : String(p.rental_price),
+    rental_price_daily:
+      p.rental_price_daily === null || p.rental_price_daily === undefined ? "" : String(p.rental_price_daily),
     rental_period_unit: p.rental_period_unit ?? "month",
     gst_rate: p.gst_rate === null ? "18" : String(p.gst_rate),
     hsn_code: p.hsn_code ?? "",
@@ -128,7 +133,7 @@ function ProductForm({
     ] as const) {
       if (!form[key].trim()) next[key] = "Required";
     }
-    for (const key of ["sale_price", "rental_price", "deposit_per_unit"] as const) {
+    for (const key of ["sale_price", "rental_price", "rental_price_daily", "deposit_per_unit"] as const) {
       const v = price(form[key]);
       if (v !== null && (Number.isNaN(v) || v < 0))
         next[key] = "Enter a number of 0 or more, or leave blank";
@@ -152,6 +157,7 @@ function ProductForm({
       unit: form.unit.trim() || "Nos",
       sale_price: price(form.sale_price),
       rental_price: price(form.rental_price),
+      rental_price_daily: price(form.rental_price_daily),
       rental_period_unit: form.rental_period_unit,
       gst_rate: Number(form.gst_rate),
       hsn_code: form.hsn_code.trim() || null,
@@ -250,6 +256,19 @@ function ProductForm({
                 step="0.01"
                 value={form.rental_price}
                 onChange={set("rental_price")}
+              />
+            </Field>
+            <Field
+              label="Rental price per day (₹)"
+              error={errors.rental_price_daily}
+              hint="For Rental lines quoted in Days. Blank = missing; never worked out from the monthly price."
+            >
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                value={form.rental_price_daily}
+                onChange={set("rental_price_daily")}
               />
             </Field>
             <Field label="Rental period">

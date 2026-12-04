@@ -200,6 +200,11 @@ def prepare_parts(q):
             item['note'] = line_note(item)
             item['remark_rowspan'] = span
         category = part.get('category') or ''
+        # DD-019: Rental lines are quoted per day or per month (None = month).
+        units = {(i.get('duration_unit') or 'month') for i in raw} if category == 'Rental' else {'month'}
+        for item, source in zip(items, raw):
+            item['duration_unit'] = source.get('duration_unit') or 'month'
+            item['duration_label'] = duration_label(source.get('duration'), item['duration_unit'])
         scope_clauses, scope_subtitle = ([], '')
         if part.get('scope_clauses'):
             scope_clauses, scope_subtitle = _prepare_scope(
@@ -222,6 +227,10 @@ def prepare_parts(q):
             'total': format_money(part.get('total_amount')),
             'tax_percent': part.get('tax_percent'),
             'tax_rows': part_tax_rows(q.get('tax_type'), part.get('tax_percent'), part.get('tax_amount')),
+            # DD-019: column labels for days / months, and BUG-06: rental charges with GST
+            # (the deposit is added after them, never inside a basic amount).
+            **rental_headers(units),
+            'rental_with_tax': format_money(_money(part.get('taxable_amount')) + _money(part.get('tax_amount'))),
             # DD-011: the part's saved terms (never the live master): master, then Payment, Billing.
             'terms': list(part.get('terms') or []),
             'terms_html': Markup(styled_terms(part_terms_html(list(part.get('terms') or []), category))),
@@ -230,6 +239,29 @@ def prepare_parts(q):
             'scope_subtitle': scope_subtitle,
         })
     return out
+
+def duration_label(duration, unit):
+    """DD-019: '03 Days', '01 Day', '12 Months' (zero-padded whole numbers)."""
+    shown = format_duration(duration if duration not in (None, '') else 1)
+    try:
+        one = Decimal(str(duration or 1)) == 1
+    except Exception:
+        one = False
+    word = 'Day' if unit == 'day' else 'Month'
+    return f"{shown} {word}{'' if one else 's'}"
+
+
+def rental_headers(units):
+    """DD-019: Rental column titles for the units in a part. All Days / all Months name the
+    unit. A mix uses neutral titles and prints "per day" / "per month" under each rate."""
+    if units == {'day'}:
+        return {'rate_header': 'Basic Rate / Per day / Per Unit', 'duration_header': 'No. of Days',
+                'mixed_units': False}
+    if units <= {'month'}:
+        return {'rate_header': 'Basic Rate / Per month / Per Unit', 'duration_header': 'No. of Months',
+                'mixed_units': False}
+    return {'rate_header': 'Basic Rate / Per Unit', 'duration_header': 'Duration', 'mixed_units': True}
+
 
 def part_terms_html(terms, category):
     """DD-011: a part's saved terms as the numbered list. The preserved renderer prints the

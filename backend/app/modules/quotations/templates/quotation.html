@@ -269,9 +269,9 @@
                   <th>Sr. No.</th>
                   {% if is_rental_part %}
                     <th>Product Description</th>
-                    <th>Basic Rate / Per month / Per Unit</th>
+                    <th>{{ part.rate_header | default('Basic Rate / Per month / Per Unit') }}</th>
                     <th>Qty.</th>
-                    <th>No. of Months</th>
+                    <th>{{ part.duration_header | default('No. of Months') }}</th>
                     <th>Amount</th>
                   {% else %}
                     <th>Description</th>
@@ -332,7 +332,7 @@
 
                       </td>
 
-                      <td class="num">{{ item.rate }}</td>
+                      <td class="num">{{ item.rate }}{% if is_rental_part and part.mixed_units and item.rate %}<div class="rate-unit">per {{ item.duration_unit | default('month') }}</div>{% endif %}</td>
                       <td class="center">
                         {% if item.qty_display is defined %}
                           {{ item.qty_display }}
@@ -347,8 +347,8 @@
                         <td class="center">
                           {% if is_rental_part %}
                             {# DD-014: "12 Months" as in the formats #}
-                            {# DD-018: zero-padded, "03 Months" / "01 Month" #}
-                            {{ item.duration_display }}{% if item.duration_display %} Month{{ '' if (item.duration | default(1) | float) == 1 else 's' }}{% endif %}
+                            {# DD-018 / DD-019: zero-padded, "03 Days" / "01 Month" / "12 Months" #}
+                            {% if item.duration_label is defined %}{{ item.duration_label }}{% else %}{{ item.duration_display }}{% if item.duration_display %} Month{{ '' if (item.duration | default(1) | float) == 1 else 's' }}{% endif %}{% endif %}
                           {% else %}
                             {{ item.duration_display }} {{ item.rate_unit }}
                           {% endif %}
@@ -376,6 +376,41 @@
               {% set remark_cell = '<td></td>' if has_remark else '' %}
 
               <tbody class="totals">
+                {% if is_rental_part and show_deposit %}
+                  {# BUG-06 (DD-019): GST is on the rental only. The refundable deposit is added
+                     after the rental total and is never part of a basic amount. #}
+                  <tr>
+                    <td colspan="{{ pre_amount_cols }}" class="label">Rental Charges{% if multi %} of part {{ letter }}{% endif %}</td>
+                    <td class="num">{{ part.subtotal }}</td>
+                    {{ remark_cell | safe }}
+                  </tr>
+                  {% if show_tax %}
+                    {% for tax_row in part_tax_rows %}
+                      <tr class="tax-row">
+                        <td colspan="{{ pre_amount_cols }}" class="label">{{ tax_row.label }} on Rental Charges</td>
+                        <td class="num">{{ tax_row.amount }}</td>
+                        {{ remark_cell | safe }}
+                      </tr>
+                    {% endfor %}
+                    <tr class="basic-total">
+                      <td colspan="{{ pre_amount_cols }}" class="label">Total Rental Charges (incl. GST)</td>
+                      <td class="num">{{ part.rental_with_tax | default(part.total) }}</td>
+                      {{ remark_cell | safe }}
+                    </tr>
+                  {% endif %}
+                  <tr>
+                    <td colspan="{{ pre_amount_cols }}" class="label">Refundable Security Deposit (no GST)</td>
+                    <td class="num">{{ part.security_deposit }}</td>
+                    {{ remark_cell | safe }}
+                  </tr>
+                  {% if show_tax %}
+                    <tr class="grand-total">
+                      <td colspan="{{ pre_amount_cols }}" class="label">Total Amount Payable (incl. refundable deposit){% if multi %} of part {{ letter }}{% endif %}</td>
+                      <td class="num">{{ part.total }}</td>
+                      {{ remark_cell | safe }}
+                    </tr>
+                  {% endif %}
+                {% else %}
                 {% if show_subtotal %}
                   <tr>
                     <td colspan="{{ pre_amount_cols }}" class="label">
@@ -424,6 +459,7 @@
                     <td class="num">{{ part.total }}</td>
                     {{ remark_cell | safe }}
                   </tr>
+                {% endif %}
                 {% endif %}
               </tbody>
             </table>

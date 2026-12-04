@@ -653,3 +653,6 @@ body,
 .signature-section { margin-top: 18mm; }
 .damage-table .c-sr   { width: 6%; }
 .damage-table .c-rate { width: 9%; }
+
+/* DD-019: "per day" / "per month" under the rate when a part mixes units. */
+.items-table td.num .rate-unit { font-size: 9pt; }

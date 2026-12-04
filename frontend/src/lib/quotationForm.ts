@@ -1,4 +1,4 @@
-import type { QuotationCategory, TaxType, TermType } from '../api/constants'
+import type { DurationUnit, QuotationCategory, TaxType, TermType } from '../api/constants'
 import type {
   DamageRow,
   LineOrigin,
@@ -23,7 +23,13 @@ import type {
 /** Master prices kept on a row picked from the product master (not sent to the API). */
 export type PickedProduct = Pick<
   Product,
-  'sale_price' | 'rental_price' | 'sale_price_missing' | 'rental_price_missing' | 'rental_period_unit'
+  | 'sale_price'
+  | 'rental_price'
+  | 'sale_price_missing'
+  | 'rental_price_missing'
+  | 'rental_period_unit'
+  | 'rental_price_daily'
+  | 'rental_price_daily_missing'
 >
 
 export interface ItemRow {
@@ -34,6 +40,10 @@ export interface ItemRow {
   rate: string
   rate_unit: string
   duration: string
+  /** DD-019: Rental lines are quoted per day or per month. */
+  duration_unit: DurationUnit
+  /** DD-019: printed under the description as a yellow "Note:". */
+  note: string
   /** Phase 2 product link. Empty for free-text lines. */
   category_id: string
   product_id: string
@@ -85,6 +95,8 @@ export interface PartValues {
   /** Print GST rows and Grand Total under the part. null = the default for its sale type. */
   showTax: boolean | null
   note: string
+  /** DD-019: the unit new Rental lines of this part start with. */
+  durationUnit: DurationUnit
   groups: GroupValues[]
   taxPercent: string
   freight: string
@@ -132,6 +144,8 @@ export const emptyItem = (group_no = 1): ItemRow => ({
   rate: '',
   rate_unit: '',
   duration: '1',
+  duration_unit: 'month',
+  note: '',
   category_id: '',
   product_id: '',
   productLabel: '',
@@ -160,6 +174,7 @@ export const emptyPart = (category: QuotationCategory | '' = '', title = ''): Pa
   title,
   showTax: null,
   note: '',
+  durationUnit: 'month',
   groups: [{ group_no: 1, title: '' }],
   taxPercent: '18',
   freight: '0',
@@ -204,9 +219,23 @@ export function isOutright(category: QuotationCategory | '' | null | undefined) 
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
-/** Σ quantity × deposit per unit of the lines (backend parts.deposit_total). */
-export function computedDeposit(items: Pick<ItemRow, 'quantity' | 'depositPerUnit'>[]) {
-  return round2(items.reduce((sum, r) => sum + (Number(r.quantity) || 0) * (Number(r.depositPerUnit) || 0), 0))
+/** DD-019: a month counts as 30 days. A Rental line carries a deposit only from 30 days. */
+export const DAYS_PER_MONTH = 30
+export const DEPOSIT_MIN_DAYS = 30
+
+/** DD-019: a line's rental period in days (backend parts.line_days). */
+export const lineDays = (r: Pick<ItemRow, 'duration'> & Partial<Pick<ItemRow, 'duration_unit'>>) =>
+  (Number(r.duration) || 1) * (r.duration_unit === 'day' ? 1 : DAYS_PER_MONTH)
+
+/** Σ quantity × deposit per unit of the lines rented for 30 days or more (backend parts.deposit_total). */
+export function computedDeposit(
+  items: (Pick<ItemRow, 'quantity' | 'depositPerUnit'> & Partial<Pick<ItemRow, 'duration' | 'duration_unit'>>)[],
+) {
+  return round2(
+    items
+      .filter((r) => lineDays({ duration: r.duration ?? '1', duration_unit: r.duration_unit }) >= DEPOSIT_MIN_DAYS)
+      .reduce((sum, r) => sum + (Number(r.quantity) || 0) * (Number(r.depositPerUnit) || 0), 0),
+  )
 }
 
 /** The deposit a part carries: computed for Rental unless overridden, none for Outright Sale. */
@@ -242,6 +271,12 @@ const SALE_TYPE_LABELS: Partial<Record<QuotationCategory, string>> = { CAMC: 'AM
 
 export const saleTypeLabel = (category: QuotationCategory | string) =>
   SALE_TYPE_LABELS[category as QuotationCategory] ?? category
+
+/** DD-019: the Days / Months choice of a Rental line or part. */
+export const DURATION_UNIT_OPTIONS: { value: DurationUnit; label: string }[] = [
+  { value: 'month', label: 'Months' },
+  { value: 'day', label: 'Days' },
+]
 
 /** Select options for a sale-type dropdown: stored value, display label. */
 export const SALE_TYPE_OPTIONS = SALE_TYPES.map((value) => ({ value, label: saleTypeLabel(value) }))
@@ -438,15 +473,26 @@ export const scopeKey = (v: Pick<PartValues, 'category' | 'items' | 'deposit'>) 
  * Rental. Null when the price is missing (DD-010: never auto-fill a missing price) or
  * the sale type has no product price (Airtime/Frequency, CAMC, NAMC).
  */
-export function productRate(p: PickedProduct, saleType: QuotationCategory | ''): number | null {
+export function productRate(
+  p: PickedProduct,
+  saleType: QuotationCategory | '',
+  unit: DurationUnit = 'month',
+): number | null {
   if (isOutright(saleType)) return p.sale_price_missing ? null : p.sale_price
+  if (saleType === 'Rental' && unit === 'day') return dailyMissing(p) ? null : (p.rental_price_daily ?? null)
   if (saleType === 'Rental') return p.rental_price_missing ? null : p.rental_price
   return null
 }
 
+/** DD-019: the daily price is missing when blank. It is never worked out from the monthly price. */
+const dailyMissing = (p: PickedProduct) =>
+  p.rental_price_daily_missing ?? (p.rental_price_daily === null || p.rental_price_daily === undefined)
+
 /** True when the sale type uses a master price and that price is missing. */
-export function priceMissing(p: PickedProduct, saleType: QuotationCategory | '') {
-  return (isOutright(saleType) && p.sale_price_missing) || (saleType === 'Rental' && p.rental_price_missing)
+export function priceMissing(p: PickedProduct, saleType: QuotationCategory | '', unit: DurationUnit = 'month') {
+  if (isOutright(saleType)) return p.sale_price_missing
+  if (saleType === 'Rental') return unit === 'day' ? dailyMissing(p) : p.rental_price_missing
+  return false
 }
 
 /** Category picker matches: prefix first ("H" → Handset), then substring. Active only. */
@@ -481,8 +527,21 @@ export function productDescription(p: Pick<Product, 'brand' | 'model_number' | '
   return label && name ? `${label} — ${name}` : label || name
 }
 
-const rentalUnit = (p: PickedProduct, saleType: QuotationCategory | '') =>
-  saleType === 'Rental' && p.rental_period_unit ? `per ${p.rental_period_unit}` : ''
+/** DD-019: "per day" / "per month" on a Rental line (backend parts.rate_unit_for). */
+const rentalUnit = (_p: PickedProduct | null, saleType: QuotationCategory | '', unit: DurationUnit = 'month') =>
+  saleType === 'Rental' ? `per ${unit}` : ''
+
+/**
+ * DD-019: switch a line between Days and Months. Its rate follows the master price for
+ * the new unit unless the user typed it; a missing daily price leaves the rate blank.
+ */
+export function setRowUnit(row: ItemRow, unit: DurationUnit, saleType: QuotationCategory | ''): ItemRow {
+  const next = { ...row, duration_unit: unit, rate_unit: rentalUnit(row.product, saleType, unit) }
+  if (!row.product || row.rateOverridden) return next
+  const rate = productRate(row.product, saleType, unit)
+  const origin = row.origin ? { ...row.origin, default: { ...row.origin.default, rate } } : row.origin
+  return { ...next, rate: rate === null ? '' : String(rate), origin }
+}
 
 /** Outright Sale has no duration: it is hidden on the form and fixed at 1. */
 export const usesDuration = (saleType: QuotationCategory | '') => !isOutright(saleType)
@@ -495,8 +554,10 @@ export function applyProduct(row: ItemRow, p: Product, saleType: QuotationCatego
     sale_price_missing: p.sale_price_missing,
     rental_price_missing: p.rental_price_missing,
     rental_period_unit: p.rental_period_unit,
+    rental_price_daily: p.rental_price_daily ?? null,
+    rental_price_daily_missing: p.rental_price_daily_missing ?? (p.rental_price_daily === null || p.rental_price_daily === undefined),
   }
-  const rate = productRate(picked, saleType)
+  const rate = productRate(picked, saleType, row.duration_unit)
   return {
     ...row,
     category_id: p.category_id,
@@ -507,7 +568,7 @@ export function applyProduct(row: ItemRow, p: Product, saleType: QuotationCatego
     product_code: p.product_code,
     unit: p.unit || 'Nos',
     rate: rate === null ? '' : String(rate),
-    rate_unit: rentalUnit(picked, saleType),
+    rate_unit: rentalUnit(picked, saleType, row.duration_unit),
     duration: usesDuration(saleType) ? row.duration : '1',
     rateOverridden: false,
     // DD-014: the product's HSN / SAC codes; a code typed on a free-text line is kept otherwise.
@@ -525,10 +586,10 @@ export function repriceRows(rows: ItemRow[], saleType: QuotationCategory | ''): 
   return rows.map((row) => {
     const r = usesDuration(saleType) ? row : { ...row, duration: '1' }
     if (!r.product || r.rateOverridden) return r
-    const rate = productRate(r.product, saleType)
+    const rate = productRate(r.product, saleType, r.duration_unit)
     // DD-015 (6c): the snapshot follows the master price the line now shows.
     const origin = r.origin ? { ...r.origin, default: { ...r.origin.default, rate } } : r.origin
-    return { ...r, rate: rate === null ? '' : String(rate), rate_unit: rentalUnit(r.product, saleType), origin }
+    return { ...r, rate: rate === null ? '' : String(rate), rate_unit: rentalUnit(r.product, saleType, r.duration_unit), origin }
   })
 }
 
@@ -555,6 +616,8 @@ function itemRowFromSaved(i: QuotationItem): ItemRow {
     rate: i.rate === null || i.rate === undefined ? '' : String(i.rate),
     rate_unit: i.rate_unit ?? '',
     duration: String(i.duration ?? 1),
+    duration_unit: i.duration_unit ?? 'month',
+    note: i.note ?? '',
     // DD-017 (BUG-04): the category comes back from the linked product, so the picker keeps it.
     category_id: (i.product_id && i.category_id) || '',
     product_id: i.product_id ?? '',
@@ -582,6 +645,7 @@ export function partFromSaved(p: Pick<QuotationPart, 'category' | 'items' | 'ter
     part_id: p.part_id ?? '',
     showTax: p.show_tax ?? null,
     note: p.note ?? '',
+    durationUnit: p.duration_unit ?? 'month',
     groups: (p.groups ?? []).map((g) => ({ group_no: g.group_no, title: g.title ?? '' })),
     taxPercent: String(p.tax_percent ?? 18),
     freight: String(p.freight ?? 0),
@@ -635,7 +699,7 @@ export const lines = (text: string) =>
     .map((l) => l.trim())
     .filter(Boolean)
 
-export const itemsPayload = (items: ItemRow[]): QuotationItemIn[] =>
+export const itemsPayload = (items: ItemRow[], rental = false): QuotationItemIn[] =>
   orderedIndexes(items).map((index, n) => {
     const r = items[index]
     return {
@@ -648,6 +712,9 @@ export const itemsPayload = (items: ItemRow[]): QuotationItemIn[] =>
       rate: r.rate.trim() === '' ? null : r.rate,
       rate_unit: r.rate_unit.trim() || null,
       duration: r.duration || '1',
+      // DD-019: only Rental lines carry a unit.
+      duration_unit: rental ? r.duration_unit : null,
+      note: r.note.trim() || null,
       position: n + 1,
       group_no: r.group_no || 1,
       hsn_code: r.hsn_code.trim() || null,
@@ -675,6 +742,7 @@ export function partsPayload(parts: PartValues[], mode: 'create' | 'edit'): Quot
       title: p.title.trim() || null,
       show_tax: p.showTax,
       note: p.note.trim() || null,
+      duration_unit: p.category === 'Rental' ? p.durationUnit : null,
       groups: used.map((g) => ({ group_no: g.group_no, title: g.title.trim() || null })),
       tax_percent: Number(p.taxPercent || 0),
       freight: Number(p.freight || 0),
@@ -685,7 +753,7 @@ export function partsPayload(parts: PartValues[], mode: 'create' | 'edit'): Quot
       payment_terms: p.paymentTerms || null,
       billing_terms: p.billingTerms || null,
       scope_clauses: mode === 'edit' || p.scopeEdited ? scopePayload(p.scope, p.scopeTable) : undefined,
-      items: itemsPayload(p.items),
+      items: itemsPayload(p.items, p.category === 'Rental'),
     }
   })
 }

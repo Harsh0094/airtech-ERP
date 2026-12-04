@@ -83,6 +83,10 @@ export const QUOTATION_STATUSES = [
 export type QuotationStatus = (typeof QUOTATION_STATUSES)[number]
 
 // DD-018: GST prints one "GST@18%" row (default); CGST/SGST the two halves; IGST one row.
+// DD-019: a Rental line is quoted per day or per month (backend quotations/schemas.py DurationUnit).
+export const DURATION_UNITS = ['month', 'day'] as const
+export type DurationUnit = (typeof DURATION_UNITS)[number]
+
 export const TAX_TYPES = ['GST', 'CGST/SGST', 'IGST'] as const
 export const TAX_TYPE_LABELS: Record<(typeof TAX_TYPES)[number], string> = {
   GST: 'GST (one row)',

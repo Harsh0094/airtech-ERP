@@ -23,21 +23,22 @@ DEFAULT_GST = Decimal("18")
 # Excel columns, in export order. Import accepts them in any order, case-insensitive.
 COLUMNS = ["category", "brand", "model_number", "name", "description", "unit",
            "sale_price", "rental_price", "rental_period_unit", "gst_rate", "active",
-           "hsn_code", "sac_code"]
+           "hsn_code", "sac_code", "rental_price_daily"]
 REQUIRED = ("category", "brand", "model_number", "name")
 HEADER_ALIASES = {"model": "model_number", "model_no": "model_number", "product_name": "name",
                   "gst": "gst_rate", "gst_%": "gst_rate", "rental_period": "rental_period_unit",
-                  "status": "active", "hsn": "hsn_code", "sac": "sac_code"}
+                  "status": "active", "hsn": "hsn_code", "sac": "sac_code",
+                  "rental_price_per_day": "rental_price_daily", "daily_rental_price": "rental_price_daily"}
 # Fields an update may change. Columns are fixed names, never user input.
 EDITABLE = ("category_id", "brand", "model_number", "name", "description", "unit",
             "sale_price", "rental_price", "rental_period_unit", "gst_rate", "hsn_code", "sac_code",
-            "deposit_per_unit")
+            "deposit_per_unit", "rental_price_daily")
 # Money-like fields compared as decimals when deciding what changed.
-DECIMAL_FIELDS = ("sale_price", "rental_price", "gst_rate", "deposit_per_unit")
+DECIMAL_FIELDS = ("sale_price", "rental_price", "gst_rate", "deposit_per_unit", "rental_price_daily")
 
 SELECT = """SELECT p.product_id, p.category_id, c.name AS category, p.product_code, p.brand,
     p.model_number, p.name, p.description, p.unit, p.sale_price, p.rental_price,
-    p.rental_period_unit, p.gst_rate, p.hsn_code, p.sac_code, p.accessory_type, p.inclusion_label,
+    p.rental_price_daily, p.rental_period_unit, p.gst_rate, p.hsn_code, p.sac_code, p.accessory_type, p.inclusion_label,
     p.catalogue_ref, p.status, p.created_at, p.updated_at,
     p.deposit_per_unit, c.deposit_per_unit AS category_deposit_per_unit
     FROM products p LEFT JOIN product_categories c ON c.category_id = p.category_id"""
@@ -55,7 +56,8 @@ def _out(row):
     data = dict(row)
     data["product_id"] = str(data["product_id"])
     data["category_id"] = str(data["category_id"])
-    for key in ("sale_price", "rental_price", "gst_rate", "deposit_per_unit", "category_deposit_per_unit"):
+    for key in ("sale_price", "rental_price", "rental_price_daily", "gst_rate", "deposit_per_unit",
+                "category_deposit_per_unit"):
         data[key] = _num(data.get(key))
     # 6d: the security deposit per unit used on Rental parts: the product's own value,
     # else its category's (Handset 5000, Base Station 8000, Amplifier 10000, others 0).
@@ -63,6 +65,8 @@ def _out(row):
     data["active"] = (data.pop("status", "Active") or "Active") == "Active"
     data["sale_price_missing"] = data["sale_price"] is None
     data["rental_price_missing"] = data["rental_price"] is None
+    # DD-019: the daily price is optional, so it is not part of the price-missing filter.
+    data["rental_price_daily_missing"] = data.get("rental_price_daily") is None
     return data
 
 
@@ -270,6 +274,7 @@ def _insert(db, values, actor, action):
         "name": values["name"], "description": values.get("description"),
         "unit": values.get("unit") or "Nos", "sale_price": values.get("sale_price"),
         "rental_price": values.get("rental_price"),
+        "rental_price_daily": values.get("rental_price_daily"),
         "rental_period_unit": values.get("rental_period_unit") or "month",
         "gst_rate": values["gst_rate"] if values.get("gst_rate") is not None else DEFAULT_GST,
         "hsn_code": values.get("hsn_code"), "sac_code": values.get("sac_code"),
@@ -281,10 +286,10 @@ def _insert(db, values, actor, action):
     }
     db.execute(text("""INSERT INTO products
         (product_id, category_id, product_code, brand, model_number, name, description, unit,
-         sale_price, rental_price, rental_period_unit, gst_rate, hsn_code, sac_code, deposit_per_unit,
-         accessory_type, inclusion_label, catalogue_ref, status, created_by, updated_by, created_at, updated_at)
+         sale_price, rental_price, rental_price_daily, rental_period_unit, gst_rate, hsn_code, sac_code,
+         deposit_per_unit, accessory_type, inclusion_label, catalogue_ref, status, created_by, updated_by, created_at, updated_at)
         VALUES (:product_id, :category_id, :product_code, :brand, :model_number, :name, :description,
-         :unit, :sale_price, :rental_price, :rental_period_unit, :gst_rate, :hsn_code, :sac_code,
+         :unit, :sale_price, :rental_price, :rental_price_daily, :rental_period_unit, :gst_rate, :hsn_code, :sac_code,
          :deposit_per_unit, :accessory_type, :inclusion_label, :catalogue_ref, :status, :actor, :actor, :now, :now)"""), {**record, "actor": str(actor["user_id"]), "now": now})
     _audit(db, product_id, action, actor, None, record)
     return _out({**record, "category": category["name"], "created_at": now, "updated_at": now})
@@ -450,7 +455,7 @@ def validate_row(raw: dict, categories: dict):
                 errors.append(f"{field} must be at most 20 characters")
             else:
                 values[field] = value
-    for field in ("sale_price", "rental_price"):
+    for field in ("sale_price", "rental_price", "rental_price_daily"):
         number = _decimal(raw.get(field), field, errors)
         if number is not None:
             values[field] = number
@@ -542,7 +547,7 @@ def export_xlsx(db: Session):
                       row["unit"], _num(row["sale_price"]), _num(row["rental_price"]),
                       row["rental_period_unit"], _num(row["gst_rate"]),
                       "Yes" if (row["status"] or "Active") == "Active" else "No",
-                      row.get("hsn_code"), row.get("sac_code")])
+                      row.get("hsn_code"), row.get("sac_code"), _num(row.get("rental_price_daily"))])
     output = io.BytesIO()
     workbook.save(output)
     return output.getvalue()

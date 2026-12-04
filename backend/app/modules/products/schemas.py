@@ -21,6 +21,9 @@ class ProductCreate(BaseModel):
     # Prices may be blank: the product is saved as "price missing" (DD-010).
     sale_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     rental_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    # DD-019: the price per day for Rental lines quoted in Days. Blank = missing, never
+    # calculated from the monthly price.
+    rental_price_daily: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     rental_period_unit: RentalPeriodUnit = "month"
     gst_rate: Decimal = Field(default=Decimal("18"), ge=0, le=28)
     # DD-014: HSN (goods) / SAC (services) codes, printed under the quotation line.
@@ -41,6 +44,7 @@ class ProductUpdate(BaseModel):
     unit: str | None = Field(default=None, min_length=1, max_length=30)
     sale_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     rental_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    rental_price_daily: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     rental_period_unit: RentalPeriodUnit | None = None
     gst_rate: Decimal | None = Field(default=None, ge=0, le=28)
     hsn_code: str | None = Field(default=None, max_length=20)
@@ -60,6 +64,8 @@ class ProductResponse(BaseModel):
     unit: str | None = None
     sale_price: float | None = None
     rental_price: float | None = None
+    rental_price_daily: float | None = None
+    rental_price_daily_missing: bool = True
     rental_period_unit: str | None = None
     gst_rate: float | None = None
     hsn_code: str | None = None

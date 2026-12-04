@@ -142,6 +142,10 @@ export function ProductListPage() {
                   <Td align="right">
                     <PriceCell value={p.rental_price} missing={p.rental_price_missing} />
                     {!p.rental_price_missing && <span className="text-xs text-slate-500"> /{p.rental_period_unit}</span>}
+                    {/* DD-019: the daily price, when set. */}
+                    {p.rental_price_daily !== null && p.rental_price_daily !== undefined && (
+                      <span className="block text-xs text-slate-500">{formatMoney(p.rental_price_daily)} /day</span>
+                    )}
                   </Td>
                   <Td align="right">{p.gst_rate}</Td>
                   <Td>{p.active ? 'Active' : 'Inactive'}</Td>

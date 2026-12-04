@@ -140,7 +140,8 @@ def test_create_and_update_store_hsn_and_sac(catalog):
 
 def test_excel_import_and_export_carry_hsn_and_sac(catalog):
     columns = product_service.COLUMNS
-    assert columns[-2:] == ["hsn_code", "sac_code"]
+    # DD-019: the daily rental price is appended after them.
+    assert columns[-3:] == ["hsn_code", "sac_code", "rental_price_daily"]
     row = ["Handset", "Kenwood", "K90T", "Kenwood K90T", None, None, 12500, None, None, None, "Yes",
            "85176290", "997316"]
     result = upload(catalog("Store Manager"), xlsx([row]), dry_run=False).json()
@@ -151,7 +152,7 @@ def test_excel_import_and_export_carry_hsn_and_sac(catalog):
     catalog.db.products[0].update({"hsn_code": "85442010", "sac_code": None})
     response = catalog("Admin").get("/api/v1/products/export")
     rows = list(load_workbook(io.BytesIO(response.content)).active.iter_rows(values_only=True))
-    assert rows[0][-2:] == ("hsn_code", "sac_code") and rows[1][-2:] == ("85442010", None)
+    assert rows[0][-3:-1] == ("hsn_code", "sac_code") and rows[1][-3:-1] == ("85442010", None)
 
 
 def test_import_accepts_hsn_and_sac_header_aliases():

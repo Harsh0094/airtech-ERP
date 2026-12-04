@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-018 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-019 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -808,4 +808,63 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
    - Rows of the items table and the damage table never split across pages, and both table headers repeat on a new page.
    - The totals and the signature block never split.
    - The signature block is always the last thing in the document.
+
+---
+
+## DD-019: Rental by days or months, deposit from 30 days, Rental totals order, line notes
+
+- **Status:** Decided, 2026-12-04 (owner QA round 1 step 3: REQ-01, REQ-02, BUG-06, and the line note from DD-018).
+- **PRD:** §10 (quotations), §9 (product master). Amends DD-010 (product prices), DD-014 (totals rows) and 6d (security deposit).
+- **Migration:** `backend/migrations/025_rental_days_and_line_notes.sql`. It only adds columns:
+  - `products.rental_price_daily NUMERIC(12,2)`
+  - `quotation_parts.duration_unit VARCHAR(10)`
+  - `quotation_items.note TEXT`
+
+  `quotation_items.duration_unit` and `rate_unit` already existed (migration 014) and are reused. Existing rows stay NULL, and NULL means **month**, so saved quotations total and print exactly as before.
+- **Implemented in:**
+  - Backend:
+    - `quotations/parts.py`: `line_days`, `deposit_total`, `rate_unit_for`.
+    - `quotations/service.py`: `_build_part`, `_insert_items`, `_insert_parts`, `_assemble_parts`, and the F23 keys.
+    - `quotations/schemas.py`: `DurationUnit`, `duration_unit` and `note`.
+    - `quotations/pdf_service.py` (`duration_label`, `rental_headers`, `rental_with_tax`) and `templates/quotation.html`.
+    - `products/schemas.py` and `products/service.py`.
+  - Frontend:
+    - `src/lib/quotationForm.ts`: `productRate`, `priceMissing`, `setRowUnit`, `lineDays`, `computedDeposit` and the payloads.
+    - `src/lib/totals.ts`: `totalsRows`.
+    - `QuotationPartCard.tsx`, `QuotationDetailPage.tsx`, `QuotationForm.tsx`, `ProductFormPage.tsx` and `ProductListPage.tsx`.
+  - Tests: `backend/tests/test_dd019_rental_days.py` and `frontend/tests/qaStep3.test.ts`.
+
+**Rules.**
+1. **Days or Months (REQ-01).**
+   - Each Rental line has a unit, `day` or `month`, set with a Days/Months switch next to its duration. The part stores a default unit (`quotation_parts.duration_unit`) that new lines take, and "Apply to all lines" sets it on every line.
+   - The server gives a Rental line without a unit the part's default, and fills a blank `rate_unit` with "per day" or "per month".
+   - Other sale types store no unit. Rental lines are always per day or per month, whatever the product's `rental_period_unit`.
+2. **Daily price [DEFAULT].**
+   - `products.rental_price_daily` is a separate, optional price per day. It is on the product form, the list ("₹ /day"), and the Excel import/export (column `rental_price_daily`, also read from "Rental price per day"), and it is audited like the other prices.
+   - It is **never calculated** from the monthly price. When it is blank, a Days line shows "Daily price missing" in red and its rate stays blank (DD-015 6c: Submit for approval is refused until the rate is entered).
+   - Switching a line's unit re-prices it from the master, unless the user typed the rate.
+   - The daily price is not part of the product list's "price missing" filter. The API returns `rental_price_daily_missing` instead.
+3. **Deposit from 30 days (REQ-02).**
+   - A line's period is duration × 1 for days, or × 30 for months (NULL counts as month).
+   - The computed deposit is Σ quantity × deposit per unit over lines of **30 days or more** (rule applied per line [DEFAULT]). A short rental therefore computes ₹0, and with no deposit the refund clause is left out of the scope.
+   - Sales may still override the deposit. The override is kept and tagged "changed", as in 6d.
+   - No GST is charged on the deposit.
+4. **Rental totals order (BUG-06) [DEFAULT].**
+   - A Rental part with a deposit prints, in this order:
+     1. Rental Charges
+     2. GST@18% on Rental Charges
+     3. **Total Rental Charges (incl. GST)** (= taxable + GST)
+     4. **Refundable Security Deposit (no GST)**
+     5. **Total Amount Payable (incl. refundable deposit)**
+   - With no deposit, the rows stay as in the reference Rental format: Total Basic Amount, GST, Grand Total.
+   - The deposit is never inside a "Basic Amount" on screen or in print.
+   - The form, the detail page (from the shared `totalsRows`), the combined PDF and the per-part PDFs all use this order.
+   - Display only: the stored part and header totals keep their meaning and values. The amount payable is the stored `total_amount`.
+5. **PDF labels.**
+   - The duration prints as "03 Days", "01 Day" or "12 Months".
+   - A part whose lines are all in days titles its columns "Basic Rate / Per day / Per Unit" and "No. of Days". All months keep "Per month" and "No. of Months".
+   - A mix uses "Basic Rate / Per Unit" and "Duration", with "per day" or "per month" printed under each rate [DEFAULT].
+6. **Line note.**
+   - `quotation_items.note` (max 1,000 characters) is typed per line ("Note, remark and locations") and prints under the description as a bold, yellow "Note:" (DD-018 rule 1).
+   - It is shown on the detail page, copied into revisions and recorded in the draft-edit history, as are the line and part units.
 

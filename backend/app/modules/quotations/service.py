@@ -214,6 +214,8 @@ def _assemble_parts(h, rows):
                 # 6d: the computed security deposit and whether Sales overrode it.
                 "deposit_computed": row.get("deposit_computed"),
                 "deposit_overridden": bool(row.get("deposit_overridden")),
+                # DD-019: the unit new Rental lines start with. None = month.
+                "duration_unit": row.get("duration_unit"),
                 "items": [],
             })
         by_id = {p["part_id"]: p for p in parts}
@@ -330,7 +332,7 @@ def _check_accessories(db, parts, kept=frozenset()):
 
 _ITEM_DEFAULTS = {"group_no": 1, "hsn_code": None, "sac_code": None, "remark": None,
                   "locations_title": None, "locations": [], "inclusions": [], "origin": None,
-                  "link_key": None, "deposit_per_unit": None}
+                  "link_key": None, "deposit_per_unit": None, "duration_unit": None, "note": None}
 
 
 def _json_safe(value):
@@ -394,7 +396,9 @@ def _insert_items(db, qid, items, part_id=None):
                     inclusions,
                     origin,
                     link_key,
-                    deposit_per_unit
+                    deposit_per_unit,
+                    duration_unit,
+                    note
                 )
                 VALUES (
                     :id,
@@ -422,7 +426,9 @@ def _insert_items(db, qid, items, part_id=None):
                     CAST(:inclusions AS jsonb),
                     CAST(:origin AS jsonb),
                     :link_key,
-                    :deposit_per_unit
+                    :deposit_per_unit,
+                    :duration_unit,
+                    :note
                 )
                 """
             ),
@@ -496,6 +502,7 @@ def _flat_spec(payload) -> dict:
     """The single part of a request sent without `parts` (the pre-Phase-5 form)."""
     return {
         "part_id": None, "category": payload.category, "title": None, "show_tax": None, "note": None,
+        "duration_unit": None,
         "groups": [], "tax_percent": payload.tax_percent, "freight": payload.freight,
         # 6d: an unsent deposit means "computed" for a Rental part, not 0.
         "security_deposit": payload.security_deposit if "security_deposit" in payload.model_fields_set else None,
@@ -575,6 +582,16 @@ def _build_part(db, enquiry, spec, position, previous=None, multi=False, validit
     category = spec["category"]
     items = [dict(i) for i in spec["items"]]
     _check_products(db, items)
+    # DD-019: a Rental line without its own unit takes the part's default (None = month).
+    # Other sale types keep what was sent: the unit only matters on Rental parts.
+    duration_unit = spec.get("duration_unit")
+    if duration_unit is None and previous is not None and previous.get("category") == category:
+        duration_unit = previous.get("duration_unit")
+    if category == "Rental":
+        for item in items:
+            item["duration_unit"] = item.get("duration_unit") or duration_unit
+            if item["duration_unit"] and not (item.get("rate_unit") or "").strip():
+                item["rate_unit"] = quotation_parts.rate_unit_for(item["duration_unit"])
     same = previous is not None and previous.get("category") == category
     payment_terms = terms_engine.default_payment(category, _clean_option(spec.get("payment_terms")))
     billing_terms = _clean_option(spec.get("billing_terms"))
@@ -623,6 +640,7 @@ def _build_part(db, enquiry, spec, position, previous=None, multi=False, validit
         "title": (spec.get("title") or "").strip() or None,
         "show_tax": show_tax,
         "note": (spec.get("note") or "").strip() or None,
+        "duration_unit": duration_unit if category == "Rental" else None,
         "groups": quotation_parts.normalize_groups(spec.get("groups"), items),
         "tax_percent": spec.get("tax_percent"),
         "freight": spec.get("freight") or 0,
@@ -659,7 +677,7 @@ def _header_from_parts(parts) -> dict:
 
 _PART_COLUMNS = ("part_id", "position", "category", "title", "show_tax", "note", "tax_percent", "freight",
                  "security_deposit", "payment_terms", "billing_terms", "scope_subtitle",
-                 "deposit_computed", "deposit_overridden")
+                 "deposit_computed", "deposit_overridden", "duration_unit")
 
 
 def _insert_parts(db, qid, parts):
@@ -672,13 +690,13 @@ def _insert_parts(db, qid, parts):
                 tax_percent, freight, security_deposit, subtotal, taxable_amount, tax_amount,
                 total_basic_amount, total_amount, terms_json, payment_terms, billing_terms,
                 master_terms_snapshot, scope_json, scope_subtitle, deposit_computed, deposit_overridden,
-                created_at)
+                duration_unit, created_at)
             VALUES (
                 :part_id, :qid, :position, :category, :title, :show_tax, :note, CAST(:groups AS jsonb),
                 :tax_percent, :freight, :security_deposit, :subtotal, :taxable_amount, :tax_amount,
                 :total_basic_amount, :total_amount, CAST(:terms AS jsonb), :payment_terms, :billing_terms,
                 CAST(:snapshot AS jsonb), CAST(:scope AS jsonb), :scope_subtitle, :deposit_computed,
-                COALESCE(:deposit_overridden, FALSE), CURRENT_TIMESTAMP)
+                COALESCE(:deposit_overridden, FALSE), :duration_unit, CURRENT_TIMESTAMP)
         """), {
             "qid": str(qid),
             **{k: part.get(k) for k in _PART_COLUMNS},
@@ -1070,10 +1088,11 @@ _TRACKED_FIELDS = ("subject", "requirement", "validity_days", "tax_percent", "ta
                    "attendees", "body_text")
 _TRACKED_TOTALS = (("subtotal", 0), ("taxable_amount", 1), ("tax_amount", 2), ("total_amount", 3))
 _ITEM_KEYS = ("description", "product_id", "quantity", "unit", "rate", "rate_unit", "duration",
-              "group_no", "hsn_code", "sac_code", "remark", "locations_title", "locations", "inclusions")
+              "duration_unit", "group_no", "hsn_code", "sac_code", "remark", "note", "locations_title",
+              "locations", "inclusions")
 # DD-014: part values recorded by F23 (besides its items).
-_PART_KEYS = ("category", "title", "show_tax", "note", "groups", "tax_percent", "freight", "security_deposit",
-              "payment_terms", "billing_terms", "terms", "scope_clauses")
+_PART_KEYS = ("category", "title", "show_tax", "note", "duration_unit", "groups", "tax_percent", "freight",
+              "security_deposit", "payment_terms", "billing_terms", "terms", "scope_clauses")
 # Request fields that change a part (the flat single-part form of PART_FIELDS).
 _PART_LEVEL = ("tax_percent", "freight", "security_deposit", "terms", "payment_terms", "billing_terms",
                "scope_clauses")

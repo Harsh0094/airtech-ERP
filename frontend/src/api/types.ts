@@ -14,6 +14,7 @@ import type {
   Role,
   SentChannel,
   TaxType,
+  DurationUnit,
   TermType,
   AccessoryType,
 } from './constants'
@@ -244,6 +245,10 @@ export interface QuotationItemIn {
   rate: Num | null
   rate_unit?: string | null
   duration?: Num
+  /** DD-019: Rental lines: 'day' or 'month'. Null on older lines = month. */
+  duration_unit?: DurationUnit | null
+  /** DD-019: printed under the description as a yellow "Note:". */
+  note?: string | null
   position?: number
   /** DD-014: group within the part (1a, 1b, 2a … numbering when a part has several groups). */
   group_no?: number
@@ -297,6 +302,8 @@ export interface QuotationPart {
   /** Print GST rows and Grand Total under the part. */
   show_tax: boolean
   note: string | null
+  /** DD-019: the unit new Rental lines of the part start with. Null = month. */
+  duration_unit?: DurationUnit | null
   groups: QuotationGroup[]
   tax_percent: Num
   freight: Num
@@ -328,6 +335,7 @@ export interface QuotationPartIn {
   title?: string | null
   show_tax?: boolean | null
   note?: string | null
+  duration_unit?: DurationUnit | null
   groups?: QuotationGroup[]
   tax_percent: number
   freight: number
@@ -819,6 +827,9 @@ export interface Product {
   unit: string | null
   sale_price: number | null
   rental_price: number | null
+  /** DD-019: the price per day for Rental lines in Days. Null = missing, never calculated. */
+  rental_price_daily?: number | null
+  rental_price_daily_missing?: boolean
   rental_period_unit: RentalPeriodUnit | null
   gst_rate: number | null
   /** DD-014: HSN (goods) / SAC (services) code, copied onto quotation lines. */
@@ -863,6 +874,8 @@ export interface ProductInput {
   unit: string
   sale_price: number | null
   rental_price: number | null
+  /** DD-019: null = missing (never calculated from the monthly price). */
+  rental_price_daily?: number | null
   rental_period_unit: RentalPeriodUnit
   gst_rate: number
   hsn_code: string | null

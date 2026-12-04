@@ -43,6 +43,7 @@ import {
   toLocalInput,
 } from '../../lib/format'
 import { isEditable, isOwnSubmission, quotationStatusLabel } from '../../lib/quotation'
+import { totalsRows } from '../../lib/totals'
 import { inclusionLabel, savedBlankRateLines } from '../../lib/accessoryForm'
 import { DamageTable } from './QuotationForm'
 import { canApproveQuotation, canWriteQuotation } from '../../lib/role'
@@ -933,8 +934,12 @@ function QuotationParts({ q }: { q: Quotation }) {
               </div>
             ))}
             <div className="border-t border-slate-200 pt-2" />
-            <TotalRow label="Total Basic Amount" value={q.total_basic_amount ?? q.taxable_amount} />
+            {/* BUG-06 (DD-019): the deposit is never inside the basic amount. */}
+            <TotalRow label="Total Basic Amount" value={q.taxable_amount} />
             <TotalRow label={q.tax_type} value={q.tax_amount} />
+            {Number(q.security_deposit) > 0 && (
+              <TotalRow label="Refundable Security Deposit (no GST)" value={q.security_deposit} />
+            )}
             <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
               <dt>Quotation total</dt>
               <dd className="tabular-nums">{formatMoney(q.total_amount)}</dd>
@@ -1029,6 +1034,11 @@ function PartView({ part: p, multi, taxType }: { part: QuotationPart; multi: boo
                         <span className="bg-yellow-100">{i.locations_title || 'Locations:'}</span> {i.locations.join(' · ')}
                       </div>
                     )}
+                    {i.note && (
+                      <div className="text-xs text-slate-800">
+                        <span className="bg-yellow-100 font-semibold">Note:</span> <span className="bg-yellow-100">{i.note}</span>
+                      </div>
+                    )}
                     {i.remark && <div className="text-xs italic text-slate-500">Remark: {i.remark}</div>}
                   </Td>
                   <Td align="right">
@@ -1041,42 +1051,59 @@ function PartView({ part: p, multi, taxType }: { part: QuotationPart; multi: boo
                       formatMoney(i.rate)
                     )}
                   </Td>
-                  <Td align="right">{formatQty(i.duration)}</Td>
+                  <Td align="right">
+                    {formatQty(i.duration)}
+                    {p.category === 'Rental' && (
+                      <span className="text-xs text-slate-500"> {i.duration_unit === 'day' ? 'days' : 'months'}</span>
+                    )}
+                  </Td>
                   <Td align="right">{formatMoney(i.line_total)}</Td>
                 </tr>,
               ]
             })}
           </tbody>
         </Table>
-        <dl className="ml-auto w-80 space-y-1 px-5 py-4 text-sm">
-          <TotalRow label="Subtotal" value={p.subtotal} />
-          {Number(p.freight) > 0 && <TotalRow label="Freight" value={p.freight} />}
-          {Number(p.security_deposit) > 0 && (
-            <TotalRow
-              label={
-                p.deposit_changed ? (
-                  <>
-                    Security deposit{' '}
-                    <span
-                      className="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
-                      title={`Computed ${formatMoney(p.deposit_computed ?? 0)} (qty × deposit per unit)`}
-                    >
-                      changed
-                    </span>
-                  </>
-                ) : (
-                  'Security deposit'
-                )
-              }
-              value={p.security_deposit}
-            />
+        <dl className="ml-auto w-96 space-y-1 px-5 py-4 text-sm">
+          {/* BUG-06 (DD-019): the rows and order the PDF prints; the deposit is never in a basic amount. */}
+          {totalsRows({
+            category: p.category,
+            subtotal: p.subtotal,
+            freight: p.freight,
+            deposit: p.security_deposit,
+            taxable: p.taxable_amount,
+            tax: p.tax_amount,
+            total: p.total_amount,
+            taxLabel: `${taxType} @ ${p.tax_percent}%${p.show_tax ? '' : ' (not printed)'}`,
+            showTax: true,
+            of,
+          }).map((row) =>
+            row.grand ? (
+              <div key={row.label} className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
+                <dt>{row.label}</dt>
+                <dd className="tabular-nums">{formatMoney(row.value)}</dd>
+              </div>
+            ) : (
+              <TotalRow
+                key={row.label}
+                label={
+                  p.deposit_changed && /deposit/i.test(row.label) ? (
+                    <>
+                      {row.label}{' '}
+                      <span
+                        className="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
+                        title={`Computed ${formatMoney(p.deposit_computed ?? 0)} (qty × deposit per unit, lines of 30 days or more)`}
+                      >
+                        changed
+                      </span>
+                    </>
+                  ) : (
+                    row.label
+                  )
+                }
+                value={row.value}
+              />
+            ),
           )}
-          <TotalRow label={`Total Basic Amount${of}`} value={p.total_basic_amount} />
-          <TotalRow label={`${taxType} @ ${p.tax_percent}%${p.show_tax ? '' : ' (not printed)'}`} value={p.tax_amount} />
-          <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
-            <dt>Grand Total{of}</dt>
-            <dd className="tabular-nums">{formatMoney(p.total_amount)}</dd>
-          </div>
         </dl>
         {p.note && <p className="border-t border-slate-100 px-5 py-3 text-sm text-slate-700">Note: {p.note}</p>}
       </Card>

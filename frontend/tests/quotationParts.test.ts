@@ -85,9 +85,10 @@ test('part and overall totals follow the backend rule', () => {
     items: [{ quantity: '2', rate: '900', duration: '12' }], freight: '0', taxPercent: '18', securityDeposit: '5000',
   })
   assert.deepEqual(a, { subtotal: 24200, freight: 0, deposit: 0, taxable: 24200, tax: 4356, basic: 24200, total: 28556 })
-  assert.deepEqual(b, { subtotal: 21600, freight: 0, deposit: 5000, taxable: 21600, tax: 3888, basic: 26600, total: 30488 })
+  // BUG-06 (DD-019): the deposit is never inside the basic amount, only in the total payable.
+  assert.deepEqual(b, { subtotal: 21600, freight: 0, deposit: 5000, taxable: 21600, tax: 3888, basic: 21600, total: 30488 })
   assert.equal(computeOverall([a, b]).total, 59044)
-  assert.equal(computeOverall([a, b]).basic, 50800)
+  assert.equal(computeOverall([a, b]).basic, 45800)
 })
 
 test('parts payload: stored ids, terms, scope only when edited on create, always on edit', () => {

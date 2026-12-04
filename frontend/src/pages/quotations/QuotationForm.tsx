@@ -355,6 +355,7 @@ export function QuotationForm({
             <div className="border-t border-slate-200 pt-2" />
             <MoneyRow label="Total Basic Amount" value={overall.basic} />
             <MoneyRow label={`${v.taxType}`} value={overall.tax} />
+            {overall.deposit > 0 && <MoneyRow label="Refundable Security Deposit (no GST)" value={overall.deposit} />}
             <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
               <dt>Quotation total</dt>
               <dd className="tabular-nums">{formatMoney(overall.total)}</dd>

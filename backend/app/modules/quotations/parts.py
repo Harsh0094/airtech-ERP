@@ -67,11 +67,30 @@ def part_totals(items, freight, tax_percent, security_deposit) -> dict:
             "total_basic_amount": basic, "total_amount": money(basic + tax)}
 
 
+# DD-019: a month counts as 30 days. A Rental line carries a deposit only from 30 days.
+DAYS_PER_MONTH = 30
+DEPOSIT_MIN_DAYS = 30
+RATE_UNITS = {"day": "per day", "month": "per month"}
+
+
+def rate_unit_for(duration_unit) -> str:
+    """'per day' / 'per month' for a Rental line's unit (None = month)."""
+    return RATE_UNITS.get(duration_unit or "month", "per month")
+
+
+def line_days(item) -> Decimal:
+    """DD-019: the rental period of a line in days: duration × 1 (day) or × 30 (month,
+    also when no unit is stored)."""
+    duration = Decimal(str(item.get("duration") or 1))
+    return duration if item.get("duration_unit") == "day" else duration * DAYS_PER_MONTH
+
+
 def deposit_total(items) -> Decimal:
     """6d: a Rental part's security deposit: Σ quantity × deposit per unit (the line's
-    snapshot, blank = 0). Duration does not count. No GST is charged on it."""
+    snapshot, blank = 0). DD-019: only lines rented for 30 days or more count, so a
+    short rental computes ₹0. No GST is charged on it."""
     return money(sum((Decimal(str(i.get("quantity") or 0)) * Decimal(str(i.get("deposit_per_unit") or 0))
-                      for i in items or []), Decimal("0")))
+                      for i in items or [] if line_days(i) >= DEPOSIT_MIN_DAYS), Decimal("0")))
 
 
 def deposit_changed(part) -> bool:

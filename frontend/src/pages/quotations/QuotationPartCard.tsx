@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { ApiError } from '../../api/client'
-import type { QuotationCategory } from '../../api/constants'
+import type { DurationUnit, QuotationCategory } from '../../api/constants'
 import { quotationsApi } from '../../api/quotations'
 import { quotationTermsApi } from '../../api/quotationTerms'
 import type { AccessoryBrief, DamageRow, KitExpansion, Product, ProductCategory, QuoteOptions, TermOption } from '../../api/types'
@@ -44,6 +44,8 @@ import {
   scopeFromClauses,
   scopeKey,
   scopePreviewItems,
+  setRowUnit,
+  DURATION_UNIT_OPTIONS,
   SALE_TYPE_OPTIONS,
   isOutright,
   unlinkProduct,
@@ -51,7 +53,7 @@ import {
   type ItemRow,
   type PartValues,
 } from '../../lib/quotationForm'
-import { computePartTotals, lineTotal } from '../../lib/totals'
+import { computePartTotals, lineTotal, totalsRows } from '../../lib/totals'
 import { CategoryPicker, ProductPicker } from './ItemPickers'
 import { loadQuoteOptions } from '../../api/accessories'
 import { KitPrompts, LineAccessories } from './LineAccessories'
@@ -151,14 +153,19 @@ export function QuotationPartCard({
     if (next !== undefined && part.items[next].group_no === group) categoryInputs.current[part.items[next].rowId]?.focus()
     else addButtons.current[group]?.focus()
   }
+  // DD-019: new Rental lines start with the part's default unit.
+  const newRow = (group: number): ItemRow => ({
+    ...emptyItem(group),
+    duration_unit: part.category === 'Rental' ? part.durationUnit : 'month',
+  })
   const addItem = (group: number) => {
-    const row = emptyItem(group)
+    const row = newRow(group)
     focusRow.current = row.rowId
     onChange((p) => ({ ...p, items: [...p.items, row] }))
   }
   const addGroup = () => {
     const group = Math.max(...groups.map((g) => g.group_no)) + 1
-    const row = emptyItem(group)
+    const row = newRow(group)
     focusRow.current = row.rowId
     onChange((p) => ({ ...p, groups: [...partGroups(p), { group_no: group, title: '' }], items: [...p.items, row] }))
   }
@@ -373,6 +380,28 @@ export function QuotationPartCard({
           </Field>
         </div>
 
+        {part.category === 'Rental' && (
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="Rental period of new lines" hint="Each line can still be switched between Days and Months.">
+              <Select
+                className="w-40"
+                value={part.durationUnit}
+                onChange={(ev) => set('durationUnit', ev.target.value as DurationUnit)}
+                options={DURATION_UNIT_OPTIONS}
+              />
+            </Field>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                onChange((p) => ({ ...p, items: p.items.map((r) => setRowUnit(r, p.durationUnit, p.category)) }))
+              }
+            >
+              Apply to all lines
+            </Button>
+          </div>
+        )}
+
         <section className="space-y-3">
           <div className="grid grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
             <span className="col-span-2">Category</span>
@@ -534,15 +563,28 @@ export function QuotationPartCard({
             </label>
           </div>
           <dl className="w-full space-y-1 text-sm md:w-72">
-            <MoneyRow label="Subtotal" value={totals.subtotal} />
-            <MoneyRow label="+ Freight" value={totals.freight} />
-            <MoneyRow label="+ Security deposit" value={totals.deposit} />
-            <MoneyRow label={`Total Basic Amount${multi ? ` of part ${letter}` : ''}`} value={totals.basic} strong />
-            <MoneyRow label={`GST @ ${part.taxPercent || 0}%`} value={totals.tax} muted={!showTax} />
-            <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
-              <dt>Grand Total{multi ? ` of part ${letter}` : ''}</dt>
-              <dd className="tabular-nums">{formatMoney(totals.total)}</dd>
-            </div>
+            {/* BUG-06 (DD-019): the rows and order the PDF prints. */}
+            {totalsRows({
+              category: part.category,
+              subtotal: totals.subtotal,
+              freight: totals.freight,
+              deposit: totals.deposit,
+              taxable: totals.taxable,
+              tax: totals.tax,
+              total: totals.total,
+              taxLabel: `GST @ ${part.taxPercent || 0}%`,
+              showTax,
+              of: multi ? ` of part ${letter}` : '',
+            }).map((row) =>
+              row.grand ? (
+                <div key={row.label} className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
+                  <dt>{row.label}</dt>
+                  <dd className="tabular-nums">{formatMoney(row.value)}</dd>
+                </div>
+              ) : (
+                <MoneyRow key={row.label} label={row.label} value={row.value} strong={row.strong} muted={row.muted} />
+              ),
+            )}
             <p className="text-xs text-slate-500">Preview; the server calculates the saved totals.</p>
           </dl>
         </div>
@@ -721,7 +763,17 @@ export function DamageTable({ rows, note }: { rows: DamageRow[]; note?: string }
   )
 }
 
-export function MoneyRow({ label, value, strong, muted }: { label: string; value: number; strong?: boolean; muted?: boolean }) {
+export function MoneyRow({
+  label,
+  value,
+  strong,
+  muted,
+}: {
+  label: string
+  value: number | string
+  strong?: boolean
+  muted?: boolean
+}) {
   return (
     <div className={`flex justify-between ${strong ? 'font-medium text-slate-800' : 'text-slate-600'} ${muted ? 'opacity-60' : ''}`}>
       <dt>{label}</dt>
@@ -850,10 +902,11 @@ function ItemEditor({
     } else afterQty()
   }
 
-  const master = row.product ? productRate(row.product, saleType) : null
-  const missing = row.product ? priceMissing(row.product, saleType) : false
+  const master = row.product ? productRate(row.product, saleType, row.duration_unit) : null
+  const missing = row.product ? priceMissing(row.product, saleType, row.duration_unit) : false
   const overridden = row.product !== null && row.rateOverridden && master !== null && Number(row.rate) !== master
-  const hasExtras = !!(row.remark.trim() || row.locations.trim() || row.locations_title.trim())
+  const hasExtras = !!(row.note.trim() || row.remark.trim() || row.locations.trim() || row.locations_title.trim())
+  const isRental = saleType === 'Rental'
 
   return (
     <div className="space-y-1.5 rounded-md border border-slate-100 bg-white p-2">
@@ -928,7 +981,8 @@ function ItemEditor({
           />
           {rateBlank && (
             <span className="mt-0.5 block text-xs font-medium text-rose-700">
-              {missing ? 'Price missing — ' : ''}Rate blank: enter it before Submit for approval
+              {missing ? (isRental && row.duration_unit === 'day' ? 'Daily price missing — ' : 'Price missing — ') : ''}Rate
+              blank: enter it before Submit for approval
             </span>
           )}
           {overridden && <span className="mt-0.5 block text-xs text-slate-500">Master price {formatMoney(master)}</span>}
@@ -943,18 +997,31 @@ function ItemEditor({
           list="quotation-units"
         />
         {hasDuration ? (
-          <Input
-            ref={durationRef}
-            className="col-span-1 px-2"
-            type="number"
-            min="0"
-            step="any"
-            value={row.duration}
-            onChange={field('duration')}
-            onKeyDown={(ev) => tabFrom(ev, 'duration')}
-            aria-label="Duration"
-            title="Months/periods for rental or AMC"
-          />
+          <div className="col-span-1 space-y-1">
+            <Input
+              ref={durationRef}
+              className="px-2"
+              type="number"
+              min="0"
+              step="any"
+              value={row.duration}
+              onChange={field('duration')}
+              onKeyDown={(ev) => tabFrom(ev, 'duration')}
+              aria-label="Duration"
+              title={isRental ? 'Number of days or months' : 'Months/periods for AMC'}
+            />
+            {isRental && (
+              /* DD-019: Days or Months per Rental line; the rate follows the master price for the unit. */
+              <Select
+                className="px-1 py-1 text-xs"
+                value={row.duration_unit}
+                onChange={(ev) => onChange(setRowUnit(row, ev.target.value as DurationUnit, saleType))}
+                options={DURATION_UNIT_OPTIONS}
+                aria-label="Duration unit"
+                tabIndex={-1}
+              />
+            )}
+          </div>
         ) : (
           <span className="col-span-1" />
         )}
@@ -1064,9 +1131,18 @@ function ItemEditor({
       )}
       <details open={hasExtras} className="text-sm">
         <summary className="cursor-pointer select-none text-xs text-slate-500 hover:text-slate-700">
-          Remark and locations{hasExtras ? '' : ' (optional)'}
+          Note, remark and locations{hasExtras ? '' : ' (optional)'}
         </summary>
         <div className="mt-2 grid grid-cols-12 gap-2">
+          <Textarea
+            className="col-span-12"
+            value={row.note}
+            onChange={field('note')}
+            rows={2}
+            maxLength={1000}
+            placeholder='Note printed under the description as a yellow "Note: …" (e.g. Rs.1,200 towards rental + Rs.150 towards damages)'
+            aria-label="Note"
+          />
           <Textarea
             className="col-span-5"
             value={row.remark}

@@ -42,6 +42,10 @@ class LineOrigin(BaseModel):
     default: dict = Field(default_factory=dict)
 
 
+# DD-019: a Rental line is quoted per day or per month. None (older lines) = month.
+DurationUnit = Literal["day", "month"]
+
+
 class QuotationItemIn(BaseModel):
     description: str = Field(min_length=1, max_length=2000)
     # Optional link to the product master (Phase 2). Free-text lines leave it empty.
@@ -54,6 +58,9 @@ class QuotationItemIn(BaseModel):
     rate: Decimal | None = Field(default=None, ge=0)
     rate_unit: str | None = Field(default=None, max_length=100)
     duration: Decimal = Field(default=Decimal("1"), gt=0)
+    duration_unit: DurationUnit | None = None
+    # DD-019: printed under the description as a yellow "Note:" (DD-018).
+    note: str | None = Field(default=None, max_length=1000)
     payment_terms: str | None = None
     billing_terms: str | None = None
     position: int = Field(default=1, ge=1)
@@ -71,7 +78,7 @@ class QuotationItemIn(BaseModel):
     origin: LineOrigin | None = None
     link_key: str | None = Field(default=None, max_length=64)
 
-    @field_validator("hsn_code", "sac_code", "remark", "locations_title", "link_key")
+    @field_validator("hsn_code", "sac_code", "remark", "locations_title", "link_key", "note")
     @classmethod
     def _blank_is_none(cls, value):
         value = (value or "").strip()
@@ -136,6 +143,8 @@ class QuotationPartIn(BaseModel):
     # Print GST rows and Grand Total under the part (default: off for Outright Sale).
     show_tax: bool | None = None
     note: str | None = Field(default=None, max_length=3000)
+    # DD-019: the unit new Rental lines of this part start with (day or month).
+    duration_unit: DurationUnit | None = None
     groups: list[QuotationGroupIn] = Field(default_factory=list, max_length=26)
     tax_percent: Decimal = Field(default=Decimal("18"), ge=0, le=100)
     freight: Decimal = Field(default=Decimal("0"), ge=0)
