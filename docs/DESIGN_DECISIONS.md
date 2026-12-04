@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-020 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-021 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -908,4 +908,55 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
    - In-app navigation is not blocked, because `BrowserRouter` has no blocker. The draft covers it.
 5. **Return after sign-in.** An expired session goes to `/login?expired=1` with the current path and query as `from`, so signing in returns to the same form and its Restore banner. When drafts exist, the expiry notice says the unsaved quotation changes are kept on this device.
 6. **Later.** The audit's 15-minute inactivity logout and user management (H5) are not part of this decision.
+
+---
+
+## DD-021: Format fixes from the reference Rental comparison, and the Rental deposit switch
+
+- **Status:** Decided, 2026-12-04 (owner format review #16–#18; owner decision: the deposit defaults to **Auto**).
+- **PRD:** §10 (quotation PDF), §9 (product master). Amends DD-018 rule 3 (letter line breaks), DD-014 (Product Code line) and DD-019 rule 3 (deposit).
+- **Migration:** `backend/migrations/026_along_with_and_deposit_mode.sql`. It adds three columns and fills only empty category texts:
+  - `product_categories.along_with_text`
+  - `products.along_with_text`
+  - `quotation_parts.deposit_mode`
+
+  It seeds the Amplifier and Base Station "along with" text where it is still empty.
+- **Implemented in:**
+  - Backend:
+    - `pdf_service.py`: `printed_blocks`, `print_product_code_rules`, `shows_product_code`.
+    - `templates/quotation.html`.
+    - `products/service.py` (`_out`, `update_category`) and `products/schemas.py`.
+    - `quotations/service.py`: `_deposit_mode`, `_part_deposit`, `form_defaults`.
+    - `GET /quotations/form-defaults`.
+  - Frontend:
+    - `src/lib/quotationForm.ts`: `withAlongWith`, `depositModeOf`, `effectiveDeposit`, the payloads.
+    - `QuotationPartCard.tsx` and `QuotationForm.tsx`.
+    - `ProductFormPage.tsx`, and `CategoryAlongWith` in `CategoryDeposits.tsx`.
+  - Tests: `backend/tests/test_dd021_format_fixes.py` and `frontend/tests/qaFormatFixes.test.ts`.
+
+**Rules.**
+1. **Letter paragraphs (#16).**
+   - Within a blank-line block of the saved body, a single line break prints as a space only when the sentence continues.
+   - A line ending in `,` `.` `:` `;` `!` or `?` ends a printed paragraph.
+   - A line opening a letter paragraph also starts one: "Dear …", "Greetings…", "This is with reference…", "With reference…", "We take this opportunity…", "We have pleasure…", "We are pleased…", "Thanking…", "Thank you…", "With Regards…", "Yours…".
+   - Caveat: a sentence wrapped right after a comma also breaks there. Type such text on one line.
+   - The saved text and the email body are not changed.
+2. **Product Code line (#17).**
+   - "Product Code:" prints per sale type, read from the Admin configuration key `quotation.print_product_code`, for example `{"Rental": false}`. That is also the code default.
+   - Sale types not listed print it. Rental, which follows the reference Rental format, does not.
+   - It moves to the quotation style in G5.
+3. **"along with" text (#18).**
+   - Product categories, and optionally products, carry an "along with" text. The product's own text wins over the category's.
+   - The seeds are:
+     - Amplifier: "N-male Connectors, T-Connectors, Low Loss RF Cable, 7.5 DB Antennas & power Supply etc."
+     - Base Station: "Microphone, DC Cable, Bracket, Connectors, RF Cables, Antennas & Power Supply etc."
+   - Picking a product in a quotation fills the line description as "<description> along with <text>". It is an editable snapshot: saved quotations never change.
+   - Leave the text empty where a DD-015 standard accessory set already prints the "along with" list (handsets), otherwise it prints twice.
+   - Store Manager and Admin edit the category text on the products page. Changes are audited in `product_category_audit`: `category_updated`, while a change to the deposit alone stays `deposit_updated`.
+4. **Rental deposit switch [owner decision: Auto].**
+   - Each Rental part has "Deposit: Auto / None".
+     - **Auto** is the DD-019 computation (≥ 30 days).
+     - **None** charges ₹0 with no "changed" tag and no refund clause, for "Including Damages" quotes that carry a damage component in the rate.
+   - A new part takes the Admin default `quotation.rental_deposit_default` (`auto` in code). The form reads it from `GET /quotations/form-defaults` (quotation writers only).
+   - A saved part keeps its choice. Parts saved before DD-021 (NULL) count as Auto.
 

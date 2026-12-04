@@ -152,6 +152,9 @@ class QuotationPartIn(BaseModel):
     # deposit_overridden=true is kept and tagged "changed". Unsent = the computed value.
     security_deposit: Decimal | None = Field(default=None, ge=0)
     deposit_overridden: bool | None = None
+    # DD-021: Rental parts: "auto" computes the deposit, "none" charges none. Unsent = the
+    # stored part's choice, else the Admin default (quotation.rental_deposit_default).
+    deposit_mode: Literal["auto", "none"] | None = None
     terms: list[str] | None = None
     payment_terms: str | None = Field(default=None, max_length=120)
     billing_terms: str | None = Field(default=None, max_length=120)

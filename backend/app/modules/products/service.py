@@ -32,7 +32,7 @@ HEADER_ALIASES = {"model": "model_number", "model_no": "model_number", "product_
 # Fields an update may change. Columns are fixed names, never user input.
 EDITABLE = ("category_id", "brand", "model_number", "name", "description", "unit",
             "sale_price", "rental_price", "rental_period_unit", "gst_rate", "hsn_code", "sac_code",
-            "deposit_per_unit", "rental_price_daily")
+            "deposit_per_unit", "rental_price_daily", "along_with_text")
 # Money-like fields compared as decimals when deciding what changed.
 DECIMAL_FIELDS = ("sale_price", "rental_price", "gst_rate", "deposit_per_unit", "rental_price_daily")
 
@@ -40,7 +40,8 @@ SELECT = """SELECT p.product_id, p.category_id, c.name AS category, p.product_co
     p.model_number, p.name, p.description, p.unit, p.sale_price, p.rental_price,
     p.rental_price_daily, p.rental_period_unit, p.gst_rate, p.hsn_code, p.sac_code, p.accessory_type, p.inclusion_label,
     p.catalogue_ref, p.status, p.created_at, p.updated_at,
-    p.deposit_per_unit, c.deposit_per_unit AS category_deposit_per_unit
+    p.deposit_per_unit, c.deposit_per_unit AS category_deposit_per_unit,
+    p.along_with_text, c.along_with_text AS category_along_with_text
     FROM products p LEFT JOIN product_categories c ON c.category_id = p.category_id"""
 
 
@@ -62,6 +63,8 @@ def _out(row):
     # 6d: the security deposit per unit used on Rental parts: the product's own value,
     # else its category's (Handset 5000, Base Station 8000, Amplifier 10000, others 0).
     data["deposit_amount"] = effective_deposit(data.get("deposit_per_unit"), data.get("category_deposit_per_unit"))
+    # DD-021 (#18): the "along with" text the quotation form adds: the product's, else its category's.
+    data["along_with"] = (data.get("along_with_text") or data.get("category_along_with_text") or "").strip() or None
     data["active"] = (data.pop("status", "Active") or "Active") == "Active"
     data["sale_price_missing"] = data["sale_price"] is None
     data["rental_price_missing"] = data["rental_price"] is None
@@ -132,12 +135,13 @@ def make_product_code(brand, model_number):
 def _category_out(r):
     return {"category_id": str(r["category_id"]), "name": r["name"],
             "active": (r["status"] or "Active") == "Active",
-            "deposit_per_unit": float(r.get("deposit_per_unit") or 0)}
+            "deposit_per_unit": float(r.get("deposit_per_unit") or 0),
+            "along_with_text": r.get("along_with_text")}
 
 
 def list_categories(db: Session):
-    rows = db.execute(text("""SELECT category_id, name, status, deposit_per_unit FROM product_categories
-        ORDER BY name""")).mappings().all()
+    rows = db.execute(text("""SELECT category_id, name, status, deposit_per_unit, along_with_text
+        FROM product_categories ORDER BY name""")).mappings().all()
     return [_category_out(r) for r in rows]
 
 
@@ -146,24 +150,36 @@ def update_category(db: Session, category_id, data: dict, actor):
     product_category_audit with the old and new values. Quotations keep their snapshot."""
     if not _valid_uuid(category_id):
         raise HTTPException(404, "Category not found")
-    before = db.execute(text("""SELECT category_id, name, status, deposit_per_unit FROM product_categories
-        WHERE category_id = :id"""), {"id": str(category_id)}).mappings().first()
+    before = db.execute(text("""SELECT category_id, name, status, deposit_per_unit, along_with_text
+        FROM product_categories WHERE category_id = :id"""), {"id": str(category_id)}).mappings().first()
     if not before:
         raise HTTPException(404, "Category not found")
     before = dict(before)
+    changes = {}
     value = data.get("deposit_per_unit")
-    if value is None or Decimal(str(value)) == Decimal(str(before.get("deposit_per_unit") or 0)):
+    if value is not None and Decimal(str(value)) != Decimal(str(before.get("deposit_per_unit") or 0)):
+        changes["deposit_per_unit"] = value
+    # DD-021 (#18): the "along with" text; a blank value clears it.
+    if "along_with_text" in data:
+        text_value = (data.get("along_with_text") or "").strip() or None
+        if text_value != (before.get("along_with_text") or None):
+            changes["along_with_text"] = text_value
+    if not changes:
         return _category_out(before)
-    db.execute(text("""UPDATE product_categories SET deposit_per_unit = :value, updated_at = :now
-        WHERE category_id = :id"""), {"value": value, "now": _now(), "id": str(category_id)})
+    sets = ", ".join(f"{key} = :{key}" for key in changes)  # keys from the fixed list above
+    db.execute(text(f"UPDATE product_categories SET {sets}, updated_at = :now WHERE category_id = :id"),
+               {**changes, "now": _now(), "id": str(category_id)})
+    action = "deposit_updated" if list(changes) == ["deposit_per_unit"] else "category_updated"
     db.execute(text("""INSERT INTO product_category_audit
         (event_id, category_id, action, actor_id, occurred_at, before_data, after_data)
-        VALUES (:event, :category, 'deposit_updated', :actor, :at, CAST(:before AS JSONB), CAST(:after AS JSONB))"""),
-        {"event": str(uuid4()), "category": str(category_id), "actor": str(actor["user_id"]), "at": _now(),
-         "before": _json({"deposit_per_unit": before.get("deposit_per_unit") or 0}),
-         "after": _json({"deposit_per_unit": value})})
+        VALUES (:event, :category, :action, :actor, :at, CAST(:before AS JSONB), CAST(:after AS JSONB))"""),
+        {"event": str(uuid4()), "category": str(category_id), "action": action, "actor": str(actor["user_id"]),
+         "at": _now(),
+         "before": _json({key: (before.get(key) or 0) if key == "deposit_per_unit" else before.get(key)
+                          for key in changes}),
+         "after": _json(changes)})
     db.commit()
-    return _category_out({**before, "deposit_per_unit": value})
+    return _category_out({**before, **changes})
 
 
 def category_history(db: Session, category_id):
@@ -279,6 +295,7 @@ def _insert(db, values, actor, action):
         "gst_rate": values["gst_rate"] if values.get("gst_rate") is not None else DEFAULT_GST,
         "hsn_code": values.get("hsn_code"), "sac_code": values.get("sac_code"),
         "deposit_per_unit": values.get("deposit_per_unit"),
+        "along_with_text": (values.get("along_with_text") or "").strip() or None,
         # DD-015: accessory fields, set only by the accessory master and its seed.
         "accessory_type": values.get("accessory_type"), "inclusion_label": values.get("inclusion_label"),
         "catalogue_ref": values.get("catalogue_ref"),
@@ -287,10 +304,10 @@ def _insert(db, values, actor, action):
     db.execute(text("""INSERT INTO products
         (product_id, category_id, product_code, brand, model_number, name, description, unit,
          sale_price, rental_price, rental_price_daily, rental_period_unit, gst_rate, hsn_code, sac_code,
-         deposit_per_unit, accessory_type, inclusion_label, catalogue_ref, status, created_by, updated_by, created_at, updated_at)
+         deposit_per_unit, along_with_text, accessory_type, inclusion_label, catalogue_ref, status, created_by, updated_by, created_at, updated_at)
         VALUES (:product_id, :category_id, :product_code, :brand, :model_number, :name, :description,
          :unit, :sale_price, :rental_price, :rental_price_daily, :rental_period_unit, :gst_rate, :hsn_code, :sac_code,
-         :deposit_per_unit, :accessory_type, :inclusion_label, :catalogue_ref, :status, :actor, :actor, :now, :now)"""), {**record, "actor": str(actor["user_id"]), "now": now})
+         :deposit_per_unit, :along_with_text, :accessory_type, :inclusion_label, :catalogue_ref, :status, :actor, :actor, :now, :now)"""), {**record, "actor": str(actor["user_id"]), "now": now})
     _audit(db, product_id, action, actor, None, record)
     return _out({**record, "category": category["name"], "created_at": now, "updated_at": now})
 

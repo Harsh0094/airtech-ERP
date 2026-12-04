@@ -94,6 +94,15 @@ def part_note_presets(
     return service.part_note_presets(db)
 
 
+@router.get('/form-defaults')
+def form_defaults(
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    """DD-021: Admin-configured defaults for the quotation form (rental deposit: auto / none)."""
+    return service.form_defaults(db)
+
+
 @router.get('/approval-rules')
 def list_approval_rules(db: Session = Depends(get_db), user: dict = Depends(require_roles('Admin'))):
     return service.list_approval_rules(db)

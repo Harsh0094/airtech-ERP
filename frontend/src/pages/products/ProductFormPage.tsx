@@ -35,6 +35,8 @@ interface FormState {
   sac_code: string;
   /** 6d: blank = the category's security deposit per unit. */
   deposit_per_unit: string;
+  /** DD-021 (#18): blank = the category's "along with" text. */
+  along_with_text: string;
 }
 
 const EMPTY: FormState = {
@@ -52,6 +54,7 @@ const EMPTY: FormState = {
   hsn_code: "",
   sac_code: "",
   deposit_per_unit: "",
+  along_with_text: "",
 };
 
 /** Blank means "price missing" (DD-010). */
@@ -77,6 +80,7 @@ function toForm(p: Product): FormState {
       p.deposit_per_unit === null || p.deposit_per_unit === undefined
         ? ""
         : String(p.deposit_per_unit),
+    along_with_text: p.along_with_text ?? "",
   };
 }
 
@@ -116,9 +120,8 @@ function ProductForm({
     [id],
   );
   const save = useAction();
-  const categoryDeposit =
-    categories.data?.find((c) => c.category_id === form.category_id)
-      ?.deposit_per_unit ?? 0;
+  const category = categories.data?.find((c) => c.category_id === form.category_id);
+  const categoryDeposit = category?.deposit_per_unit ?? 0;
 
   const set = (key: keyof FormState) => (e: { target: { value: string } }) =>
     setForm({ ...form, [key]: e.target.value });
@@ -163,6 +166,7 @@ function ProductForm({
       hsn_code: form.hsn_code.trim() || null,
       sac_code: form.sac_code.trim() || null,
       deposit_per_unit: price(form.deposit_per_unit),
+      along_with_text: form.along_with_text.trim() || null,
     };
     const saved = await save.run(() =>
       id ? productsApi.update(id, body) : productsApi.create(body),
@@ -220,6 +224,15 @@ function ProductForm({
                 value={form.description}
                 onChange={set("description")}
               />
+            </Field>
+            <Field
+              label='"Along with" text'
+              className="sm:col-span-2"
+              hint={`Added to the quotation line, e.g. "along with N-male Connectors, …". Blank = the category's text${
+                category?.along_with_text ? `: "${category.along_with_text}"` : ""
+              }.`}
+            >
+              <Input value={form.along_with_text} onChange={set("along_with_text")} maxLength={500} />
             </Field>
             <Field label="Unit">
               <Input value={form.unit} onChange={set("unit")} maxLength={30} />

@@ -31,6 +31,8 @@ class ProductCreate(BaseModel):
     sac_code: str | None = Field(default=None, max_length=20)
     # 6d: security deposit per unit on Rental parts. Blank = the category's value.
     deposit_per_unit: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    # DD-021 (#18): "along with ..." text. Blank = the category's text.
+    along_with_text: str | None = Field(default=None, max_length=500)
 
 
 class ProductUpdate(BaseModel):
@@ -50,6 +52,7 @@ class ProductUpdate(BaseModel):
     hsn_code: str | None = Field(default=None, max_length=20)
     sac_code: str | None = Field(default=None, max_length=20)
     deposit_per_unit: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    along_with_text: str | None = Field(default=None, max_length=500)
 
 
 class ProductResponse(BaseModel):
@@ -79,6 +82,10 @@ class ProductResponse(BaseModel):
     deposit_per_unit: float | None = None
     category_deposit_per_unit: float | None = None
     deposit_amount: float = 0
+    # DD-021 (#18): the product's own text, its category's, and the one the form uses.
+    along_with_text: str | None = None
+    category_along_with_text: str | None = None
+    along_with: str | None = None
     active: bool
     sale_price_missing: bool
     rental_price_missing: bool
@@ -99,11 +106,17 @@ class CategoryResponse(BaseModel):
     active: bool
     # 6d: security deposit per unit on Rental parts.
     deposit_per_unit: float = 0
+    # DD-021 (#18): "along with ..." text added to the description of a picked product.
+    along_with_text: str | None = None
 
 
 class CategoryUpdate(BaseModel):
-    """6d: Store Manager / Admin set a category's security deposit per unit."""
-    deposit_per_unit: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    """6d: Store Manager / Admin set a category's security deposit per unit. DD-021: and its
+    "along with" text (blank clears it)."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    deposit_per_unit: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    along_with_text: str | None = Field(default=None, max_length=500)
 
 
 class ImportRowResult(BaseModel):

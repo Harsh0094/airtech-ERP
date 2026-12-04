@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { ApiError } from '../../api/client'
-import type { DurationUnit, QuotationCategory } from '../../api/constants'
+import type { DepositMode, DurationUnit, QuotationCategory } from '../../api/constants'
 import { quotationsApi } from '../../api/quotations'
 import { quotationTermsApi } from '../../api/quotationTerms'
 import type { AccessoryBrief, DamageRow, KitExpansion, Product, ProductCategory, QuoteOptions, TermOption } from '../../api/types'
@@ -23,6 +23,7 @@ import {
   damageClauseIndex,
   defaultPayment,
   defaultShowTax,
+  depositModeOf,
   depositPending,
   effectiveDeposit,
   effectiveShowTax,
@@ -84,6 +85,7 @@ export function QuotationPartCard({
   onOfferKits,
   onDismissKitPrompt,
   validityDays = '',
+  depositDefault = 'auto',
 }: {
   part: PartValues
   index: number
@@ -106,11 +108,14 @@ export function QuotationPartCard({
   onDismissKitPrompt?: (key: string) => void
   /** 6d: the quotation's validity days, shown in the validity clause of generated terms. */
   validityDays?: string
+  /** DD-021: the Admin default of a Rental part's deposit, used while the part has no choice. */
+  depositDefault?: DepositMode
 }) {
   const multi = count > 1
   const letter = partLetter(index)
   // 6d: a Rental part's deposit is Σ qty × deposit per unit unless Sales typed one.
-  const deposit = effectiveDeposit(part)
+  const deposit = effectiveDeposit(part, depositDefault)
+  const depositMode = depositModeOf(part, depositDefault)
   const computed = computedDeposit(part.items)
   const totals = computePartTotals({
     items: part.items,
@@ -501,7 +506,25 @@ export function QuotationPartCard({
               <Field label="Freight (₹)">
                 <Input type="number" min="0" step="0.01" value={part.freight} onChange={(ev) => set('freight', ev.target.value)} />
               </Field>
-              {part.category === 'Rental' ? (
+              {part.category === 'Rental' && (
+                /* DD-021: computed ("Auto") or no deposit ("None"), e.g. for "Including Damages" quotes. */
+                <Field label="Deposit">
+                  <Select
+                    value={depositMode}
+                    onChange={(ev) => set('depositMode', ev.target.value as DepositMode)}
+                    options={[
+                      { value: 'auto', label: 'Auto (qty × deposit per unit)' },
+                      { value: 'none', label: 'None' },
+                    ]}
+                    aria-label="Deposit"
+                  />
+                </Field>
+              )}
+              {part.category === 'Rental' && depositMode === 'none' ? (
+                <Field label="Security deposit (₹)" hint="No deposit on this part (no refund clause).">
+                  <Input value="0" disabled aria-label="Security deposit" />
+                </Field>
+              ) : part.category === 'Rental' ? (
                 <Field
                   label="Security deposit (₹)"
                   hint={

@@ -15,6 +15,7 @@ import type {
   SentChannel,
   TaxType,
   DurationUnit,
+  DepositMode,
   TermType,
   AccessoryType,
 } from './constants'
@@ -325,6 +326,8 @@ export interface QuotationPart {
   deposit_computed?: Num | null
   deposit_overridden?: boolean
   deposit_changed?: boolean
+  /** DD-021: Rental parts: computed ("auto") or no deposit ("none"). Null (older parts) = auto. */
+  deposit_mode?: DepositMode | null
 }
 
 /** DD-014: a part sent on create / draft edit (backend QuotationPartIn). */
@@ -342,6 +345,7 @@ export interface QuotationPartIn {
   /** 6d: a Rental part's deposit is computed by the server unless deposit_overridden is true. */
   security_deposit?: number | null
   deposit_overridden?: boolean | null
+  deposit_mode?: DepositMode | null
   terms?: string[]
   payment_terms?: string | null
   billing_terms?: string | null
@@ -845,6 +849,10 @@ export interface Product {
   deposit_per_unit?: number | null
   category_deposit_per_unit?: number | null
   deposit_amount?: number
+  /** DD-021 (#18): own text, the category's, and the one the quotation form adds. */
+  along_with_text?: string | null
+  category_along_with_text?: string | null
+  along_with?: string | null
   active: boolean
   sale_price_missing: boolean
   rental_price_missing: boolean
@@ -865,6 +873,8 @@ export interface ProductCategory {
   active: boolean
   /** 6d: security deposit per unit on Rental parts. */
   deposit_per_unit?: number
+  /** DD-021 (#18): "along with ..." text added to a picked product's description. */
+  along_with_text?: string | null
 }
 
 export interface ProductInput {
@@ -877,6 +887,7 @@ export interface ProductInput {
   sale_price: number | null
   rental_price: number | null
   /** DD-019: null = missing (never calculated from the monthly price). */
+  along_with_text?: string | null
   rental_price_daily?: number | null
   rental_period_unit: RentalPeriodUnit
   gst_rate: number

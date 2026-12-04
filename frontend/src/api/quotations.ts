@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import type { QuotationStatus } from './constants'
+import type { DepositMode, QuotationStatus } from './constants'
 import type {
   AttendeeOption,
   CustomerResponseRequest,
@@ -39,6 +39,8 @@ export const quotationsApi = {
       method: 'POST',
       body: { decision, comments: comments || undefined },
     }),
+  /** DD-021: Admin-configured defaults of the quotation form. */
+  formDefaults: () => apiFetch<{ rental_deposit_default: DepositMode }>('/quotations/form-defaults'),
   markSent: (id: string, body: SentConfirmation) =>
     apiFetch<Quotation>(`/quotations/${id}/sent`, { method: 'POST', body }),
   /** DD-017: "Did you send the email to the customer?" Yes: Sent, with the draft's recipients and attachments. */

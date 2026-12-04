@@ -87,6 +87,10 @@ export type QuotationStatus = (typeof QUOTATION_STATUSES)[number]
 export const DURATION_UNITS = ['month', 'day'] as const
 export type DurationUnit = (typeof DURATION_UNITS)[number]
 
+// DD-021: a Rental part's security deposit: computed ("auto") or none.
+export const DEPOSIT_MODES = ['auto', 'none'] as const
+export type DepositMode = (typeof DEPOSIT_MODES)[number]
+
 export const TAX_TYPES = ['GST', 'CGST/SGST', 'IGST'] as const
 export const TAX_TYPE_LABELS: Record<(typeof TAX_TYPES)[number], string> = {
   GST: 'GST (one row)',

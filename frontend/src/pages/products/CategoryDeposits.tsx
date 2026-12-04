@@ -82,3 +82,71 @@ export function CategoryDeposits({ categories, onSaved }: { categories: ProductC
     </Card>
   )
 }
+
+/**
+ * DD-021 (#18): the "along with ..." text of each category (e.g. Amplifier: "N-male Connectors,
+ * T-Connectors, …"). Picking a product of the category in a quotation adds it to the line's
+ * description; a product can override it. Saved quotations keep their text. Audited.
+ */
+export function CategoryAlongWith({ categories, onSaved }: { categories: ProductCategory[]; onSaved: () => void }) {
+  const [editing, setEditing] = useState<Record<string, string>>({})
+  const save = useAction()
+
+  const submit = async (c: ProductCategory) => {
+    const value = (editing[c.category_id] ?? '').trim()
+    if (await save.run(() => productsApi.updateCategory(c.category_id, { along_with_text: value || null }))) {
+      setEditing((e) => without(e, c.category_id))
+      onSaved()
+    }
+  }
+
+  return (
+    <Card title={'"Along with" text, by category'} className="mt-6">
+      <p className="mb-3 text-sm text-slate-600">
+        Added to a quotation line when a product of the category is picked, e.g. "Amplifier along with N-male Connectors,
+        …". Leave it empty where a standard accessory set already prints the "along with" list (handsets).
+      </p>
+      <ErrorBanner error={save.error} className="mb-3" />
+      <ul className="divide-y divide-slate-100 text-sm">
+        {categories
+          .filter((c) => c.active)
+          .map((c) => {
+            const draft = editing[c.category_id]
+            return (
+              <li key={c.category_id} className="flex flex-wrap items-center gap-3 py-2">
+                <span className="w-40 font-medium text-slate-800">{c.name}</span>
+                {draft === undefined ? (
+                  <>
+                    <span className="min-w-0 flex-1 text-slate-700">{c.along_with_text || '—'}</span>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setEditing((e) => ({ ...e, [c.category_id]: c.along_with_text ?? '' }))}
+                    >
+                      Edit
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Input
+                      className="min-w-0 flex-1"
+                      value={draft}
+                      maxLength={500}
+                      onChange={(ev) => setEditing((e) => ({ ...e, [c.category_id]: ev.target.value }))}
+                      aria-label={`${c.name} along with text`}
+                    />
+                    <Button size="sm" onClick={() => void submit(c)} loading={save.pending}>
+                      Save
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => setEditing((e) => without(e, c.category_id))}>
+                      Cancel
+                    </Button>
+                  </>
+                )}
+              </li>
+            )
+          })}
+      </ul>
+    </Card>
+  )
+}

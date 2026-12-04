@@ -216,6 +216,8 @@ def _assemble_parts(h, rows):
                 "deposit_overridden": bool(row.get("deposit_overridden")),
                 # DD-019: the unit new Rental lines start with. None = month.
                 "duration_unit": row.get("duration_unit"),
+                # DD-021: "auto" / "none" on Rental parts. NULL (saved before DD-021) = auto.
+                "deposit_mode": row.get("deposit_mode"),
                 "items": [],
             })
         by_id = {p["part_id"]: p for p in parts}
@@ -502,7 +504,7 @@ def _flat_spec(payload) -> dict:
     """The single part of a request sent without `parts` (the pre-Phase-5 form)."""
     return {
         "part_id": None, "category": payload.category, "title": None, "show_tax": None, "note": None,
-        "duration_unit": None,
+        "duration_unit": None, "deposit_mode": None,
         "groups": [], "tax_percent": payload.tax_percent, "freight": payload.freight,
         # 6d: an unsent deposit means "computed" for a Rental part, not 0.
         "security_deposit": payload.security_deposit if "security_deposit" in payload.model_fields_set else None,
@@ -539,6 +541,34 @@ def _deposit_rates(db, product_ids) -> dict:
     return out
 
 
+# DD-021: the deposit choice of a new Rental part ("auto" or "none"). Admin may change it.
+RENTAL_DEPOSIT_DEFAULT_KEY = "quotation.rental_deposit_default"
+DEFAULT_RENTAL_DEPOSIT = "auto"
+DEPOSIT_MODES = ("auto", "none")
+
+
+def rental_deposit_default(db) -> str:
+    value = get_config_value(db, RENTAL_DEPOSIT_DEFAULT_KEY, DEFAULT_RENTAL_DEPOSIT)
+    return value if value in DEPOSIT_MODES else DEFAULT_RENTAL_DEPOSIT
+
+
+def form_defaults(db) -> dict:
+    """DD-021: defaults the quotation form needs from Admin configuration."""
+    return {"rental_deposit_default": rental_deposit_default(db)}
+
+
+def _deposit_mode(db, category, spec, previous):
+    """DD-021: "auto" / "none" for a Rental part: the sent choice, else the stored part's
+    (NULL on parts saved before DD-021 = auto), else the Admin default. None otherwise."""
+    if category != "Rental":
+        return None
+    if spec.get("deposit_mode") in DEPOSIT_MODES:
+        return spec["deposit_mode"]
+    if previous is not None and previous.get("category") == category:
+        return previous.get("deposit_mode") or "auto"
+    return rental_deposit_default(db)
+
+
 def _part_deposit(db, category, spec, items, previous):
     """6d: the security deposit of a part -> (deposit, computed, overridden).
 
@@ -563,6 +593,9 @@ def _part_deposit(db, category, spec, items, previous):
         product = str(item.get("product_id") or "")
         item["deposit_per_unit"] = kept.get(product, rates.get(product)) if product else None
     computed = quotation_parts.deposit_total(items)
+    if spec.get("deposit_mode") == "none":
+        # DD-021: no deposit at all: ₹0, not an override, so no "changed" tag.
+        return money(0), computed, False
     sent = spec.get("security_deposit")
     overridden = spec.get("deposit_overridden")
     if overridden is None:
@@ -612,7 +645,9 @@ def _build_part(db, enquiry, spec, position, previous=None, multi=False, validit
                  zip(generated, terms_engine.apply_validity([g.get("text") for g in generated], validity_days))]
     snapshot = snapshot_for(terms, category, payment_terms, billing_terms, generated)
 
-    deposit, deposit_computed, deposit_overridden = _part_deposit(db, category, spec, items, previous)
+    deposit_mode = _deposit_mode(db, category, spec, previous)
+    deposit, deposit_computed, deposit_overridden = _part_deposit(
+        db, category, {**spec, "deposit_mode": deposit_mode}, items, previous)
     if spec.get("scope_clauses") is not None:
         scope = scope_of_work.normalize_clauses(spec["scope_clauses"])
     elif same:
@@ -641,6 +676,7 @@ def _build_part(db, enquiry, spec, position, previous=None, multi=False, validit
         "show_tax": show_tax,
         "note": (spec.get("note") or "").strip() or None,
         "duration_unit": duration_unit if category == "Rental" else None,
+        "deposit_mode": deposit_mode,
         "groups": quotation_parts.normalize_groups(spec.get("groups"), items),
         "tax_percent": spec.get("tax_percent"),
         "freight": spec.get("freight") or 0,
@@ -677,7 +713,7 @@ def _header_from_parts(parts) -> dict:
 
 _PART_COLUMNS = ("part_id", "position", "category", "title", "show_tax", "note", "tax_percent", "freight",
                  "security_deposit", "payment_terms", "billing_terms", "scope_subtitle",
-                 "deposit_computed", "deposit_overridden", "duration_unit")
+                 "deposit_computed", "deposit_overridden", "duration_unit", "deposit_mode")
 
 
 def _insert_parts(db, qid, parts):
@@ -690,13 +726,13 @@ def _insert_parts(db, qid, parts):
                 tax_percent, freight, security_deposit, subtotal, taxable_amount, tax_amount,
                 total_basic_amount, total_amount, terms_json, payment_terms, billing_terms,
                 master_terms_snapshot, scope_json, scope_subtitle, deposit_computed, deposit_overridden,
-                duration_unit, created_at)
+                duration_unit, deposit_mode, created_at)
             VALUES (
                 :part_id, :qid, :position, :category, :title, :show_tax, :note, CAST(:groups AS jsonb),
                 :tax_percent, :freight, :security_deposit, :subtotal, :taxable_amount, :tax_amount,
                 :total_basic_amount, :total_amount, CAST(:terms AS jsonb), :payment_terms, :billing_terms,
                 CAST(:snapshot AS jsonb), CAST(:scope AS jsonb), :scope_subtitle, :deposit_computed,
-                COALESCE(:deposit_overridden, FALSE), :duration_unit, CURRENT_TIMESTAMP)
+                COALESCE(:deposit_overridden, FALSE), :duration_unit, :deposit_mode, CURRENT_TIMESTAMP)
         """), {
             "qid": str(qid),
             **{k: part.get(k) for k in _PART_COLUMNS},
@@ -1091,7 +1127,7 @@ _ITEM_KEYS = ("description", "product_id", "quantity", "unit", "rate", "rate_uni
               "duration_unit", "group_no", "hsn_code", "sac_code", "remark", "note", "locations_title",
               "locations", "inclusions")
 # DD-014: part values recorded by F23 (besides its items).
-_PART_KEYS = ("category", "title", "show_tax", "note", "duration_unit", "groups", "tax_percent", "freight",
+_PART_KEYS = ("category", "title", "show_tax", "note", "duration_unit", "deposit_mode", "groups", "tax_percent", "freight",
               "security_deposit", "payment_terms", "billing_terms", "terms", "scope_clauses")
 # Request fields that change a part (the flat single-part form of PART_FIELDS).
 _PART_LEVEL = ("tax_percent", "freight", "security_deposit", "terms", "payment_terms", "billing_terms",

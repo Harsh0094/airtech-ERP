@@ -18,6 +18,7 @@ import re
 from zoneinfo import ZoneInfo
 from markupsafe import Markup
 from app.db.session import SessionLocal
+from app.modules.configuration.service import get_config_value
 
 # DD-016 rule 8: while set, the renderer prints only this part (0-based position) as its
 # own quotation. A ContextVar, so concurrent requests never see each other's choice.
@@ -53,9 +54,27 @@ def get_quotation(quotation_id):
         # DD-014 / Phase 6a: closing block signature (snapshot). Older quotations without
         # one fall back to the enquiry owner, then to the user who created the quotation.
         q.update({k: v or '' for k, v in resolved_sender(db, q, enq).items()})
+        q['print_product_code'] = print_product_code_rules(db)
         q['parts'] = prepare_parts(q)
         return q
     finally: db.close()
+
+
+# DD-021 (#17): print the "Product Code:" line per sale type. Rental (the reference Rental
+# format) never prints it. Admin may override in configuration (to become a style setting in G5).
+PRINT_PRODUCT_CODE_KEY = 'quotation.print_product_code'
+DEFAULT_PRINT_PRODUCT_CODE = {'Rental': False}
+
+
+def print_product_code_rules(db) -> dict:
+    value = get_config_value(db, PRINT_PRODUCT_CODE_KEY, DEFAULT_PRINT_PRODUCT_CODE)
+    return value if isinstance(value, dict) else DEFAULT_PRINT_PRODUCT_CODE
+
+
+def shows_product_code(rules, category) -> bool:
+    """True unless the sale type is switched off (missing sale types print it)."""
+    rules = rules if isinstance(rules, dict) else DEFAULT_PRINT_PRODUCT_CODE
+    return bool(rules.get(str(category or ''), True))
 
 
 # DD-018: printed under the CIN on every page (the reference Rental format).
@@ -82,8 +101,9 @@ def print_fields(q, enq):
           # without one keep the template's default wording.
           # 6d: with several parts only the part list's lead-in prints, not "We have pleasure …".
           # DD-018: a single line break inside a paragraph prints as a space.
-          'body_paragraphs': [joined_lines(p) for p in
-                              printed_paragraphs(q.get('body_text'), len(q.get('parts') or []) > 1)],
+          # DD-021 (#16): only a break inside a sentence is joined.
+          'body_paragraphs': [block for p in printed_paragraphs(q.get('body_text'), len(q.get('parts') or []) > 1)
+                              for block in printed_blocks(p)],
           'letterhead_tagline': LETTERHEAD_TAGLINE,
         }
 
@@ -91,6 +111,32 @@ def print_fields(q, enq):
 def joined_lines(paragraph):
     """DD-018: one printed paragraph: its lines joined with single spaces."""
     return ' '.join(line.strip() for line in str(paragraph or '').splitlines() if line.strip())
+
+
+# DD-021 (#16): a line ending a sentence or clause, or a line opening a letter paragraph,
+# starts a new printed paragraph. Any other single line break is a wrap inside a sentence.
+_PARAGRAPH_END = (',', '.', ':', ';', '!', '?')
+_PARAGRAPH_STARTS = ('dear ', 'greetings', 'this is with reference', 'with reference', 'we take this opportunity',
+                     'we have pleasure', 'we are pleased', 'thanking', 'thank you', 'with regards', 'yours ')
+
+
+def printed_blocks(paragraph):
+    """DD-021: the printed paragraphs of one blank-line block of the letter body."""
+    blocks, current = [], []
+    for raw in str(paragraph or '').splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if current and line.lower().startswith(_PARAGRAPH_STARTS):
+            blocks.append(' '.join(current))
+            current = []
+        current.append(line)
+        if line.endswith(_PARAGRAPH_END):
+            blocks.append(' '.join(current))
+            current = []
+    if current:
+        blocks.append(' '.join(current))
+    return blocks
 
 
 _BULLET = re.compile(r'^\s*[•·▪◦●\-–—*]+\s*')
@@ -218,6 +264,7 @@ def prepare_parts(q):
             'has_remark': any((i.get('remark') or '').strip() for i in items),
             'show_tax': part.get('show_tax', True) is not False,
             'note': part.get('note') or '',
+            'show_product_code': shows_product_code(q.get('print_product_code', DEFAULT_PRINT_PRODUCT_CODE), category),
             'subtotal': format_money(part.get('subtotal')),
             'freight': format_money(part.get('freight')),
             'security_deposit': format_money(part.get('security_deposit')),

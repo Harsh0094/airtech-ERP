@@ -66,6 +66,9 @@ export function QuotationForm({
   draftBase?: string | null
 }) {
   const [v, setV] = useState<QuotationFormValues>(initial)
+  // DD-021: the Admin default of a new Rental part's deposit (auto / none).
+  const formDefaults = useAsync(() => quotationsApi.formDefaults(), [])
+  const depositDefault = formDefaults.data?.rental_deposit_default ?? 'auto'
   // DD-020: what the form opened with (the pages rebuild `initial` on every render).
   const [baseline] = useState(() => comparableValues(initial))
 
@@ -159,7 +162,7 @@ export function QuotationForm({
       items: p.items,
       freight: p.freight,
       taxPercent: p.taxPercent,
-      securityDeposit: String(effectiveDeposit(p)),
+      securityDeposit: String(effectiveDeposit(p, depositDefault)),
     }),
   )
   const overall = computeOverall(partTotals)
@@ -383,6 +386,7 @@ export function QuotationForm({
       {v.parts.map((part, i) => (
         <QuotationPartCard
           key={part.key}
+          depositDefault={depositDefault}
           part={part}
           index={i}
           count={v.parts.length}

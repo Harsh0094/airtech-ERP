@@ -1,4 +1,4 @@
-import type { DurationUnit, QuotationCategory, TaxType, TermType } from '../api/constants'
+import type { DepositMode, DurationUnit, QuotationCategory, TaxType, TermType } from '../api/constants'
 import type {
   DamageRow,
   LineOrigin,
@@ -104,6 +104,8 @@ export interface PartValues {
   deposit: string
   /** 6d: Rental: true once Sales typed a deposit; otherwise it is Σ qty × deposit per unit. */
   depositOverridden: boolean
+  /** DD-021: Rental: computed ("auto") or no deposit ("none"); '' = the Admin default. */
+  depositMode: DepositMode | ''
   items: ItemRow[]
   /** One term per line. Auto-filled from the terms master until the user edits it (DD-011). */
   terms: string
@@ -180,6 +182,7 @@ export const emptyPart = (category: QuotationCategory | '' = '', title = ''): Pa
   freight: '0',
   deposit: '0',
   depositOverridden: false,
+  depositMode: '',
   items: [emptyItem()],
   terms: '',
   termsEdited: false,
@@ -260,9 +263,17 @@ export function computedDeposit(
   )
 }
 
-/** The deposit a part carries: computed for Rental unless overridden, none for Outright Sale. */
-export function effectiveDeposit(part: Pick<PartValues, 'category' | 'deposit' | 'depositOverridden' | 'items'>) {
+/** DD-021: the deposit choice in force: the part's own, else the Admin default. */
+export const depositModeOf = (part: Partial<Pick<PartValues, 'depositMode'>>, fallback: DepositMode = 'auto'): DepositMode =>
+  part.depositMode || fallback
+
+/** The deposit a part carries: computed for Rental unless overridden or "none", none for Outright Sale. */
+export function effectiveDeposit(
+  part: Pick<PartValues, 'category' | 'deposit' | 'depositOverridden' | 'items'> & Partial<Pick<PartValues, 'depositMode'>>,
+  defaultMode: DepositMode = 'auto',
+) {
   if (isOutright(part.category)) return 0
+  if (part.category === 'Rental' && depositModeOf(part, defaultMode) === 'none') return 0
   if (part.category === 'Rental' && !part.depositOverridden) return computedDeposit(part.items)
   return round2(Number(part.deposit) || 0)
 }
@@ -565,6 +576,13 @@ export function setRowUnit(row: ItemRow, unit: DurationUnit, saleType: Quotation
   return { ...next, rate: rate === null ? '' : String(rate), origin }
 }
 
+/** DD-021 (#18): the description followed by "along with <text>" when the master has one. */
+export function withAlongWith(description: string, alongWith: string | null | undefined) {
+  const text = (alongWith ?? '').trim().replace(/^along with\s+/i, '')
+  if (!text) return description
+  return description ? `${description.replace(/[\s.,]+$/, '')} along with ${text}` : text
+}
+
 /** Outright Sale has no duration: it is hidden on the form and fixed at 1. */
 export const usesDuration = (saleType: QuotationCategory | '') => !isOutright(saleType)
 
@@ -586,7 +604,8 @@ export function applyProduct(row: ItemRow, p: Product, saleType: QuotationCatego
     product_id: p.product_id,
     productLabel: productLabel(p),
     product: picked,
-    description: productDescription(p),
+    // DD-021 (#18): "Amplifier along with N-male Connectors, …" from the product / category text.
+    description: withAlongWith(productDescription(p), p.along_with),
     product_code: p.product_code,
     unit: p.unit || 'Nos',
     rate: rate === null ? '' : String(rate),
@@ -673,6 +692,8 @@ export function partFromSaved(p: Pick<QuotationPart, 'category' | 'items' | 'ter
     freight: String(p.freight ?? 0),
     deposit: String(p.security_deposit ?? 0),
     depositOverridden: p.deposit_overridden ?? false,
+    // DD-021: a saved Rental part without a choice (before DD-021) computes its deposit.
+    depositMode: p.deposit_mode ?? (p.category === 'Rental' ? 'auto' : ''),
     items: items.length ? items.map(itemRowFromSaved) : [emptyItem()],
     terms: (p.terms ?? []).join('\n'),
     termsEdited: true,
@@ -771,6 +792,8 @@ export function partsPayload(parts: PartValues[], mode: 'create' | 'edit'): Quot
       // 6d: a Rental part's deposit is recomputed by the server unless Sales overrode it.
       security_deposit: effectiveDeposit(p),
       deposit_overridden: p.category === 'Rental' ? p.depositOverridden : null,
+      // DD-021: unsent ('') lets the server apply the Admin default.
+      deposit_mode: p.category === 'Rental' && p.depositMode ? p.depositMode : null,
       terms: lines(p.terms),
       payment_terms: p.paymentTerms || null,
       billing_terms: p.billingTerms || null,
