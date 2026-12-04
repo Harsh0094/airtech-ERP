@@ -22,3 +22,6 @@ build/
 # Archives
 *.zip
 docs/reference/
+
+# Working prompt notes: name customers, never commit
+docs/CLAUDE_CODE_MASTER_PROMPT.md
