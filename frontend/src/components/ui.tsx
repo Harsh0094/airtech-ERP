@@ -288,7 +288,7 @@ export function Td({
 const toneFor = (status: string) => {
   const s = status.toLowerCase()
   if (/(rejected|lost|cancel|expired|overdue)/.test(s)) return 'bg-rose-50 text-rose-700 ring-rose-600/20'
-  if (/(^won$|approved|^delivered$|completed|not required|registered)/.test(s))
+  if (/(^won$|approved|ready to send|^delivered$|completed|not required|registered)/.test(s))
     return 'bg-emerald-50 text-emerald-700 ring-emerald-600/20'
   if (/(pending|on hold|partially|requested|scheduled|negotiation)/.test(s))
     return 'bg-amber-50 text-amber-800 ring-amber-600/20'

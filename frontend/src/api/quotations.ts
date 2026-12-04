@@ -4,6 +4,7 @@ import type {
   AttendeeOption,
   CustomerResponseRequest,
   EmailDraftDefaults,
+  EmailSentConfirmation,
   OutlookDraftRequest,
   CustomerResponseResult,
   Quotation,
@@ -40,6 +41,9 @@ export const quotationsApi = {
     }),
   markSent: (id: string, body: SentConfirmation) =>
     apiFetch<Quotation>(`/quotations/${id}/sent`, { method: 'POST', body }),
+  /** DD-017: "Did you send the email to the customer?" Yes: Sent, with the draft's recipients and attachments. */
+  markEmailSent: (id: string, body: EmailSentConfirmation = {}) =>
+    apiFetch<Quotation>(`/quotations/${id}/mark-email-sent`, { method: 'POST', body }),
   /** Won, Negotiation, Revision Requested or Lost (DD-009). */
   customerResponse: (id: string, body: CustomerResponseRequest) =>
     apiFetch<CustomerResponseResult>(`/quotations/${id}/customer-response`, { method: 'POST', body }),
@@ -58,7 +62,7 @@ export const quotationsApi = {
   attendeeOptions: () => apiFetch<AttendeeOption[]>('/quotations/attendee-options'),
   /** DD-012: defaults of the Send quotation form. */
   emailDraft: (id: string) => apiFetch<EmailDraftDefaults>(`/quotations/${id}/email-draft`),
-  /** DD-012: returns the .eml draft (raw Response) and records the quotation as Sent via Email. */
+  /** DD-012: returns the .eml draft (raw Response). DD-017: not a send; use markEmailSent after sending it. */
   outlookDraft: (id: string, body: OutlookDraftRequest) =>
     apiFetch<Response>(`/quotations/${id}/outlook-draft`, { method: 'POST', body, raw: true }),
 }

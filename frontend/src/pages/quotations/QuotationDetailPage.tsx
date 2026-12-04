@@ -9,6 +9,7 @@ import type {
   Quotation,
   QuotationFieldChange,
   QuotationPart,
+  QuotationHistoryRow,
   QuotationSentAs,
 } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
@@ -49,7 +50,7 @@ import { useAction, useAsync } from '../../lib/useAsync'
 import { useUserNames } from '../../lib/useUserNames'
 import { hasErrors, notInPast, required as requiredText, type Errors } from '../../lib/validate'
 
-type Dialog = 'submit' | 'approve' | 'reject' | 'send' | 'sent' | 'response' | null
+type Dialog = 'submit' | 'approve' | 'reject' | 'send' | 'sent' | 'emailSent' | 'response' | null
 
 export function QuotationDetailPage() {
   const { id = '' } = useParams()
@@ -144,7 +145,7 @@ export function QuotationDetailPage() {
                   disabled={q.status === 'Pending Approval' && !approvedForSending}
                   title="Record a quotation sent by WhatsApp, hand delivery or another channel"
                 >
-                  Mark sent
+                  Mark sent (other channel)
                 </Button>
                 <Button onClick={() => setDialog('send')} disabled={q.status === 'Pending Approval' && !approvedForSending}>
                   Send quotation
@@ -175,8 +176,22 @@ export function QuotationDetailPage() {
               : 'Waiting for a Sales Manager or Admin to approve. The quotation cannot be sent until it is approved.'}
           </Notice>
         )}
-        {q.status === 'Pending Approval' && approvedForSending && (
-          <Notice tone="success">Approved – ready to send. Use “Send quotation” to email it through Outlook, or “Mark sent” for other channels.</Notice>
+        {q.status === 'Pending Approval' && approvedForSending && !q.outlook_draft && (
+          <Notice tone="success">
+            Ready to send. Use “Send quotation” to create the Outlook draft, or “Mark sent (other channel)” for WhatsApp, hand
+            delivery or another channel.
+          </Notice>
+        )}
+        {q.outlook_draft && (
+          <Notice tone="warning">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>
+                Outlook draft created {formatDateTime(q.outlook_draft.at)} for {q.outlook_draft.to.join(', ')}. It is not
+                recorded as sent yet: after you send the email from Outlook, click “Mark as sent”.
+              </span>
+              {canWrite && <Button onClick={() => setDialog('emailSent')}>Mark as sent</Button>}
+            </div>
+          </Notice>
         )}
       </div>
 
@@ -255,7 +270,7 @@ export function QuotationDetailPage() {
                   ) : h.changes && !Array.isArray(h.changes) && h.changes.pdf_mode ? (
                     <>
                       {h.note}
-                      <p className="mt-1 text-xs text-slate-600">{sentAsText(h.changes)}</p>
+                      <p className="mt-1 text-xs text-slate-600">{sentAsText(h.changes, isDraftRow(h))}</p>
                     </>
                   ) : (
                     h.note
@@ -339,9 +354,16 @@ export function QuotationDetailPage() {
           onDone={(u) =>
             onSaved(
               u,
-              'Outlook draft downloaded and the quotation is recorded as sent. Open the draft, check it and click Send in Outlook.',
+              'Outlook draft downloaded. Open it, check it and click Send in Outlook, then click “Mark as sent” here.',
             )
           }
+        />
+      )}
+      {dialog === 'emailSent' && q.outlook_draft && (
+        <EmailSentDialog
+          quotation={q}
+          onClose={() => setDialog(null)}
+          onDone={(u) => onSaved(u, 'Recorded as sent to the customer. A follow-up has been scheduled.')}
         />
       )}
       {dialog === 'sent' && (
@@ -513,7 +535,7 @@ function SendQuotationForm({
     >
       <p className="text-sm text-slate-600">
         The ERP does not send the email. It downloads a draft with the PDF attached: open it, check it and click Send in
-        Outlook. The quotation is recorded as sent to these recipients.
+        Outlook. The quotation stays “Ready to send” until you click “Mark as sent”.
       </p>
       <ErrorBanner error={error} />
       <div className="grid grid-cols-2 gap-4">
@@ -560,10 +582,72 @@ function SendQuotationForm({
   )
 }
 
+/** DD-017: the history row of a generated Outlook draft (status unchanged, not a send). */
+const isDraftRow = (h: QuotationHistoryRow) =>
+  !!h.changes && !Array.isArray(h.changes) && 'kind' in h.changes && h.changes.kind === 'outlook_draft'
+
 /** DD-016 rule 8: "Sent as separate PDFs (one per part): A.pdf, B.pdf" on the history row. */
-function sentAsText(sentAs: QuotationSentAs) {
-  const how = sentAs.pdf_mode === 'per_part' && sentAs.attachments.length > 1 ? 'Sent as separate PDFs (one per part)' : 'Sent as one PDF'
+function sentAsText(sentAs: QuotationSentAs, draft = false) {
+  const separate = sentAs.pdf_mode === 'per_part' && sentAs.attachments.length > 1
+  const how = draft
+    ? separate
+      ? 'Draft with separate PDFs (one per part)'
+      : 'Draft with one PDF'
+    : separate
+      ? 'Sent as separate PDFs (one per part)'
+      : 'Sent as one PDF'
   return sentAs.attachments.length ? `${how}: ${sentAs.attachments.join(', ')}` : how
+}
+
+/** DD-017: "Did you send the email to the customer?" Yes records the real send. */
+function EmailSentDialog({ quotation, onDone, onClose }: { quotation: Quotation; onDone: (q: Quotation) => void; onClose: () => void }) {
+  const draft = quotation.outlook_draft!
+  const [followUp, setFollowUp] = useState(() =>
+    toLocalInput(draft.follow_up_at && new Date(draft.follow_up_at) > new Date() ? new Date(draft.follow_up_at) : nextWorkingDayAt(3, 11)),
+  )
+  const [errors, setErrors] = useState<Errors<'followUp'>>({})
+  const [minNow] = useState(() => toLocalInput(new Date()))
+  const { pending, error, run } = useAction()
+
+  async function submit() {
+    const found = {
+      followUp: requiredText(followUp, 'Choose when to follow up') ?? notInPast(followUp, 'The follow-up must be in the future'),
+    }
+    setErrors(found)
+    if (hasErrors(found)) return
+    const result = await run(() => quotationsApi.markEmailSent(quotation.quotation_id, { follow_up_at: localInputToIso(followUp) }))
+    if (result) onDone(result)
+  }
+
+  return (
+    <Modal
+      open
+      title="Mark as sent"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            No, not yet
+          </Button>
+          <Button onClick={submit} loading={pending}>
+            Yes, mark as sent
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm font-medium text-slate-900">Did you send the email to the customer?</p>
+      <p className="mt-1 text-sm text-slate-600">
+        {quotation.quotation_number} will be recorded as sent by email to {draft.to.join(', ')} now
+        {draft.attachments.length ? `, with ${draft.attachments.join(', ')}` : ''}.
+      </p>
+      <ErrorBanner error={error} />
+      <div className="mt-4">
+        <Field label="Follow up on" required error={errors.followUp} hint={describeLocalInput(followUp)}>
+          <Input type="datetime-local" value={followUp} min={minNow} onChange={(e) => setFollowUp(e.target.value)} />
+        </Field>
+      </div>
+    </Modal>
+  )
 }
 
 function downloadBlob(blob: Blob, filename: string) {

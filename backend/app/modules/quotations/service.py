@@ -19,6 +19,7 @@ from app.modules.quotation_terms.engine import build_quotation_terms, snapshot_f
 from app.modules.quotations import letter
 from app.modules.quotations import scope as scope_of_work
 from app.modules.quotations import parts as quotation_parts
+from app.modules.quotations.schemas import SentConfirmation
 
 
 Q = Decimal("0.01")
@@ -134,12 +135,17 @@ def _fetch(db, qid):
             int(h.get("revision") or 1) == int(family["latest_revision"])
         )
 
+    # DD-017 (BUG-04): a line's category is not stored. It is read from the linked product
+    # (no migration), so it survives save, reopen and revision. Free-text lines have none.
     h["items"] = [
         dict(x)
         for x in db.execute(
             text(
-                "SELECT * FROM quotation_items "
-                "WHERE quotation_id=:id ORDER BY position,item_id"
+                "SELECT qi.*, p.category_id AS category_id, pc.name AS category_name "
+                "FROM quotation_items qi "
+                "LEFT JOIN products p ON CAST(p.product_id AS TEXT)=CAST(qi.product_id AS TEXT) "
+                "LEFT JOIN product_categories pc ON pc.category_id=p.category_id "
+                "WHERE qi.quotation_id=:id ORDER BY qi.position,qi.item_id"
             ),
             {"id": qid},
         ).mappings()
@@ -246,6 +252,8 @@ def present_quotation(db, q):
     out["submitted_by_name"] = submitted.get("actor_name") if submitted else None
     out["next_follow_up_at"] = next_follow_up_for(db, q.get("quotation_id"))
     out["attendee_names"] = letter.attendee_names(db, q.get("attendees"))
+    # DD-017: an Outlook draft waiting for "Mark as sent".
+    out["outlook_draft"] = pending_outlook_draft(db, q)
     return out
 
 
@@ -1474,6 +1482,64 @@ def confirm_sent(db, qid, payload, user, pdf_mode=None, attachments=None):
     db.commit()
 
     return get_quotation(db, qid)
+
+
+OUTLOOK_DRAFT_KIND = "outlook_draft"
+
+
+def record_outlook_draft(db, q, user, to, cc, follow_up_at, pdf_mode, attachments):
+    """DD-017 (BUG-01): generating the Outlook .eml is not a send. Only a history row is
+    written (status unchanged), holding what "Mark as sent" needs later. Status, sent_at,
+    the enquiry and follow-ups are left alone."""
+    assert_sendable(q)
+    qid = str(q["quotation_id"])
+    changes = {
+        "kind": OUTLOOK_DRAFT_KIND, "to": list(to), "cc": list(cc),
+        "follow_up_at": follow_up_at.isoformat() if follow_up_at else None,
+        "pdf_mode": pdf_mode, "attachments": list(attachments),
+    }
+    note = "Outlook draft generated for " + ", ".join(to)
+    if len(attachments) > 1:
+        note += f", {len(attachments)} PDFs (one per part)"
+    _history(db, qid, q["status"], q["status"], user, note[:2000], changes)
+    db.commit()
+
+
+def pending_outlook_draft(db, q):
+    """DD-017: the latest Outlook draft generated since the quotation's last status change,
+    as {at, to, cc, follow_up_at, pdf_mode, attachments}, or None."""
+    if not q or q.get("status") not in ("Pending Approval", "Under Negotiation"):
+        return None
+    row = db.execute(text("""SELECT changes, changed_at, new_status FROM quotation_status_history
+        WHERE quotation_id=:id AND (previous_status IS DISTINCT FROM new_status
+            OR changes->>'kind'=:kind)
+        ORDER BY changed_at DESC LIMIT 1"""),
+        {"id": str(q["quotation_id"]), "kind": OUTLOOK_DRAFT_KIND}).mappings().first()
+    if not row or row.get("new_status") != q["status"]:
+        return None
+    changes = _decode_json_value(row.get("changes"), None)
+    if not isinstance(changes, dict) or changes.get("kind") != OUTLOOK_DRAFT_KIND:
+        return None
+    return {"at": row.get("changed_at"), "to": list(changes.get("to") or []),
+            "cc": list(changes.get("cc") or []), "follow_up_at": changes.get("follow_up_at"),
+            "pdf_mode": changes.get("pdf_mode"), "attachments": list(changes.get("attachments") or [])}
+
+
+def confirm_email_sent(db, qid, payload, user):
+    """DD-017: "Mark as sent" after the user sent the Outlook draft. Records the real send
+    with the draft's recipients, PDF mode and attachments."""
+    q = get_quotation(db, qid)
+    assert_sendable(q)
+    draft = pending_outlook_draft(db, q)
+    if not draft:
+        raise HTTPException(status_code=409, detail="Create the Outlook draft first, then mark it as sent")
+    follow = payload.follow_up_at
+    if follow is None and draft.get("follow_up_at"):
+        follow = datetime.fromisoformat(draft["follow_up_at"])
+    sent = SentConfirmation(recipient=("; ".join(draft["to"]) or "Email")[:320], channel="Email",
+                            sent_at=payload.sent_at, follow_up_at=follow, notes=payload.notes)
+    return confirm_sent(db, qid, sent, user, pdf_mode=draft.get("pdf_mode") or "combined",
+                        attachments=draft["attachments"])
 
 
 def change_status(db, qid, payload, user):

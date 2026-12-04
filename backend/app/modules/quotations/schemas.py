@@ -229,6 +229,21 @@ class SentConfirmation(BaseModel):
                 raise ValueError(f"{label} must include a timezone")
         return self
 
+class EmailSentConfirmation(BaseModel):
+    """DD-017: "Mark as sent" after the Outlook draft was sent. Recipients, PDF mode and
+    attachments come from the draft; the follow-up defaults to the draft's."""
+    sent_at: datetime | None = None
+    follow_up_at: datetime | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def times_have_zone(self):
+        for label, value in (("Sent time", self.sent_at), ("Follow-up time", self.follow_up_at)):
+            if value is not None and value.tzinfo is None:
+                raise ValueError(f"{label} must include a timezone")
+        return self
+
+
 class BodyPreviewIn(BaseModel):
     """DD-012: inputs for the generated letter body."""
     enquiry_id: UUID

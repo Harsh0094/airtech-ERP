@@ -272,6 +272,9 @@ export interface QuotationItem extends QuotationItemIn {
   /** DD-015 (6c): true when the line differs from its origin snapshot; the fields that differ. */
   changed?: boolean
   changed_fields?: string[]
+  /** DD-017 (BUG-04): read-only, from the linked product. Null on free-text lines. */
+  category_id?: string | null
+  category_name?: string | null
   /** "along with Li-on Battery, …", empty without inclusions. */
   inclusions_text?: string
   /** 6d: security deposit per unit snapshot (Rental parts); null elsewhere. */
@@ -400,6 +403,8 @@ export interface Quotation {
   /** DD-012: Airtech users who met the customer (user ids) and their names. */
   attendees: string[]
   attendee_names: string[]
+  /** DD-017: the Outlook draft waiting for "Mark as sent", or null. */
+  outlook_draft?: PendingOutlookDraft | null
   /** DD-012: the letter body printed above the items. Null on quotations made before Phase 4. */
   body_text: string | null
   /** DD-014: Part A, Part B, … The header mirrors Part A and sums the totals. */
@@ -505,7 +510,7 @@ export interface QuotationHistoryRow {
   changed_by_name: string | null
   note: string | null
   /** F23: field-level old/new values of a draft edit. DD-016: on a Sent row, how the PDFs were attached. */
-  changes: QuotationFieldChange[] | QuotationSentAs | null
+  changes: QuotationFieldChange[] | QuotationSentAs | OutlookDraftRecord | null
   changed_at: ISODateTime
 }
 
@@ -592,7 +597,32 @@ export interface EmailDraftDefaults {
   attachment_names: Record<PdfMode, string[]>
 }
 
-/** DD-012: POST /quotations/{id}/outlook-draft. Returns an .eml draft and records the quotation as Sent. */
+/** DD-017: the history row written when the Outlook draft is generated (status unchanged). */
+export interface OutlookDraftRecord extends QuotationSentAs {
+  kind: 'outlook_draft'
+  to: string[]
+  cc: string[]
+  follow_up_at: ISODateTime | null
+}
+
+/** DD-017: Quotation.outlook_draft, the latest draft since the last status change. */
+export interface PendingOutlookDraft {
+  at: ISODateTime
+  to: string[]
+  cc: string[]
+  follow_up_at: ISODateTime | null
+  pdf_mode: PdfMode | null
+  attachments: string[]
+}
+
+/** DD-017: POST /quotations/{id}/mark-email-sent. Recipients and attachments come from the draft. */
+export interface EmailSentConfirmation {
+  sent_at?: ISODateTime
+  follow_up_at?: ISODateTime
+  notes?: string
+}
+
+/** DD-012: POST /quotations/{id}/outlook-draft. Returns an .eml draft. DD-017: it does not mark the quotation Sent. */
 export interface OutlookDraftRequest {
   to: string[]
   cc: string[]

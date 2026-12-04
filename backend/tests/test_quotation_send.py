@@ -248,7 +248,15 @@ def _sent_updates(db):
     return [p for s, p in db.statements if "status='Sent'" in s]
 
 
-def test_outlook_draft_returns_eml_and_records_sent(client_as, fake_db, monkeypatch, pdf_calls):
+def _draft_rows(db):
+    rows = [p for s, p in db.statements if "INSERT INTO quotation_status_history" in s]
+    return [r for r in rows if r["changes"] and json.loads(r["changes"]).get("kind") == "outlook_draft"]
+
+
+def test_outlook_draft_returns_eml_and_does_not_record_sent(client_as, fake_db, monkeypatch, pdf_calls):
+    """DD-017 (BUG-01): the .eml is a draft, not a send."""
+    synced = []
+    monkeypatch.setattr(quotation_service, "sync_enquiry_status", lambda *a, **k: synced.append(a))
     monkeypatch.setattr(quotation_service, "get_quotation", lambda d, qid: _quote())
     response = client_as("Sales Manager").post(f"{API}/quotations/{QID}/outlook-draft", json=DRAFT_REQUEST)
     assert response.status_code == 200, response.text
@@ -258,11 +266,16 @@ def test_outlook_draft_returns_eml_and_records_sent(client_as, fake_db, monkeypa
     assert msg["To"] == "joshi@example.com" and msg["Cc"] == "boss@example.com" and msg["X-Unsent"] == "1"
     (attachment,) = list(msg.iter_attachments())
     assert attachment.get_filename() == "Quotation_QT-1.pdf"
-    (update,) = _sent_updates(fake_db)
-    assert update["channel"] == "Email" and update["recipient"] == "joshi@example.com"
-    assert update["notes"] == "Outlook draft generated"
-    assert update["follow"] == datetime(2026, 12, 10, 5, 30, tzinfo=timezone.utc)
-    assert [p for s, p in fake_db.statements if "INSERT INTO sales_activities" in s]
+    assert _sent_updates(fake_db) == [] and synced == []
+    assert not [p for s, p in fake_db.statements if "INSERT INTO sales_activities" in s]
+    (row,) = _draft_rows(fake_db)
+    assert row["old"] == row["new"] == "Pending Approval"
+    assert row["notes"] == "Outlook draft generated for joshi@example.com"
+    assert json.loads(row["changes"]) == {
+        "kind": "outlook_draft", "to": ["joshi@example.com"], "cc": ["boss@example.com"],
+        "follow_up_at": "2026-12-10T05:30:00+00:00", "pdf_mode": "combined",
+        "attachments": ["Quotation_QT-1.pdf"]}
+    assert fake_db.commits == 1
     assert pdf_calls == [QID]
 
 
@@ -272,7 +285,7 @@ def test_outlook_draft_keeps_send_rules(client_as, fake_db, monkeypatch, pdf_cal
     monkeypatch.setattr(quotation_service, "get_quotation", lambda d, qid: _quote(status, approval))
     response = client_as("Admin").post(f"{API}/quotations/{QID}/outlook-draft", json=DRAFT_REQUEST)
     assert response.status_code == 409
-    assert pdf_calls == [] and _sent_updates(fake_db) == [] and fake_db.commits == 0
+    assert pdf_calls == [] and _sent_updates(fake_db) == [] and _draft_rows(fake_db) == [] and fake_db.commits == 0
 
 
 def test_outlook_draft_from_negotiation_is_allowed(client_as, fake_db, monkeypatch, pdf_calls):

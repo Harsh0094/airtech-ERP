@@ -81,37 +81,46 @@ export function EnquiryCreatePage() {
             <Field label="Designation">
               <Input value={form.contact_designation} onChange={set('contact_designation')} maxLength={160} />
             </Field>
-            <Field
-              label="Mobile"
-              error={errors.phone_country_code ?? errors.phone}
-              hint="Mobile or landline: at least one is required."
-            >
-              <div className="flex gap-2">
-                <Select
-                  aria-label="Country code"
-                  className="w-28 shrink-0"
-                  value={otherCode ? 'other' : form.phone_country_code}
-                  onChange={pickCode}
-                  options={[...COUNTRY_CODES, { value: 'other', label: 'Other' }]}
-                />
-                {otherCode && (
-                  <Input
-                    aria-label="Other country code"
-                    className="w-20 shrink-0"
-                    value={form.phone_country_code}
-                    onChange={set('phone_country_code')}
-                    placeholder="+880"
+            {/* DD-017 (BUG-02): country code and number are two labelled inputs on their own row,
+                side by side from the sm breakpoint and stacked on a phone; 10 digits always fit. */}
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start md:col-span-2">
+              <Field label="Country code" error={errors.phone_country_code} className="shrink-0 sm:w-52">
+                <div className="flex gap-2">
+                  <Select
+                    className="min-w-0 flex-1"
+                    value={otherCode ? 'other' : form.phone_country_code}
+                    onChange={pickCode}
+                    options={[...COUNTRY_CODES, { value: 'other', label: 'Other' }]}
                   />
-                )}
+                  {otherCode && (
+                    <Input
+                      aria-label="Other country code"
+                      className="w-20 shrink-0"
+                      value={form.phone_country_code}
+                      onChange={set('phone_country_code')}
+                      placeholder="+880"
+                    />
+                  )}
+                </div>
+              </Field>
+              <Field
+                label="Mobile number"
+                error={errors.phone}
+                hint="Mobile or landline: at least one is required."
+                className="min-w-0 flex-1"
+              >
                 <Input
                   type="tel"
                   inputMode="numeric"
+                  autoComplete="tel-national"
+                  maxLength={20}
+                  className="min-w-[14ch] tabular-nums"
                   value={form.phone}
                   onChange={set('phone')}
-                  placeholder={form.phone_country_code === '+91' ? '10 digits' : ''}
+                  placeholder={form.phone_country_code === '+91' ? '10 digits, e.g. 98200 00000' : 'Number without the country code'}
                 />
-              </div>
-            </Field>
+              </Field>
+            </div>
             <Field label="Landline" error={errors.landline_number}>
               <Input type="tel" value={form.landline_number} onChange={set('landline_number')} placeholder="022 2345 6789" />
             </Field>

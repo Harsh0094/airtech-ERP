@@ -4398,6 +4398,58 @@
           }
         },
         {
+          "name": "Mark Email Sent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/quotations/{{quotationId}}/mark-email-sent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "quotations",
+                "{{quotationId}}",
+                "mark-email-sent"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sent_at\": \"2026-11-30T10:00:00+05:30\",\n  \"follow_up_at\": \"2026-11-30T10:00:00+05:30\",\n  \"notes\": \"Postman test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.quotation_id) pm.collectionVariables.set('quotationId', data.quotation_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Outlook Draft",
           "request": {
             "method": "POST",

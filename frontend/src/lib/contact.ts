@@ -18,9 +18,9 @@ export function countryCodeError(code: string) {
 export const mobileDigits = (value: string) => value.replace(/[\s\-()]/g, '')
 
 export function mobileError(value: string, code: string) {
-  const raw = value.trim()
-  if (!raw) return undefined
-  const digits = mobileDigits(raw)
+  // DD-017 (BUG-03): blank or only separators ("-", "( )") counts as empty, never "digits only".
+  const digits = mobileDigits(value.trim())
+  if (!digits) return undefined
   if (!/^\d+$/.test(digits)) return 'Mobile number may contain digits only'
   if (code.trim() === '+91') return digits.length === 10 ? undefined : 'Indian mobile number must have exactly 10 digits'
   return digits.length >= 4 && digits.length <= 14 ? undefined : 'Mobile number must have 4 to 14 digits'
@@ -56,7 +56,7 @@ export function contactErrors(v: ContactValues): Partial<Record<keyof ContactVal
     landline_number: landlineError(v.landline_number),
     email: emailError(v.email),
   }
-  if (!v.phone.trim() && !v.landline_number.trim()) errors.phone = NEED_ONE_PHONE
+  if (!mobileDigits(v.phone.trim()) && !v.landline_number.trim()) errors.phone = NEED_ONE_PHONE
   return errors
 }
 

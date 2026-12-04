@@ -22,10 +22,10 @@ def clean_country_code(value: str | None) -> str:
 
 def clean_mobile(value: str | None, country_code: str | None) -> str | None:
     """Digits-only mobile number, or None when blank. Raises ValueError when invalid."""
-    raw = (value or "").strip()
-    if not raw:
+    digits = MOBILE_SEPARATORS_RE.sub("", (value or "").strip())
+    # DD-017 (BUG-03): only separators ("-", "( )") counts as blank, not as "digits only".
+    if not digits:
         return None
-    digits = MOBILE_SEPARATORS_RE.sub("", raw)
     if not digits.isdigit():
         raise ValueError("Mobile number may contain digits only")
     code = clean_country_code(country_code)

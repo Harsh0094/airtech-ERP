@@ -555,6 +555,8 @@ function itemRowFromSaved(i: QuotationItem): ItemRow {
     rate: i.rate === null || i.rate === undefined ? '' : String(i.rate),
     rate_unit: i.rate_unit ?? '',
     duration: String(i.duration ?? 1),
+    // DD-017 (BUG-04): the category comes back from the linked product, so the picker keeps it.
+    category_id: (i.product_id && i.category_id) || '',
     product_id: i.product_id ?? '',
     productLabel: i.product_id ? i.product_code || 'Linked product' : '',
     // A saved rate is never re-priced silently.

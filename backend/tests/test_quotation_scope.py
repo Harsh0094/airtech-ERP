@@ -42,7 +42,7 @@ class ScopeDB(FakeDB):
     def execute(self, statement, params=None):
         sql, params = str(statement), params or {}
         self.statements.append((sql, params))
-        if "JOIN product_categories" in sql:
+        if "JOIN product_categories" in sql and "ids" in params:
             return FakeResult([{"product_id": i, "category": PRODUCT_CATEGORIES[i]}
                                for i in params["ids"] if i in PRODUCT_CATEGORIES])
         if "FROM products" in sql:

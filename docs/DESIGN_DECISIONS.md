@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-016 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-017 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -361,6 +361,8 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
      4. it returns the `.eml` (`message/rfc822`).
 
      A PDF failure therefore never leaves a quotation marked Sent.
+
+     **Superseded by DD-017 rule 1 (04 Dec 2026):** step 3 no longer records a send. The draft writes a history row only, and "Mark as sent" records the send.
 6. **The .eml.**
    - Headers: To, Cc (when given), Subject and `X-Unsent: 1`. There is no From, so Outlook uses the user's default account and opens the file as an editable draft.
    - Body: an HTML body built from the escaped text.
@@ -734,3 +736,28 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
    - Each per-part PDF keeps the quotation's subject, number and letter. Its body uses the single-part intro, and it shows only that part's items, totals, terms and Scope of Work, with no part index and no "Part A:" heading.
    - A single-part quotation always gets one PDF.
    - Sending parts as *separate quotations* stays a later item.
+
+---
+
+## DD-017: QA round 1 step 1: Outlook draft is not a send, mobile input, line category
+
+- **Status:** Decided, 2026-12-04 (owner QA report `Airtech_ERP_Testing_Issue_Report_04_Dec_2026`, BUG-01 to BUG-04; audit H4 and M6 in `docs/AUDIT_2026-12-04.md`)
+- **PRD:** §10 (quotations), §23 (audit). Amends DD-012 rule 5 and DD-016 rules 2 and 8.
+- **Implemented in:**
+  - Backend: `record_outlook_draft`, `pending_outlook_draft`, `confirm_email_sent`, `present_quotation` and `_fetch` in `backend/app/modules/quotations/service.py`; `EmailSentConfirmation` in `schemas.py`; `outlook-draft` and the new `POST /quotations/{id}/mark-email-sent` in `backend/app/api/v1/endpoints/quotations.py`; `clean_mobile` in `backend/app/modules/enquiries/contact.py`.
+  - Frontend: `quotationStatusLabel` (`src/lib/quotation.ts`), the Outlook draft notice and `EmailSentDialog` in `QuotationDetailPage.tsx`, the Mobile fields in `EnquiryCreatePage.tsx`, `mobileError` in `src/lib/contact.ts`, and `itemRowFromSaved` in `src/lib/quotationForm.ts`.
+  - Tests: `backend/tests/test_qa_step1.py`, updated `test_quotation_send.py` and `test_dd016_send_per_part.py`; `frontend/tests/qaStep1.test.ts` and `contact.test.ts`.
+
+**Rules.**
+1. **Outlook draft and Mark as sent (BUG-01).**
+   - No new status is added. A quotation in `Pending Approval` with approval `Approved` or `Not Required` is shown as **"Ready to send"** (display label only).
+   - `POST /quotations/{id}/outlook-draft` keeps the send rules (`assert_sendable`, 409) and renders the PDFs first. It then writes **one history row only**: status unchanged (previous = new), note "Outlook draft generated for …", and `changes = {kind: "outlook_draft", to, cc, follow_up_at, pdf_mode, attachments}`. That row is the audit record. Status, `sent_at`, the enquiry status and follow-ups are not touched.
+   - `Quotation.outlook_draft` is the latest such row written since the quotation's last status change, or null. The UI then shows "Outlook draft created … for …" with a **Mark as sent** button.
+   - **Mark as sent** asks "Did you send the email to the customer?". Yes calls `POST /quotations/{id}/mark-email-sent` with `{sent_at?, follow_up_at?, notes?}`. It applies the send rules, and returns 409 when no draft is pending. It then records the send through `confirm_sent`: status Sent, `sent_at` (now by default), channel Email, recipient = the draft's To addresses, follow-up = the time sent, else the draft's. The Sent history row keeps `{pdf_mode, attachments}` from the draft, so DD-016 rule 8 still shows "Sent as …".
+   - The enquiry status sync (`quotation_sent`) and the DD-007 follow-up happen **only** on this real send.
+   - Generating a new draft before marking it sent replaces the pending one. "Mark sent (other channel)" (`POST /sent`) is unchanged.
+   - Roles: Admin, Sales, Sales Manager and SDE, with the usual row scoping (a hidden quotation returns 404).
+2. **Mobile input (BUG-02).** On the new-enquiry form, "Country code" and "Mobile number" are two labelled inputs on their own row, each with its own error. They sit side by side from the `sm` breakpoint and stack on a phone. The number input always fits 10 digits.
+3. **"Digits only" message (BUG-03).** The mobile is checked after removing the separators (space, `-`, `(`, `)`). Input made only of separators counts as blank, so the mobile-or-landline rule applies. "Mobile number may contain digits only" appears only when other characters are present. The backend (`clean_mobile`) and the form (`mobileError`) follow the same rule.
+4. **Line category (BUG-04).** `quotation_items` has no category column, and none is added. When a quotation is read, each line's `category_id` and `category_name` come from its linked product (`LEFT JOIN products`, `product_categories`). The edit form restores the category picker from it after save, reopen and revision. These values are read-only and never written to the line. A free-text line (no product) has no category, so its picker opens empty.
+

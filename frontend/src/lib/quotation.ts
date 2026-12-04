@@ -3,11 +3,12 @@ import type { Quotation, SorItemIn } from '../api/types'
 /**
  * F7: the status shown for a quotation. Approval does not change `status` (it stays
  * "Pending Approval" until the quotation is sent, DD-004), so an approved or
- * approval-free quotation is shown as ready to send.
+ * approval-free quotation is shown as "Ready to send" (DD-017). Generating the Outlook
+ * draft does not change it: only "Mark as sent" does.
  */
 export function quotationStatusLabel(q: Pick<Quotation, 'status' | 'approval_status'>) {
   if (q.status === 'Pending Approval' && (q.approval_status === 'Approved' || q.approval_status === 'Not Required'))
-    return 'Approved – ready to send'
+    return 'Ready to send'
   return q.status
 }
 

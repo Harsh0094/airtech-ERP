@@ -16,6 +16,7 @@ from app.modules.quotations.schemas import (
     ScopePreviewIn,
     OutlookDraftIn,
     CustomerResponse,
+    EmailSentConfirmation,
     SentConfirmation,
     StatusChange,
 )
@@ -176,10 +177,11 @@ def outlook_draft(
     db: Session = Depends(get_db),
     user: dict = Depends(require_roles(*WRITE_ROLES)),
 ):
-    """DD-012: return an unsent .eml draft (PDF attached) for Outlook and record the quotation
-    as Sent through the normal send logic. The PDFs are rendered before anything is written.
-    DD-016 rule 8: pdf_mode "per_part" attaches one PDF per part (each printed as its own
-    quotation) to the same email. The mode and file names are recorded with the send."""
+    """DD-012: return an unsent .eml draft (PDF attached) for Outlook. DD-017: this is not a
+    send. The quotation stays "Ready to send" and only a history row records the draft;
+    "Mark as sent" (POST /mark-email-sent) records the real send. The PDFs are rendered
+    before anything is written. DD-016 rule 8: pdf_mode "per_part" attaches one PDF per
+    part (each printed as its own quotation) to the same email."""
     _assert_quote_access(db, quotation_id, user)
     q = service.get_quotation(db, quotation_id)
     service.assert_sendable(q)
@@ -193,16 +195,27 @@ def outlook_draft(
     except ImportError as exc:
         raise HTTPException(503, detail=f'PDF dependencies are not installed: {exc}')
     to, cc = [str(a) for a in payload.to], [str(a) for a in payload.cc]
-    notes = 'Outlook draft generated' + (f', {len(attachments)} PDFs (one per part)' if len(attachments) > 1 else '')
-    service.confirm_sent(db, quotation_id, SentConfirmation(
-        recipient='; '.join(to)[:320], channel='Email', follow_up_at=payload.follow_up_at,
-        notes=notes), user, pdf_mode=payload.pdf_mode, attachments=[name for name, _ in attachments])
-    eml = letter.build_eml(to, cc, payload.subject, letter.text_to_html(payload.body),
+    service.record_outlook_draft(db, q, user, to, cc, payload.follow_up_at, payload.pdf_mode,
+                                 [name for name, _ in attachments])
+    eml =letter.build_eml(to, cc, payload.subject, letter.text_to_html(payload.body),
                            None, q['quotation_number'], text_body=payload.body, attachments=attachments)
     filename = letter.attachment_name(q['quotation_number'], 'eml')
     return Response(eml, media_type='message/rfc822',
                     headers={'Content-Disposition': f'attachment; filename="{filename}"',
                              'Access-Control-Expose-Headers': 'Content-Disposition'})
+
+
+@router.post('/{quotation_id}/mark-email-sent')
+def mark_email_sent(
+    quotation_id: str,
+    payload: EmailSentConfirmation = Body(default_factory=EmailSentConfirmation),
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_roles(*WRITE_ROLES)),
+):
+    """DD-017: "Did you send the email to the customer?" Yes -> Sent, with the recipients,
+    PDF mode and attachments of the latest Outlook draft. 409 when no draft is pending."""
+    _assert_quote_access(db, quotation_id, user)
+    return service.present_quotation(db, service.confirm_email_sent(db, quotation_id, payload, user))
 
 
 @router.post('/{quotation_id}/status')

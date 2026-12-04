@@ -62,9 +62,10 @@ def test_separate_pdfs_per_part_in_one_email(client_as, fake_db, monkeypatch, pd
     assert [a.get_filename() for a in attachments] == names
     assert [a.get_content() for a in attachments] == [PDF + b"A", PDF + b"B"]
     assert pdf_calls == [("parts", QID)]
-    (update,) = _sent_updates(fake_db)
-    assert update["pdf_mode"] == "per_part" and update["notes"] == "Outlook draft generated, 2 PDFs (one per part)"
-    assert _history_changes(fake_db) == {"pdf_mode": "per_part", "attachments": names}
+    # DD-017: the draft is recorded, not sent. "Mark as sent" carries the mode and names.
+    assert _sent_updates(fake_db) == []
+    changes = _history_changes(fake_db)
+    assert changes["kind"] == "outlook_draft" and changes["pdf_mode"] == "per_part" and changes["attachments"] == names
 
 
 def test_combined_send_records_its_mode(client_as, fake_db, monkeypatch, pdf_calls):
@@ -73,8 +74,8 @@ def test_combined_send_records_its_mode(client_as, fake_db, monkeypatch, pdf_cal
     assert response.status_code == 200, response.text
     assert [a.get_filename() for a in _parse(response.content).iter_attachments()] == ["Quotation_QT-1.pdf"]
     assert pdf_calls == [QID]
-    assert _sent_updates(fake_db)[0]["pdf_mode"] == "combined"
-    assert _history_changes(fake_db) == {"pdf_mode": "combined", "attachments": ["Quotation_QT-1.pdf"]}
+    changes = _history_changes(fake_db)
+    assert changes["pdf_mode"] == "combined" and changes["attachments"] == ["Quotation_QT-1.pdf"]
 
 
 def test_single_part_quotation_always_gets_one_pdf(client_as, fake_db, monkeypatch, pdf_calls):
@@ -83,7 +84,7 @@ def test_single_part_quotation_always_gets_one_pdf(client_as, fake_db, monkeypat
                                        json={**DRAFT_REQUEST, "pdf_mode": "per_part"})
     assert [a.get_filename() for a in _parse(response.content).iter_attachments()] == ["Quotation_QT-1.pdf"]
     assert pdf_calls == [QID]
-    assert _sent_updates(fake_db)[0]["pdf_mode"] == "per_part"
+    assert _history_changes(fake_db)["pdf_mode"] == "per_part"
 
 
 def test_per_part_send_keeps_the_send_rules(client_as, fake_db, monkeypatch, pdf_calls):

@@ -45,3 +45,12 @@ test('mobile display adds the code, older rows show their stored text', () => {
   assert.equal(displayMobile('+91 98200 00000', null), '+91 98200 00000')
   assert.equal(displayMobile(null, '+91'), '')
 })
+
+test('DD-017 (BUG-03): "digits only" only for non-empty input with other characters', () => {
+  for (const blank of ['', '   ', '-', '( )', ' - - ']) assert.equal(mobileError(blank, '+91'), undefined)
+  assert.equal(mobileError('abc', '+91'), 'Mobile number may contain digits only')
+  assert.equal(mobileError('+919820000000', '+91'), 'Mobile number may contain digits only')
+  // Only separators counts as no mobile at all, so the mobile-or-landline rule applies.
+  const base = { phone_country_code: '+91', phone: ' - ', landline_number: '', email: 'a@b.co' }
+  assert.equal(contactErrors(base).phone, NEED_ONE_PHONE)
+})
