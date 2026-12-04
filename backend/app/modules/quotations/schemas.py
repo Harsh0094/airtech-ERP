@@ -173,7 +173,8 @@ class QuotationCreate(BaseModel):
     tax_percent: Decimal = Field(default=18, ge=0, le=100)
     freight: Decimal = Field(default=0, ge=0)
     security_deposit: Decimal = Field(default=0, ge=0)
-    tax_type: Literal["GST", "IGST"] = "GST"
+    # DD-018: "GST" prints one GST row (default), "CGST/SGST" the two halves, "IGST" one row.
+    tax_type: Literal["GST", "CGST/SGST", "IGST"] = "GST"
     # DD-011: omit terms to have them generated from the master for this category plus the
     # chosen Payment/Billing options. A list (even empty) is stored exactly as sent.
     terms: list[str] | None = None
@@ -200,7 +201,7 @@ class QuotationDraftUpdate(BaseModel):
     tax_percent: Decimal | None = Field(default=None, ge=0, le=100)
     freight: Decimal | None = Field(default=None, ge=0)
     security_deposit: Decimal | None = Field(default=None, ge=0)
-    tax_type: Literal["GST", "IGST"] | None = None
+    tax_type: Literal["GST", "CGST/SGST", "IGST"] | None = None
     terms: list[str] | None = None
     payment_terms: str | None = Field(default=None, max_length=120)
     billing_terms: str | None = Field(default=None, max_length=120)

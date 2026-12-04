@@ -47,7 +47,7 @@
     {% endfor %}
   </tbody>
 </table>
-{% if note %}<p class="table-note">{{ note }}</p>{% endif %}
+{% if note %}<p class="table-note"><strong>Note:</strong> {{ note | replace('Note:', '', 1) | trim if (note | lower).startswith('note:') else note }}</p>{% endif %}
 {% endmacro %}
 
 {% macro clauses(list) %}
@@ -100,9 +100,8 @@
        src="airtech-logo.png"
        alt="Airtech Solutions India Pvt. Ltd.">
   <p class="letterhead-cin">CIN NO. U64204MH2011PTC216098</p>
-  {% if letterhead_tagline %}
-    <p class="letterhead-tagline">{{ letterhead_tagline }}</p>
-  {% endif %}
+  {# DD-018: the reference Rental format prints this line under the CIN on every page. #}
+  <p class="letterhead-tagline">{{ letterhead_tagline | default('(Public Mobile Radio Trunking Services)', true) }}</p>
 </div>
 
 <div class="letterhead-bottom">
@@ -270,14 +269,14 @@
                   <th>Sr. No.</th>
                   {% if is_rental_part %}
                     <th>Product Description</th>
-                    <th>Basic Rate<br>Per month /<br>Per Unit</th>
-                    <th>Quantity</th>
-                    <th>No. of<br>Months</th>
+                    <th>Basic Rate / Per month / Per Unit</th>
+                    <th>Qty.</th>
+                    <th>No. of Months</th>
                     <th>Amount</th>
                   {% else %}
                     <th>Description</th>
                     <th>Unit / Rate</th>
-                    <th>Qty</th>
+                    <th>Qty.</th>
                     {% if show_duration %}
                       <th>Duration</th>
                     {% endif %}
@@ -348,7 +347,8 @@
                         <td class="center">
                           {% if is_rental_part %}
                             {# DD-014: "12 Months" as in the formats #}
-                            {{ item.duration_display }}{% if item.duration_display %} Month{{ '' if item.duration_display == '1' else 's' }}{% endif %}
+                            {# DD-018: zero-padded, "03 Months" / "01 Month" #}
+                            {{ item.duration_display }}{% if item.duration_display %} Month{{ '' if (item.duration | default(1) | float) == 1 else 's' }}{% endif %}
                           {% else %}
                             {{ item.duration_display }} {{ item.rate_unit }}
                           {% endif %}
@@ -495,7 +495,7 @@
           {% if scoped_parts %}
             {% for part in scoped_parts %}
               <section class="scope-section">
-                <h3 class="scope-title">Scope of work{% if parts | length > 1 and scoped_parts | length > 1 %} (Part {{ part.letter }}){% endif %}</h3>
+                <h3 class="scope-title">General Guidelines / Scope of Work{% if parts | length > 1 and scoped_parts | length > 1 %} (Part {{ part.letter }}){% endif %}</h3>
                 {% if part.scope_subtitle %}
                   <p class="scope-subtitle">({{ part.scope_subtitle }})</p>
                 {% endif %}
@@ -504,7 +504,7 @@
             {% endfor %}
           {% elif scope_clauses %}
             <section class="scope-section">
-              <h3 class="scope-title">Scope of work</h3>
+              <h3 class="scope-title">General Guidelines / Scope of Work</h3>
               {% if scope_subtitle %}
                 <p class="scope-subtitle">({{ scope_subtitle }})</p>
               {% endif %}
@@ -512,14 +512,15 @@
             </section>
           {% endif %}
 
-          {# Signatures #}
+          {# Signatures. DD-018: "Seal & Signature" over each party, as in the reference Rental
+             format. Always the last block: nothing prints after it. #}
           <section class="signature-section">
             <div>
-              <p>Signature of the Owner</p>
-              <strong>Airtech Solutions India Private Limited.</strong>
+              <p>Seal &amp; Signature</p>
+              <strong>Airtech Solutions India Private Limited</strong>
             </div>
             <div>
-              <p>Signature of the User</p>
+              <p>Seal &amp; Signature</p>
               <strong>{{ customer_company or customer_name }}</strong>
             </div>
           </section>

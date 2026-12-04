@@ -91,7 +91,7 @@ def test_part_index_and_headings(html):
 def test_outright_part_columns_numbering_codes_and_merged_remark(html):
     part_a = _parts_html(html)[0]
     head = " ".join(_section(part_a, "<thead>", "</thead>").split())
-    assert re.findall(r"<th>([^<]*)</th>", head) == ["Sr. No.", "Description", "Unit / Rate", "Qty",
+    assert re.findall(r"<th>([^<]*)</th>", head) == ["Sr. No.", "Description", "Unit / Rate", "Qty.",
                                                      "Basic Amount", "Remark"]
     body = " ".join(_section(part_a, '<tbody class="items">', "</tbody>").split())
     assert re.findall(r'<td class="center"> (\d[a-z]\.) </td>', body) == ["1a.", "1b.", "2a."]
@@ -110,7 +110,7 @@ def test_outright_part_prints_only_its_total_basic_amount(html):
 def test_rental_part_columns_locations_gst_and_note(html):
     part_b = _parts_html(html)[1]
     head = " ".join(_section(part_b, "<thead>", "</thead>").split())
-    assert "Product Description" in head and "Remark" not in head and "No. of<br>Months" in head
+    assert "Product Description" in head and "Remark" not in head and "No. of Months" in head
     body = " ".join(_section(part_b, '<tbody class="items">', "</tbody>").split())
     assert re.findall(r'<td class="center"> (\d\d\.) </td>', body) == ["01.", "02."]
     assert "12 Months" in body and "<strong>SAC Code: 997316.</strong>" in body
@@ -136,7 +136,7 @@ def test_closing_block_scope_page_and_signatures_follow_the_parts(html):
     assert "Mob. No: 8108100693" in html[closing:scope_at]
     scope_html = html[scope_at:signatures]
     assert html.count('<section class="scope-section">') == 1  # only the Rental part has a scope
-    assert "(RENTAL EQUIPMENT)" in scope_html and "<strong>“Zen Atlantis”</strong>" in scope_html
+    assert "(For Rental equipment)" in scope_html and "<strong>“Zen Atlantis”</strong>" in scope_html
     assert "GP Antenna for Base Station / Amplifier" in scope_html
 
 
@@ -177,6 +177,6 @@ def test_remark_spans_merge_consecutive_equal_remarks():
 
 
 def test_cgst_sgst_split_puts_rounding_paise_on_sgst():
-    rows = pdf_service.part_tax_rows("GST", 18, "100.01")
+    rows = pdf_service.part_tax_rows("CGST/SGST", 18, "100.01")
     assert [r["label"] for r in rows] == ["CGST@9%", "SGST@9%"]
     assert [r["amount"] for r in rows] == [pdf_service.format_money("50.01"), pdf_service.format_money("50.00")]

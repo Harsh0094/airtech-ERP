@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-017 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-018 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -760,4 +760,52 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 2. **Mobile input (BUG-02).** On the new-enquiry form, "Country code" and "Mobile number" are two labelled inputs on their own row, each with its own error. They sit side by side from the `sm` breakpoint and stack on a phone. The number input always fits 10 digits.
 3. **"Digits only" message (BUG-03).** The mobile is checked after removing the separators (space, `-`, `(`, `)`). Input made only of separators counts as blank, so the mobile-or-landline rule applies. "Mobile number may contain digits only" appears only when other characters are present. The backend (`clean_mobile`) and the form (`mobileError`) follow the same rule.
 4. **Line category (BUG-04).** `quotation_items` has no category column, and none is added. When a quotation is read, each line's `category_id` and `category_name` come from its linked product (`LEFT JOIN products`, `product_categories`). The edit form restores the category picker from it after save, reopen and revision. These values are read-only and never written to the line. A free-text line (no product) has no category, so its picker opens empty.
+
+---
+
+## DD-018: Quotation PDF in the reference Rental format
+
+- **Status:** Decided, 2026-12-04 (owner QA round 1, step 2). The reference is the owner's latest Trunking Rental quotation in `docs/reference/formate/` (git-ignored, customer document), called **the reference Rental format** here.
+- **PRD:** §10 (quotation PDF). Amends DD-013 (damage table, scope title), DD-014 (columns, tax rows) and DD-016 (signatures).
+- **Implemented in:**
+  - `backend/app/modules/quotations/templates/quotation.html` and `quotation.css` (DD-018 block at the end).
+  - `pdf_service.py`: `print_fields`, `joined_lines`, `location_lines`, `line_note`, `part_tax_rows`, `styled_terms`, `_prepare_scope`, and the `format_date` / `format_duration` overrides defined after the preserved renderer is exec'd. `pdf_service_original.py` is unchanged.
+  - `scope.build_scope`. `tax_type` in `quotations/schemas.py`, `frontend/src/api/constants.ts` (`TAX_TYPES`, `TAX_TYPE_LABELS`) and the form's select.
+  - Tests: `backend/tests/test_dd018_pdf_format.py`, which uses `tests/reference_rental.py` (the reference content with a placeholder customer).
+- **Target:** the reference content prints in **≤ 5 pages**. A test renders it through Chromium and counts the pages; it is skipped when Chromium is not installed.
+
+**Rules (print only: no stored text is rewritten, and saved quotations re-print in the new look).**
+1. **Line notes.** A line's note prints under its description as a yellow-highlighted, bold "**Note:**" followed by the text. A "Note:" the user typed is not printed twice. The note field itself arrives with the STEP 3 migration. The Remark column prints only when a line of the part has a non-blank remark.
+2. **Fit and columns.**
+   - The body, items table and clauses are 10.5 pt, with tighter cell padding, top-aligned cells and unshaded totals.
+   - Rental headers are "Sr. No. / Product Description / Basic Rate / Per month / Per Unit / Qty. / No. of Months / Amount". Other sale types use "Qty." as well.
+   - Headers wrap at spaces only, never mid-word.
+3. **Text clean-up.**
+   - A leading "•", "-", "–", "*" (and similar) is removed from location lines, because the list prints its own bullet. Empty lines are dropped.
+   - In the letter body, a blank line separates paragraphs and a single line break prints as a space.
+4. **Numbers and header.**
+   - Whole quantities and months are zero-padded ("10 Nos.", "03 Months", "01 Month").
+   - The date prints dd-mm-yyyy, taken in Asia/Kolkata.
+   - "(Public Mobile Radio Trunking Services)" prints under the CIN in the letterhead on every page.
+5. **Tax display [DEFAULT].**
+   - `tax_type` is one of **`GST`** (default: one "GST@18%" row), **`CGST/SGST`** (two rows of half the rate, rounding paise on SGST) or **`IGST`** (one row).
+   - The tax amount is the same for all three.
+   - Saved quotations with `GST` now print the single row. Choose CGST + SGST to get the split.
+   - The column is VARCHAR(20), so no migration is needed.
+6. **Terms styling.**
+   - "Payment:" and "Billing:" labels are bold.
+   - The company name is bold in term 1.
+   - The preventive-maintenance term is in italics.
+   - The "Note: Kindly read the scope of work…" term is highlighted in yellow.
+   - The wording and order of the saved terms are not changed. Reordering the terms is a later item.
+7. **Scope page.**
+   - The title is "General Guidelines / Scope of Work" (underlined). The stored default subtitle "RENTAL EQUIPMENT" prints as "(For Rental equipment)".
+   - New Rental quotations, and the form's scope preview, get **all 26 damage rows** (DD-013's equipment filter is kept only as a helper).
+   - Saved quotations print the rows of their stored snapshot.
+   - The table note prints as "**Note:** Above quoted rates…".
+8. **Signatures [DEFAULT].** "Seal & Signature" (regular weight) is printed over each party's bold name: Airtech Solutions India Private Limited, and the customer.
+9. **Layout safety.**
+   - Rows of the items table and the damage table never split across pages, and both table headers repeat on a new page.
+   - The totals and the signature block never split.
+   - The signature block is always the last thing in the document.
 

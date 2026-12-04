@@ -595,3 +595,61 @@ th p                           { margin: 0; }
   margin: 6pt 0 0;
   text-indent: 12mm;
 }
+
+/* =========================================================
+   DD-018: THE REFERENCE RENTAL FORMAT
+   ~10.5 pt body and tighter cells, so the items, totals and
+   the first terms fit page 1. Plain (unshaded) totals, top-
+   aligned cells, the damage-table header repeats on a new
+   page and rows never split. "Seal & Signature" not bold.
+   ========================================================= */
+html,
+body,
+.items-table,
+.clauses,
+.items-table th {
+  font-size: 10.5pt;
+}
+
+.items-table th,
+.items-table td {
+  padding: 2pt 4pt;
+}
+
+.items-table th {
+  vertical-align: middle;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+
+.items-table tbody.items td { vertical-align: top; }
+
+.rental-items-table .col-sr   { width: 7%; }
+.rental-items-table .col-rate { width: 14%; }
+.rental-items-table .col-qty  { width: 9%; }
+.rental-items-table .col-dur  { width: 11%; }
+.rental-items-table .col-amt  { width: 15%; }
+
+.items-table td.desc .item-locations,
+.items-table td.desc .item-note { padding-top: 3pt; }
+.items-table td.desc .item-code { padding-top: 1pt; }
+.items-table td.desc .item-locations ul { padding-top: 1pt !important; }
+.items-table td.desc .item-locations li { padding: 0 0 0 1mm; }
+
+.items-table tbody.totals td { padding: 1.5pt 4pt; }
+.items-table tbody.totals tr.grand-total td { background: none; }
+.items-table tbody.totals tr.grand-total td.num { font-size: 10.5pt; }
+
+.terms-title { text-decoration: underline; }
+.terms-html em { font-style: italic; }
+
+.scope-title { text-decoration: underline; }
+
+.damage-table thead { display: table-header-group; }
+.damage-table { font-size: 10pt !important; }
+
+.signature-section p { font-weight: 400; }
+.signature-section { margin-top: 18mm; }
+.damage-table .c-sr   { width: 6%; }
+.damage-table .c-rate { width: 9%; }

@@ -82,7 +82,13 @@ export const QUOTATION_STATUSES = [
 ] as const
 export type QuotationStatus = (typeof QUOTATION_STATUSES)[number]
 
-export const TAX_TYPES = ['GST', 'IGST'] as const
+// DD-018: GST prints one "GST@18%" row (default); CGST/SGST the two halves; IGST one row.
+export const TAX_TYPES = ['GST', 'CGST/SGST', 'IGST'] as const
+export const TAX_TYPE_LABELS: Record<(typeof TAX_TYPES)[number], string> = {
+  GST: 'GST (one row)',
+  'CGST/SGST': 'CGST + SGST',
+  IGST: 'IGST',
+}
 
 /** Units offered on a quotation line (free text is still allowed). Printed as "01 No.", "300 Mtrs." (DD-014). */
 export const UNITS = ['Nos', 'Mtrs', 'Sets', 'Lot'] as const

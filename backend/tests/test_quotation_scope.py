@@ -60,6 +60,15 @@ def _sr(clauses):
     return [r["sr"] for r in _rows(clauses)]
 
 
+ALL_SR = list(range(1, 27))
+
+
+def _filtered_sr(items):
+    """DD-013's equipment filter (kept as a helper). DD-018: new quotations use all rows."""
+    found = scope.scope_equipment(items, scope.product_categories(ScopeDB(), items))
+    return [r["sr"] for r in scope.damage_rows_for(found)]
+
+
 # ---------------------------------------------------------------------------
 # Default clauses
 # ---------------------------------------------------------------------------
@@ -109,8 +118,13 @@ def test_outright_sale_and_others_have_no_default_scope():
 
 
 # ---------------------------------------------------------------------------
-# Damage table filtered by equipment
+# Damage table: DD-018 prints all 26 rows; the DD-013 equipment filter stays as a helper
 # ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("items", [[{"product_id": P_HANDSET}], [{"description": "Signal amplifier"}], []])
+def test_new_rental_scope_always_lists_all_26_damage_rows(items):
+    assert _sr(scope.build_scope(ScopeDB(), "Rental", "Acme", items, deposit=1)) == ALL_SR
+
 
 @pytest.mark.parametrize("items, expected", [
     ([{"product_id": P_HANDSET, "description": "Kenwood NX"}], WALKIE_SR),
@@ -121,8 +135,7 @@ def test_outright_sale_and_others_have_no_default_scope():
     ([{"product_id": P_ACCESSORY, "description": "Charger for walkie-talkie"}], []),
 ])
 def test_damage_rows_follow_the_product_master_category(items, expected):
-    clauses = scope.build_scope(ScopeDB(), "Rental", "Acme", items, deposit=1)
-    assert _sr(clauses) == expected
+    assert _filtered_sr(items) == expected
 
 
 @pytest.mark.parametrize("item, expected", [
@@ -133,12 +146,12 @@ def test_damage_rows_follow_the_product_master_category(items, expected):
     ({"description": "Installation charges"}, []),
 ])
 def test_free_text_lines_use_the_old_keyword_matching(item, expected):
-    assert _sr(scope.build_scope(ScopeDB(), "Rental", "Acme", [item], deposit=1)) == expected
+    assert _filtered_sr([item]) == expected
 
 
 def test_unknown_product_falls_back_to_keywords():
     items = [{"product_id": "b5000000-0000-4000-8000-0000000000ff", "description": "Walkie-talkie"}]
-    assert _sr(scope.build_scope(ScopeDB(), "Rental", "Acme", items, deposit=1)) == WALKIE_SR
+    assert _filtered_sr(items) == WALKIE_SR
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +187,7 @@ def test_create_rental_snapshots_the_generated_scope(monkeypatch):
     assert params["scope_subtitle"] == "RENTAL EQUIPMENT"
     assert clauses[0]["text"] == FIRST_CLAUSE
     assert len(clauses) == 24  # no deposit -> no refund clause
-    assert _sr(clauses) == WALKIE_SR
+    assert _sr(clauses) == ALL_SR
 
 
 def test_create_outright_sale_has_empty_scope(monkeypatch):
@@ -331,8 +344,8 @@ def test_pdf_renders_the_scope_page_with_subtitle_clauses_and_damage_table(monke
     stored[12]["damage_table"] = scope.damage_rows_for({"walkie_talkie"})
     html = _rendered_html(monkeypatch, _pdf_quote(stored))
     section = html[html.index('<section class="scope-section">'):]
-    assert '<h3 class="scope-title">Scope of work</h3>' in section
-    assert '<p class="scope-subtitle">(RENTAL EQUIPMENT)</p>' in section
+    assert '<h3 class="scope-title">General Guidelines / Scope of Work</h3>' in section
+    assert '<p class="scope-subtitle">(For Rental equipment)</p>' in section
     assert section.count("<li>") >= 24
     # Customer and "The User" are bold in clause 1, and the text is escaped.
     assert "<strong>“Acme &lt;Builders&gt;”</strong>" in section
@@ -397,7 +410,7 @@ def test_scope_preview_endpoint(client_as, monkeypatch):
     data = res.json()
     assert data["subtitle"] == "RENTAL EQUIPMENT"
     assert data["clauses"][0]["text"] == FIRST_CLAUSE and len(data["clauses"]) == 24
-    assert _sr(data["clauses"]) == SHARED_SR + [26]
+    assert _sr(data["clauses"]) == ALL_SR
     assert db.commits == 0
 
     res = client.post(f"{API}/quotations/scope-preview", json={**body, "category": "Outright Sale"})

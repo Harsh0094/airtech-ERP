@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { ApiError } from '../../api/client'
-import { TAX_TYPES, UNITS, type QuotationCategory, type TaxType } from '../../api/constants'
+import { TAX_TYPES, TAX_TYPE_LABELS, UNITS, type QuotationCategory, type TaxType } from '../../api/constants'
 import { productsApi } from '../../api/products'
 import { quotationsApi } from '../../api/quotations'
 import { quotationTermsApi } from '../../api/quotationTerms'
@@ -235,7 +235,11 @@ export function QuotationForm({
             />
           </Field>
           <Field label="Tax type" hint="GST prints CGST + SGST; IGST one row. Applies to every part.">
-            <Select value={v.taxType} onChange={(ev) => set('taxType', ev.target.value as TaxType)} options={TAX_TYPES} />
+            <Select
+              value={v.taxType}
+              onChange={(ev) => set('taxType', ev.target.value as TaxType)}
+              options={TAX_TYPES.map((t) => ({ value: t, label: TAX_TYPE_LABELS[t] }))}
+            />
           </Field>
           <Field label="Subject" required className="md:col-span-4">
             <Input

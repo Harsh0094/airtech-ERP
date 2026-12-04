@@ -242,15 +242,12 @@ def normalize_clauses(clauses) -> list[dict]:
 
 
 def build_scope(db, category, customer, items, deposit) -> list[dict]:
-    """Default scope for a new quotation: the rental clauses for Rental, nothing otherwise."""
+    """Default scope for a new quotation: the rental clauses for Rental, nothing otherwise.
+    DD-018: the damage table always lists all 26 rows, as in the reference Rental format
+    (DD-013 filtered it by the quoted equipment; damage_rows_for is kept for that)."""
     if category != "Rental":
         return []
-    clauses = default_rental_clauses(customer)
-    rows = damage_rows_for(scope_equipment(items, product_categories(db, items)))
-    for clause in clauses:
-        if "damage_table" in clause:
-            clause["damage_table"] = rows
-    return with_deposit_clause(clauses, deposit)
+    return with_deposit_clause(default_rental_clauses(customer), deposit)
 
 
 def customer_for(enquiry) -> str:

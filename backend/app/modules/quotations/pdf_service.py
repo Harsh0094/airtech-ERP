@@ -14,6 +14,8 @@ from app.modules.quotations import scope as scope_of_work
 from app.modules.quotations import parts as quotation_parts
 from app.modules.quotation_terms import engine as terms_engine
 import html
+import re
+from zoneinfo import ZoneInfo
 from markupsafe import Markup
 from app.db.session import SessionLocal
 
@@ -47,30 +49,69 @@ def get_quotation(quotation_id):
             q=only_part(q, _ONLY_PART.get())
         enq=db.execute(text('SELECT * FROM sales_enquiries WHERE enquiry_id=:id'), {'id':str(q['enquiry_id'])}).mappings().first()
         enq=dict(enq or {})
-        q.update({
-          'customer_company':enq.get('company_name') or '', 'customer_name':enq.get('customer_name') or '',
-          'customer_address':enq.get('address') or '', 'contact_person':enq.get('contact_person') or '',
-          # DD-016: printed as "Kind Attn. / Ref.: <contact person>, <designation>".
-          'contact_designation':enq.get('contact_designation') or '',
-          'site_name':enq.get('site_name') or '', 'site_address':enq.get('site_address') or '',
-          'quotation_date':q.get('created_at'), 'revision_number':q.get('revision') or 1,
-          'offer_for':q.get('requirement') or '', 'payment_terms':q.get('payment_terms') or '',
-          'billing_terms':q.get('billing_terms') or '', 'delivery_terms':'',
-          # DD-011: the saved terms list (never the live master) prints as a numbered list.
-          'master_terms_snapshot': list(q.get('terms') or []),
-          'total_basic_amount':q.get('taxable_amount'), 'total':q.get('total_amount'),
-          'terms': '\n'.join(q.get('terms') or []), 'tax_type':'CGST/SGST' if q.get('tax_type')=='GST' else q.get('tax_type'),
-          # DD-012: the saved letter body replaces the fixed introduction. Older quotations
-          # without one keep the template's default wording.
-          # 6d: with several parts only the part list's lead-in prints, not "We have pleasure …".
-          'body_paragraphs': printed_paragraphs(q.get('body_text'), len(q.get('parts') or []) > 1),
-        })
+        q.update(print_fields(q, enq))
         # DD-014 / Phase 6a: closing block signature (snapshot). Older quotations without
         # one fall back to the enquiry owner, then to the user who created the quotation.
         q.update({k: v or '' for k, v in resolved_sender(db, q, enq).items()})
         q['parts'] = prepare_parts(q)
         return q
     finally: db.close()
+
+
+# DD-018: printed under the CIN on every page (the reference Rental format).
+LETTERHEAD_TAGLINE = '(Public Mobile Radio Trunking Services)'
+
+
+def print_fields(q, enq):
+    """The header fields the template reads, from the quotation and its enquiry (no DB)."""
+    return {
+          'customer_company':enq.get('company_name') or '', 'customer_name':enq.get('customer_name') or '',
+          'customer_address':enq.get('address') or '', 'contact_person':enq.get('contact_person') or '',
+          # DD-016: printed as "Kind Attn. / Ref.: <contact person>, <designation>".
+          'contact_designation':enq.get('contact_designation') or '',
+          'site_name':enq.get('site_name') or '', 'site_address':enq.get('site_address') or '',
+          'quotation_date':q.get('created_at') or q.get('quotation_date'), 'revision_number':q.get('revision') or 1,
+          'offer_for':q.get('requirement') or '', 'payment_terms':q.get('payment_terms') or '',
+          'billing_terms':q.get('billing_terms') or '', 'delivery_terms':'',
+          # DD-011: the saved terms list (never the live master) prints as a numbered list.
+          'master_terms_snapshot': list(q.get('terms') or []),
+          'total_basic_amount':q.get('taxable_amount'), 'total':q.get('total_amount'),
+          # DD-018: "GST" prints one GST@18% row, "CGST/SGST" the two halves, "IGST" one row.
+          'terms': '\n'.join(q.get('terms') or []), 'tax_type': q.get('tax_type') or 'GST',
+          # DD-012: the saved letter body replaces the fixed introduction. Older quotations
+          # without one keep the template's default wording.
+          # 6d: with several parts only the part list's lead-in prints, not "We have pleasure …".
+          # DD-018: a single line break inside a paragraph prints as a space.
+          'body_paragraphs': [joined_lines(p) for p in
+                              printed_paragraphs(q.get('body_text'), len(q.get('parts') or []) > 1)],
+          'letterhead_tagline': LETTERHEAD_TAGLINE,
+        }
+
+
+def joined_lines(paragraph):
+    """DD-018: one printed paragraph: its lines joined with single spaces."""
+    return ' '.join(line.strip() for line in str(paragraph or '').splitlines() if line.strip())
+
+
+_BULLET = re.compile(r'^\s*[•·▪◦●\-–—*]+\s*')
+
+
+def location_lines(locations):
+    """DD-018: location lines without a typed bullet or dash (the list prints its own)."""
+    out = []
+    for place in locations or []:
+        text = _BULLET.sub('', str(place or '')).strip()
+        if text:
+            out.append(text)
+    return out
+
+
+_NOTE_LABEL = re.compile(r'^\s*note\s*[:\-]\s*', re.IGNORECASE)
+
+
+def line_note(item):
+    """DD-018: the line note printed under the description, without a typed "Note:"."""
+    return _NOTE_LABEL.sub('', str(item.get('note') or '')).strip()
 
 
 # ---------------------------------------------------------------------------
@@ -123,11 +164,14 @@ def remark_spans(items):
 
 
 def part_tax_rows(tax_type, tax_percent, tax_amount):
-    """GST rows of one part: CGST + SGST (half each, rounding paise on SGST) or IGST."""
+    """GST rows of one part. DD-018: "GST" (default) prints one GST@18% row; "CGST/SGST"
+    prints the two halves (rounding paise on SGST); "IGST" one IGST row."""
     amount = _money(tax_amount)
     percent = _decimal(tax_percent)
     kind = str(tax_type or 'GST').lower().replace(' ', '')
-    if kind in ('gst', 'cgst/sgst') or ('cgst' in kind and 'sgst' in kind):
+    if kind == 'gst':
+        return [{'label': f'GST@{format_percent(percent)}%', 'amount': format_money(amount)}]
+    if 'cgst' in kind and 'sgst' in kind:
         half = _money(amount / Decimal('2'))
         return [{'label': f'CGST@{format_percent(percent / 2)}%', 'amount': format_money(half)},
                 {'label': f'SGST@{format_percent(percent / 2)}%', 'amount': format_money(amount - half)}]
@@ -152,7 +196,8 @@ def prepare_parts(q):
         for item, span in zip(items, spans):
             item['qty_display'] = quantity_display(item.get('quantity'), item.get('unit'))
             item['codes'] = item_codes(item)
-            item['locations_list'] = list(item.get('locations') or [])
+            item['locations_list'] = location_lines(item.get('locations'))
+            item['note'] = line_note(item)
             item['remark_rowspan'] = span
         category = part.get('category') or ''
         scope_clauses, scope_subtitle = ([], '')
@@ -179,7 +224,7 @@ def prepare_parts(q):
             'tax_rows': part_tax_rows(q.get('tax_type'), part.get('tax_percent'), part.get('tax_amount')),
             # DD-011: the part's saved terms (never the live master): master, then Payment, Billing.
             'terms': list(part.get('terms') or []),
-            'terms_html': Markup(part_terms_html(list(part.get('terms') or []), category)),
+            'terms_html': Markup(styled_terms(part_terms_html(list(part.get('terms') or []), category))),
             'terms_heading': 'Terms & Conditions:',
             'scope_clauses': scope_clauses,
             'scope_subtitle': scope_subtitle,
@@ -216,7 +261,41 @@ def _prepare_scope(payload, category):
             body=body.replace('“The User”', '<strong>“The User”</strong>', 1)
         rendered.append({**clause, 'text': Markup(body)})
     subtitle=payload.get('scope_subtitle') or (scope_of_work.scope_subtitle(category) if rendered else '')
+    # DD-018: the stored default "RENTAL EQUIPMENT" prints as "For Rental equipment".
+    if str(subtitle).strip().upper() == scope_of_work.RENTAL_SUBTITLE:
+        subtitle = PRINTED_RENTAL_SUBTITLE
     return rendered, subtitle
+
+
+PRINTED_RENTAL_SUBTITLE = 'For Rental equipment'
+
+_LI = re.compile(r'<li>(.*?)</li>', re.DOTALL)
+_COMPANY = 'Airtech Solutions India Private Limited'
+
+
+def styled_terms(terms_html):
+    """DD-018: the look of the reference Rental format on the (escaped) terms list, print
+    only: bold "Payment:" / "Billing:" labels, the company name bold in term 1, the
+    preventive-maintenance clause in italics and the "Note: Kindly read the scope …" term
+    highlighted. The saved wording is not changed."""
+    if not terms_html:
+        return terms_html
+    count = {'n': 0}
+
+    def one(match):
+        body = match.group(1)
+        count['n'] += 1
+        plain = body.strip().lower()
+        if count['n'] == 1 and _COMPANY in body:
+            body = body.replace(_COMPANY, f'<strong>{_COMPANY}</strong>', 1)
+        body = re.sub(r'^(\s*)(Payment|Billing)\s*:', r'\1<strong>\2:</strong>', body, count=1, flags=re.IGNORECASE)
+        if plain.startswith('note') and 'scope of work' in plain:
+            body = f'<mark>{body}</mark>'
+        elif 'preventive maintenance' in plain:
+            body = f'<em>{body}</em>'
+        return f'<li>{body}</li>'
+
+    return _LI.sub(one, str(terms_html))
 
 def build_offer_wording(quotation):
     subject=str(quotation.get('subject') or 'Quotation for '+str(quotation.get('category') or 'products/services'))
@@ -233,6 +312,39 @@ _source=_source.replace('TEMPLATE_DIR = APP_DIR / \"templates\"', 'TEMPLATE_DIR 
 _source=_source.replace('CSS_FILE = TEMPLATE_DIR / \"quotation.css\"', 'CSS_FILE = TEMPLATE_DIR / \"quotation.css\"')
 _namespace=globals()
 exec(compile(_source, str(_original_file), 'exec'), _namespace)
+
+# DD-018: the reference Rental format prints dd-mm-yyyy (in India time) and zero-padded
+# whole durations ("03 Months"). Defined after the exec so the preserved renderer, which
+# looks these names up when it runs, uses them. Its own lines stay unchanged.
+_INDIA = ZoneInfo('Asia/Kolkata')
+
+
+def format_date(value) -> str:
+    if isinstance(value, datetime):
+        moment = value.astimezone(_INDIA) if value.tzinfo else value
+        return moment.strftime('%d-%m-%Y')
+    if isinstance(value, date):
+        return value.strftime('%d-%m-%Y')
+    text_value = str(value or '').strip()
+    try:
+        parsed = datetime.fromisoformat(text_value)
+        if parsed.tzinfo and len(text_value) > 10:
+            parsed = parsed.astimezone(_INDIA)
+        return parsed.strftime('%d-%m-%Y')
+    except ValueError:
+        return text_value
+
+
+def format_duration(value) -> str:
+    try:
+        duration = Decimal(str(value))
+        if not duration.is_finite():
+            return str(value)
+        if duration == duration.to_integral_value():
+            return f'{int(duration):02d}'
+        return format(duration.normalize(), 'f')
+    except Exception:
+        return str(value)
 
 
 def generate_part_pdfs(quotation_id, quote):

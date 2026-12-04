@@ -465,7 +465,7 @@ def test_rental_pdf_table_labels_and_months_cell():
     table = html[html.index('class="items-table'):]
     head = table[table.index("<thead>"):table.index("</thead>")]
     assert "Amount</th>" in head and "Per Year" not in head
-    assert "No. of<br>Months" in head
+    assert "No. of Months" in head
     body = html[html.index('<tbody class="items">'):]
     months_cell = body.split('<td class="center">')[3].split("</td>")[0]
     assert months_cell.split() == ["1", "Month"]  # DD-014: "12 Months" as in the formats
