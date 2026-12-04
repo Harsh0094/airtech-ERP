@@ -5,6 +5,8 @@ import { enquiriesApi } from '../../api/enquiries'
 import { quotationsApi } from '../../api/quotations'
 import { ErrorBanner, Loading, PageHeader } from '../../components/ui'
 import { useAction, useAsync } from '../../lib/useAsync'
+import { useAuth } from '../../auth/AuthContext'
+import { clearDraft, quotationDraftKey } from '../../lib/formDraft'
 import { emptyQuotation, partsPayload, type QuotationFormValues } from '../../lib/quotationForm'
 import { QuotationForm } from './QuotationForm'
 
@@ -15,7 +17,9 @@ export function QuotationCreatePage() {
   const navigate = useNavigate()
   const enquiry = useAsync(() => enquiriesApi.get(enquiryId), [enquiryId])
   const { pending, error, run } = useAction()
+  const { user } = useAuth()
   const e = enquiry.data
+  const draftKey = quotationDraftKey('new', enquiryId)
 
   async function save(v: QuotationFormValues) {
     if (v.parts.some((p) => !p.category)) return
@@ -32,7 +36,11 @@ export function QuotationCreatePage() {
         parts: partsPayload(v.parts, 'create'),
       }),
     )
-    if (created) navigate(`/quotations/${created.quotation_id}`, { replace: true })
+    if (created) {
+      // DD-020: saved, so the local draft is no longer needed.
+      if (user) clearDraft(window.localStorage, user.user_id, draftKey)
+      navigate(`/quotations/${created.quotation_id}`, { replace: true })
+    }
   }
 
   if (!enquiryId) return <ErrorBanner error={new ApiError(0, 'Open a new quotation from an enquiry page.')} />
@@ -62,6 +70,7 @@ export function QuotationCreatePage() {
         error={error}
         onSubmit={save}
         onCancel={() => navigate(-1)}
+        draftKey={draftKey}
       />
     </>
   )

@@ -204,6 +204,28 @@ export const emptyQuotation = (category: QuotationCategory | '' = ''): Quotation
 
 export const EMPTY_QUOTATION: QuotationFormValues = emptyQuotation()
 
+/** DD-020: the values without client-only ids (row ids, part keys), for "has it changed?". */
+export const comparableValues = (values: QuotationFormValues) => ({
+  ...values,
+  parts: values.parts.map(({ key: _key, ...p }) => ({ ...p, items: p.items.map(({ rowId: _rowId, ...r }) => r) })),
+})
+
+/**
+ * DD-020: form values restored from a local draft, with fresh client-only row ids and part
+ * keys (the counters restart after a reload, so stored ids could collide with new rows).
+ * Link keys are kept: they tie kit and extra lines to their main line.
+ */
+export function reviveFormValues(values: QuotationFormValues): QuotationFormValues {
+  return {
+    ...values,
+    parts: values.parts.map((p) => ({
+      ...p,
+      key: newPartKey(),
+      items: p.items.map((r) => ({ ...emptyItem(r.group_no), ...r, rowId: newRowId() })),
+    })),
+  }
+}
+
 /** 6d: the default Payment of a new part: "Advance" for Outright Sale (backend engine.default_payment). */
 export function defaultPayment(category: QuotationCategory | '') {
   return isOutright(category) ? 'Advance' : ''

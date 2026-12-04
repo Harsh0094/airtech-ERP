@@ -131,6 +131,37 @@ def login(
     }
     
 # -------------------------
+# REFRESH (DD-020: sliding session)
+# Allowed: any active user with a valid, unexpired token. An expired token cannot be
+# refreshed, so an idle session still ends. Not audited (no business action).
+# -------------------------
+@router.post(
+    "/refresh",
+    response_model=TokenResponse,
+)
+def refresh(
+    user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    user = get_user_by_id(db=db, user_id=user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if user["status"].lower() != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is inactive",
+        )
+    return {
+        "access_token": create_access_token(str(user["user_id"])),
+        "token_type": "bearer",
+    }
+
+
+# -------------------------
 # CURRENT USER
 # -------------------------
 @router.get(

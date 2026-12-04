@@ -32,6 +32,12 @@ export interface RequestOptions {
 }
 
 let unauthorizedHandler: (() => void) | null = null
+let activityHandler: (() => void) | null = null
+
+/** DD-020: called by AuthProvider. Runs after each successful request (user activity). */
+export function setActivityHandler(handler: (() => void) | null) {
+  activityHandler = handler
+}
 
 /** Called once by AuthProvider: runs when any request gets a 401. */
 export function setUnauthorizedHandler(handler: (() => void) | null) {
@@ -165,6 +171,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     throw new ApiError(response.status, message, details)
   }
 
+  activityHandler?.()
   if (raw) return response as unknown as T
   if (response.status === 204) return undefined as T
   return (await response.json()) as T

@@ -5,11 +5,13 @@ import { productsApi } from '../../api/products'
 import { quotationsApi } from '../../api/quotations'
 import { quotationTermsApi } from '../../api/quotationTerms'
 import type { AttendeeOption, KitExpansion } from '../../api/types'
-import { Button, Card, ErrorBanner, Field, Input, Select, Textarea } from '../../components/ui'
+import { useAuth } from '../../auth/AuthContext'
+import { Button, Card, ErrorBanner, Field, Input, Notice, Select, Textarea } from '../../components/ui'
 import { applyKit, blankRateLines, linkedKits, rescaleKit, type LinkedKit } from '../../lib/accessoryForm'
 import { blocksEnterSubmit } from '../../lib/formKeys'
 import { dismissPrompt, emptyKitPrompts, offerKits, type KitPromptState } from '../../lib/kitPrompts'
-import { formatMoney } from '../../lib/format'
+import { formatDateTime, formatMoney } from '../../lib/format'
+import { clearDraft, differs, loadDraft, saveDraft, type FormDraft } from '../../lib/formDraft'
 import {
   applyValidity,
   effectiveDeposit,
@@ -18,6 +20,8 @@ import {
   MAX_VALIDITY_DAYS,
   orderedSubjects,
   partLetter,
+  reviveFormValues,
+  comparableValues,
   MAX_PARTS,
   SALE_TYPE_OPTIONS,
   validityError,
@@ -43,6 +47,8 @@ export function QuotationForm({
   error,
   onSubmit,
   onCancel,
+  draftKey,
+  draftBase = null,
 }: {
   /** The enquiry quoted against: its contact person goes into the letter body (DD-012). */
   enquiryId: string
@@ -54,8 +60,59 @@ export function QuotationForm({
   error: ApiError | null
   onSubmit: (values: QuotationFormValues) => void
   onCancel: () => void
+  /** DD-020: local draft key (lib/formDraft quotationDraftKey). The page clears it after a successful save. */
+  draftKey: string
+  /** DD-020: edit page: the quotation's updated_at, to warn when a draft is older than the saved copy. */
+  draftBase?: string | null
 }) {
   const [v, setV] = useState<QuotationFormValues>(initial)
+  // DD-020: what the form opened with (the pages rebuild `initial` on every render).
+  const [baseline] = useState(() => comparableValues(initial))
+
+  // ---- DD-020: never lose a dirty form (expired session, closed tab) --------------------
+  const { user } = useAuth()
+  const userId = user?.user_id ?? ''
+  const [found, setFound] = useState<FormDraft<QuotationFormValues> | null>(() => {
+    if (!userId) return null
+    const draft = loadDraft<QuotationFormValues>(window.localStorage, userId, draftKey)
+    return draft && differs(comparableValues(draft.values), baseline) ? draft : null
+  })
+  // Only changes the user makes count: auto-fill on open (letter body, scope) is not "dirty".
+  const [touched, setTouched] = useState(false)
+  const markTouched = () => {
+    if (!touched) setTouched(true)
+  }
+  const dirty = touched && differs(comparableValues(v), baseline)
+  useEffect(() => {
+    if (!dirty || !userId || found) return
+    const timer = window.setTimeout(() => saveDraft(window.localStorage, userId, draftKey, v, draftBase), 1000)
+    return () => window.clearTimeout(timer)
+  }, [dirty, v, userId, draftKey, draftBase, found])
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (ev: BeforeUnloadEvent) => {
+      saveDraft(window.localStorage, userId, draftKey, v, draftBase)
+      ev.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty, v, userId, draftKey, draftBase])
+
+  function restoreDraft() {
+    if (!found) return
+    setV(reviveFormValues(found.values))
+    setTouched(true)
+    setFound(null)
+  }
+  function discardDraft() {
+    clearDraft(window.localStorage, userId, draftKey)
+    setFound(null)
+  }
+  function cancel() {
+    if (dirty && !window.confirm('Discard unsaved changes?')) return
+    if (userId) clearDraft(window.localStorage, userId, draftKey)
+    onCancel()
+  }
   const set = <K extends keyof QuotationFormValues>(key: K, value: QuotationFormValues[K]) =>
     setV((current) => ({ ...current, [key]: value }))
 
@@ -196,6 +253,8 @@ export function QuotationForm({
   function submit(ev: FormEvent) {
     ev.preventDefault()
     if (v.parts.some((p) => !p.category) || validityProblem) return
+    // DD-020: keep a copy first, so a 401 on Save never loses the form.
+    if (dirty && userId) saveDraft(window.localStorage, userId, draftKey, v, draftBase)
     onSubmit(v)
   }
 
@@ -206,7 +265,35 @@ export function QuotationForm({
   }
 
   return (
-    <form onSubmit={submit} onKeyDown={blockEnterSubmit} className="space-y-6">
+    <form
+      onSubmit={submit}
+      onKeyDown={blockEnterSubmit}
+      onInputCapture={markTouched}
+      onChangeCapture={markTouched}
+      onClickCapture={markTouched}
+      className="space-y-6"
+    >
+      {found && (
+        <Notice tone="warning">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              Unsaved changes from {formatDateTime(new Date(found.savedAt).toISOString())} were found on this device.
+              {found.base && draftBase && found.base !== draftBase
+                ? ' The quotation was saved since: restoring and saving will replace those changes.'
+                : ''}
+            </span>
+            <span className="flex gap-2">
+              <Button variant="secondary" size="sm" onClick={discardDraft}>
+                Discard
+              </Button>
+              <Button size="sm" onClick={restoreDraft}>
+                Restore
+              </Button>
+            </span>
+          </div>
+        </Notice>
+      )}
+      <fieldset disabled={!!found} className="m-0 min-w-0 space-y-6 border-0 p-0">
       <ErrorBanner error={error} />
       <datalist id="quotation-units">
         {UNITS.map((u) => (
@@ -372,13 +459,14 @@ export function QuotationForm({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" onClick={onCancel}>
+        <Button variant="secondary" onClick={cancel}>
           Cancel
         </Button>
         <Button type="submit" loading={pending}>
           {submitLabel}
         </Button>
       </div>
+      </fieldset>
     </form>
   )
 }

@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext'
 import { Button, ErrorBanner, Field, Input, Notice } from '../components/ui'
 import { useAction } from '../lib/useAsync'
 import { homePath } from '../lib/role'
+import { pruneDrafts } from '../lib/formDraft'
 
 export function LoginPage() {
   const { user, login } = useAuth()
@@ -13,6 +14,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const { pending, error, run } = useAction()
+  const [hasDrafts] = useState(() => pruneDrafts(window.localStorage) > 0)
 
   if (user) return <Navigate to={homePath(user.role)} replace />
 
@@ -34,7 +36,11 @@ export function LoginPage() {
         </div>
         <form onSubmit={onSubmit} className="space-y-4 rounded-lg bg-white p-6 shadow-sm ring-1 ring-slate-200">
           {params.get('expired') && !error && (
-            <Notice tone="warning">Your session has expired. Please sign in again.</Notice>
+            <Notice tone="warning">
+              Your session has expired. Please sign in again.
+              {/* DD-020 */}
+              {hasDrafts && ' Your unsaved quotation changes are kept on this device and offered when you return to the form.'}
+            </Notice>
           )}
           <ErrorBanner error={error} />
           <Field label="Email" required>

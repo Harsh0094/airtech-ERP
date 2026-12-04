@@ -6,7 +6,7 @@ This file resolves items the PRD marks **PENDING DESIGN** (`docs/PRD_Sales_Order
 - **Decided:** approved by the product owner. Implement as written.
 - **Proposed:** drafted for review (BUILD_PLAN Phase 0). Not yet binding.
 
-DD-001 to DD-019 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
+DD-001 to DD-020 are recorded so far. The remaining §26 items (status codes and enumerations, numbering, tax policy, delivery status model, and others) are still open.
 
 ---
 
@@ -867,4 +867,45 @@ The list is edited through the API (Swagger or Postman) only. An Admin settings 
 6. **Line note.**
    - `quotation_items.note` (max 1,000 characters) is typed per line ("Note, remark and locations") and prints under the description as a bold, yellow "Note:" (DD-018 rule 1).
    - It is shown on the detail page, copied into revisions and recorded in the draft-edit history, as are the line and part units.
+
+---
+
+## DD-020: Never lose a dirty quotation form on 401 (sliding session and local draft)
+
+- **Status:** Decided, 2026-12-04 (owner QA round 1 step 4; audit H3 in `docs/AUDIT_2026-12-04.md`, partly). No migration.
+- **PRD:** §23 (security), §10 (quotations).
+- **Implemented in:**
+  - Backend: `POST /auth/refresh` in `backend/app/api/v1/endpoints/auth.py`.
+  - Frontend:
+    - `src/auth/session.ts`: `shouldRefresh`, `returnPath` and the timing constants.
+    - `src/auth/AuthContext.tsx`: activity-based refresh, the expiry warning, and the return path on expiry.
+    - `src/api/client.ts`: `setActivityHandler`.
+    - `src/lib/formDraft.ts` (new).
+    - `src/lib/quotationForm.ts`: `reviveFormValues`, `comparableValues`.
+    - `QuotationForm.tsx`, `QuotationCreatePage.tsx`, `QuotationEditPage.tsx` and `LoginPage.tsx`.
+  - Tests: `backend/tests/test_dd020_session_refresh.py` and `frontend/tests/qaStep4.test.ts`.
+
+**Rules.**
+1. **Sliding session.**
+   - `POST /auth/refresh` takes a valid, unexpired bearer token and returns a new one with the full `ACCESS_TOKEN_EXPIRE_MINUTES`.
+   - An expired or missing token gets 401, an unknown user 401, an inactive user 403.
+   - It is not audited [DEFAULT]: there is no business action.
+   - The UI renews the token when the user is active (key press, click or a successful API call), less than 15 minutes are left, and the last attempt was at least a minute ago.
+   - An idle session still ends when its token expires. 2 minutes before that, a banner offers "Stay signed in".
+2. **Local draft [owner choice: localStorage].**
+   - The quotation create and edit forms keep a copy in `localStorage` under `airtech.draft.<user id>.quotation:new:<enquiry id>` or `…quotation:edit:<quotation id>`, with the time saved and, on edit, the quotation's `updated_at`.
+   - The copy is written about 1 second after a change the user made, immediately on Save (so a 401 on Save never loses the form), and when the tab is closed.
+   - Values filled in automatically when the form opens (letter body, scope) do not count as changes.
+   - The copy is removed after a successful save, on Discard, on a confirmed Cancel, and after 7 days.
+   - Other users never see it in the app, but it stays in that browser until then.
+3. **Restore.**
+   - Opening the same form with a draft that differs from the opened values shows "Unsaved changes from … were found on this device. [Discard] [Restore]". The form is disabled until the user chooses, so a waiting draft is never overwritten.
+   - Restoring gives rows and parts fresh client ids (link keys are kept).
+   - On edit, if the quotation was saved after the draft was made, the banner warns that restoring and saving will replace those changes.
+4. **Leaving.**
+   - Closing or reloading a dirty form shows the browser's leave-page prompt.
+   - Cancel on a dirty form asks "Discard unsaved changes?".
+   - In-app navigation is not blocked, because `BrowserRouter` has no blocker. The draft covers it.
+5. **Return after sign-in.** An expired session goes to `/login?expired=1` with the current path and query as `from`, so signing in returns to the same form and its Restore banner. When drafts exist, the expiry notice says the unsaved quotation changes are kept on this device.
+6. **Later.** The audit's 15-minute inactivity logout and user management (H5) are not part of this decision.
 

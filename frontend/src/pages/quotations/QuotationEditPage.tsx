@@ -2,6 +2,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { quotationsApi } from '../../api/quotations'
 import { ErrorBanner, Loading, Notice, PageHeader } from '../../components/ui'
 import { useAction, useAsync } from '../../lib/useAsync'
+import { useAuth } from '../../auth/AuthContext'
+import { clearDraft, quotationDraftKey } from '../../lib/formDraft'
 import { isEditable } from '../../lib/quotation'
 import { partsPayload, valuesFromQuotation, type QuotationFormValues } from '../../lib/quotationForm'
 import { QuotationForm } from './QuotationForm'
@@ -12,6 +14,8 @@ export function QuotationEditPage() {
   const navigate = useNavigate()
   const quote = useAsync(() => quotationsApi.get(id), [id])
   const { pending, error, run } = useAction()
+  const { user } = useAuth()
+  const draftKey = quotationDraftKey('edit', id)
 
   async function save(v: QuotationFormValues) {
     const saved = await run(() =>
@@ -25,7 +29,11 @@ export function QuotationEditPage() {
         parts: partsPayload(v.parts, 'edit'),
       }),
     )
-    if (saved) navigate(`/quotations/${id}`, { replace: true })
+    if (saved) {
+      // DD-020: saved, so the local draft is no longer needed.
+      if (user) clearDraft(window.localStorage, user.user_id, draftKey)
+      navigate(`/quotations/${id}`, { replace: true })
+    }
   }
 
   if (quote.loading && !quote.data) return <Loading />
@@ -63,6 +71,8 @@ export function QuotationEditPage() {
             error={error}
             onSubmit={save}
             onCancel={() => navigate(`/quotations/${q.quotation_id}`)}
+            draftKey={draftKey}
+            draftBase={q.updated_at ?? null}
           />
         </>
       ) : (

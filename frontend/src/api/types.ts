@@ -411,6 +411,8 @@ export interface Quotation {
   /** DD-012: Airtech users who met the customer (user ids) and their names. */
   attendees: string[]
   attendee_names: string[]
+  /** DD-020: last server save; a local draft older than this warns before restoring. */
+  updated_at?: ISODateTime | null
   /** DD-017: the Outlook draft waiting for "Mark as sent", or null. */
   outlook_draft?: PendingOutlookDraft | null
   /** DD-012: the letter body printed above the items. Null on quotations made before Phase 4. */
